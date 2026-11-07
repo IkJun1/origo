@@ -30,7 +30,9 @@ def export_glb(world:World,path,focus=(64,64),radius=14,include_region_vegetatio
             mesh=trimesh.Trimesh(vertices=vertices,faces=faces,process=False)
         else:
             mesh=trimesh.creation.icosphere(subdivisions=1,radius=b.radius)
-        mesh.apply_translation(b.position)
+        pose=trimesh.transformations.quaternion_matrix(b.orientation)
+        pose[:3,3]=b.position
+        mesh.apply_transform(pose)
         scene.add_geometry(color_mesh(mesh,get_material(b.material).rgb),node_name=b.id)
     if include_region_vegetation:
         rx,ry=world.chunk_of([cx,cy,0.])

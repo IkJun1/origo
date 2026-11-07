@@ -130,3 +130,8 @@ python scripts/smoke_optional_backends.py --backend cantera # Cantera 설치된 
 **중요한 제약:** 이번 신규 3D 유체 모델은 단상 일정 밀도 폐쇄 박스 근사이며 자유수면, 움직이는 장애물의 유체-구조 연성은 미지원입니다. 전기장은 정전기이며 전체 Maxwell 시간 영역 솔버가 아닙니다. 화학의 고체 형상 변화는 격자상 형태 근사이며 실제 반응 전선·열화학 총에너지 수지는 아직 미완성입니다. FEM 손상은 균열면 재메시를 대체하지 않습니다. 네이티브 Chrono/Newton/Cantera/preCICE는 현재 환경에서 실제 호출 검증하지 못했습니다.
 
 고충실 외부 물리 시스템 통합은 **기능 축소가 아닌 그대로 유지되는 최종 연구 요구사항**입니다. `docs/STATUS.md`, `docs/DEVLOG.md`, `docs/V02_TECHNICAL_NOTES.md` 참고.
+
+
+## v0.3 agent process boundary
+
+Run `python -m systema agent-demo --steps 10` to verify JSON-lines sensor/action exchange with a separate child process. See `docs/V03_IMPLEMENTATION.md`. This is an API separation, **not an OS security sandbox**.

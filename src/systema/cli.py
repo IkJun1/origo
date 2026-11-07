@@ -23,6 +23,9 @@ def main(argv=None):
     advanced.add_argument('--out',default='output/advanced_demo')
     engine_assets=sub.add_parser('export-engine',help='export physically annotated OBJ meshes for external engine')
     engine_assets.add_argument('--out',default='output/engine_scene')
+    agent_demo=sub.add_parser('agent-demo',help='exercise isolated System C subprocess protocol')
+    agent_demo.add_argument('--steps',type=int,default=10)
+    agent_demo.add_argument('--out',default='output/agent_demo.json')
     inspect=sub.add_parser('inspect');inspect.add_argument('savefile')
     args=ap.parse_args(argv)
     if args.cmd=='demo':
@@ -75,6 +78,26 @@ def main(argv=None):
     elif args.cmd=='export-engine':
         from .mesh_interchange import export_engine_scene
         print(export_engine_scene(create_demo().world,args.out))
+    elif args.cmd=='agent-demo':
+        import sys
+        from .agent_boundary import AgentProcess, observe_and_act
+        from .interfaces import BodyPort
+        if not 1<=args.steps<=100000:raise ValueError('steps must be 1..100000')
+        w=World(seed=17)
+        w.add_body(Body('agent_body',v3(64,64,2),radius=.25,mass=70.,material='flesh'))
+        port=BodyPort(w,'agent_body')
+        cam=Camera((64,60,2.5),(64,64,2),width=24,height=18)
+        agent_script=Path(__file__).resolve().parents[2]/'examples'/'agent_zero.py'
+        if not agent_script.exists():raise FileNotFoundError('examples/agent_zero.py not found')
+        with AgentProcess([sys.executable,str(agent_script)]) as agent:
+            for _ in range(args.steps):
+                observe_and_act(port,cam,agent,audio_duration=.01,audio_sample_rate=1000)
+                w.advance(1/120)
+        rep={'steps':args.steps,'time_s':w.time,'position':w.mechanics.bodies['agent_body'].position.tolist(),
+             'protocol':1,'agent_process':'separate','security':'API boundary, not an OS sandbox'}
+        p=Path(args.out);p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_text(json.dumps(rep,indent=2),encoding='utf-8')
+        print(json.dumps(rep,indent=2))
     elif args.cmd=='inspect':
         w=World.load(args.savefile)
         print(json.dumps(dict(time=w.time,seed=w.seed,bodies=len(w.mechanics.bodies),regions=len(w.regions),geometries=len(w.geometry),events=len(w.region_events)),indent=2))

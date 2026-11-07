@@ -59,3 +59,10 @@
 | 파편 운동 상태 | 회전 행렬 기반 로컬 중심→월드 변환, 각속도 기반 파편 선속도, 전하 분배 | 파편 선운동량/자세/전하 회귀 테스트 | 완전한 관성텐서 기반 각운동량 보존, 접촉 회전 동역학 고정밀 |
 
 현재 신규 코드는 3D 전문 솔버 완성 또는 현실 세계의 물성을 검증했다는 주장으로 읽으면 안 됩니다. 총 8개 물리 분야와 생태/동물/미생물 요구사항은 여전히 최종 시스템 범위에 포함되며, 위 표에서 부분 지원 기능은 실증 가능한 범위 내에서만 동작합니다.
+
+## v0.3 (2026-11-08) implementation update
+
+- Applied workstation Chrono collision-system and GLB quaternion patches; local tests pass.
+- Implemented out-of-process System C JSON-lines sensory/action API and example agent; local 84/84 pytest checks pass.
+- This is **API-level isolation, not a security sandbox**. Native engine fixes still require native revalidation; high-fidelity general fracture/FSI remain incomplete.
+- See `docs/V03_IMPLEMENTATION.md` and the updated `request.md` for workstation checks.

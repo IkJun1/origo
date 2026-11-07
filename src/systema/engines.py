@@ -26,6 +26,7 @@ class ChronoSpheres:
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         self.c=c;self.system=c.ChSystemNSC()
+        self.system.SetCollisionSystemType(c.ChCollisionSystem.Type_BULLET)
         self.system.SetGravitationalAcceleration(c.ChVector3d(0,0,-9.80665))
         self.mat=c.ChContactMaterialNSC()
         self.mat.SetFriction(.6)

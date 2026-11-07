@@ -20,5 +20,9 @@ def main():
         r={k:dict(position=v['position'].tolist(),velocity=v['velocity'].tolist()) for k,v in eng.states().items()}
         assert 'test_ball' in r
         assert 0<r['test_ball']['position'][2]<3
+        if a.backend=='chrono':
+            for _ in range(119):eng.step(1/60)
+            assert eng.system.GetNumContacts()>0
+            assert abs(eng.states()['test_ball']['position'][2]-b.radius)<.01
     print(json.dumps(dict(backend=a.backend,ok=True,result=r),indent=2))
 if __name__=='__main__':main()

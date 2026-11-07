@@ -61,3 +61,10 @@
 22. Added CLI `advanced-demo` and `export-engine`, advanced numeric validation, backend smoke script, 0.2 package version, CI/script updates. All source remains bundled in release ZIP.
 
 **Restart entry:** run `bash scripts/test_all.sh` and read `docs/V02_TECHNICAL_NOTES.md` and `docs/STATUS.md`. Highest-risk remaining integration: dynamic arbitrary 3D topology in chosen real rigid backend, free-surface multiphase CFD/FSI, geologically meaningful material property data, cross-region physically derived water/fire fronts, and overall energy-enthalpy budgets. Native engine integration must be tested against exact package versions, no assertion of verified compatibility is warranted.
+
+## 2026-11-08 — v0.3 verification-driven changes
+
+- Imported user workstation `fixes.patch`: Chrono Bullet collision system, native contact smoke check, rotated GLB geometry export and regression test.
+- Added separate-process agent sensory/action protocol (`agent_boundary.py`), strict message validation and timeout handling; agent example and CLI end-to-end test.
+- Local result: 84/84 tests pass, agent-demo 10 steps pass. Native engine execution not repeated on this CPU-only environment.
+- Security note: API separation is not an OS sandbox; sandboxing and body motor model remain future requirements. See `docs/V03_IMPLEMENTATION.md`.
