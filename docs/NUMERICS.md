@@ -1,0 +1,76 @@
+# System A 수치·물리 모델 근거와 유효 범위
+
+본 문서는 계산식을 명시하지만 실제 물성 교정·학술 검증을 대신하지 않습니다. 코드에서 사용하는 수치는 문제에 따라 실험적 데이터로 교정해야 합니다.
+
+## 고전역학
+
+- 준암시적 Euler: `v[n+1]=v[n]+a[n]*dt`, `x[n+1]=x[n]+v[n+1]*dt`.
+- 임펄스 법선 접촉: `J = -(1+e)*min(v_rel·n,0)/(inv_m1+inv_m2)`; 분리 시 충격 없음.
+- Coulomb 마찰 임펄스는 `|J_t| <= mu*J_n` 및 회전 관성 영향 포함.
+- 구 회전 관성 `I = (2/5)m r²` ; 방향 단위 쿼터니언 적분. 토크를 수신하지만 좌표 의존성 구는 없음.
+- 거리 관절: Hooke/점성 `F = k(L-L0)+c*v_rel` (constraint 정확히 강제하지 않는 compliance).
+- Sweep-and-prune x 정렬+YZ AABB prune; 매우 높은 밀도일 때 최악 O(N²).
+- 전방 충돌의 CCD/임의 볼록 메시/관절 solver는 아직 부족함.
+
+## 사면체 FEM
+
+- 선형 isotropic small-strain 구성 법칙 `sigma = D * epsilon`, `K_e = volume(B^T D B)`.
+- 6개 tetra/cube; 주어진 고정 노드, 힘으로 희소 선형 시스템 풀고 각 요소의 응력/변형에너지 계산.
+- 균열 기준: 최대 인장 주응력 > `tensile_strength` => 요소 손상/비활성화 후보.
+- 대변형·비선형 소성/접촉/실제 crack front/동적 리메시 미지원.
+- FEM으로 요소 삭제한 뒤 내부 단절면 충돌 메시/질량 원장을 만드는 전체 파이프라인은 별도 작업.
+
+## 3D 복셀·표면 가공
+
+- 복셀 질량 = density×occupied_count×pitch³. 분할시 연결성분을 생성하고 중심/관성/질량 재산출.
+- 물리적 손상 인식은 `effective_work >= Gc * estimated_fracture_area`로 단순화 (정확한 응력기반 균열 아님).
+- 마모 부피 상한 `V_removed = contact_work * specific_wear * min(1,tool_hardness/target_hardness)`; 각 영역의 가용 부피로 절단.
+- 큰 복셀에서 작은 마모가 사라지지 않도록 `SurfaceWearField`는 mm급 2.5D 높이장만 국소 생성. 3D 단면/언더컷은 미지원.
+- `specific_wear` 자료는 실측 보정되지 않았으며 소재별 광범위한 조건에 적용하지 말 것.
+
+## 지표수
+
+- 중력으로 구동되는 수면 차, weir-like 전달량을 각 인접 셀면에서 계산.
+- donor cell의 유효 수량을 넘기지 않도록 유량을 제한, 내부 셀 간 반대 부호로 적용해 닫힌 격자에서 체적 보존.
+- 온전한 연속 Navier-Stokes나 수면의 파동/운동량 PDE가 아님. 실현 가능한 수문 근사일 뿐.
+- 구 침수부 부력은 Archimedes `F_b=rho_water*g*V_submerged`, 부분 침수 구 체적 `π h²(r-h/3)`.
+
+## 열/상변화
+
+- 두 집중 열 노드의 교환은 열용량 가중 평균과 지수 감쇠의 해석해로 적분해 두 노드 내부 에너지 보존.
+- 대류: `T(t)-T_air=(T0-T_air)*exp(-hA*dt/mCp)`.
+- 복사: `Q=emissivity*sigma*A*(T⁴-T_air⁴)*dt`, 열 평형을 크게 초과하지 않도록 제한.
+- 물 엔탈피: 고체 `Cp=2100`, 액체 `4186` J/(kg K), 융해 잠열 `334000 J/kg`, 273.15 K에서 상변화 평탄부.
+
+## 화학
+
+- 각 종의 원소수 및 양론식은 `Reaction.__post_init__`에서 검증.
+- 반응 extent: `xi=min(n_reagent/nu)*[1-exp(-k*dt)]` (제한된 1차 노출 속도 모델).
+- 반응 열 `q=xi*deltaH`로 열 노드에 전달 가능.
+- 원소/질량 보존은 원자량 기반. 반응 `WOOD +6 O2 -> 6 CO2 +5 H2O`에서 `WOOD=C6H10O5`라는 가상 단일 성분으로 집계한다는 가정에 유의.
+- 실제 목재 연소는 탄화·열분해·수분·연기·복잡한 기체반응이 결합되므로 현 모델은 제어 가능한 참조 반응에 불과.
+
+## 광학·음향
+
+- 핀홀 카메라 광선과 구의 해석 교차, 지면 및 Lambert 확산 조명, 재료별 대표 색상. `refract`와 Fresnel/Schlick은 독립 광학 함수.
+- 파형 `p(t)=A/r * exp(-alpha*r) * sin(2πf(t-t0-r/c))`, 시뮬레이션 시간과 전파 지연 포함.
+- Occlusion은 구 장애물에 의한 축약 감쇠로, 회절/3D 파동방정식 대신 사용. 고정밀 음향이나 실제 대화 음성 합성 아님.
+
+## 전자기학
+
+- Coulomb `F=k*q1*q2*r/|r|³` (근거리 수치 특이성 보호).
+- 자기 쌍극자 장 `B=(mu0/(4πr³))*(3 n(m·n)-m)`.
+- `EMF=-N*(Phi_now-Phi_prev)/dt`.
+- DC 회로는 known voltage nodes를 Dirichlet boundary로 두고 conductance matrix에 KCL 적용. 저항 발열 `I²R`와 lumped thermal 노드 결합.
+- 3D 공간 전자기/맥스웰 PDE, 상호 유도, 자기력 등의 완전한 연결은 미지원.
+
+## 기후·생태·장기 시간
+
+- 각 지역 날씨는 시드·좌표·절대 day를 hash/계절 함수에 넣어 생성; 방문 순서에 영향받지 않음.
+- 식생 로지스틱 growth + 수분/온도/영양 제한, 초식 섭취/포식, 낙엽/미생물 분해/영양 환원.
+- 환경 병원체 load와 숙주 집합 SEIR 유사 상태. 동물 Utility AI 및 제한적인 familiar/mount 판단.
+- 지역은 마지막 방문 이후 매 simulation day를 차례로 계산; 열/물류/화재가 청크 경계를 실제로 통과하는 완성형 지연 모델은 아직 구현되지 않음.
+
+## 직접 수행한 검증
+
+`output/numeric_validation.json` 참조. 측정 가능한 수치 오차를 보되, 실제 현실과 비교하는 물성 검증으로 해석하지 말 것.

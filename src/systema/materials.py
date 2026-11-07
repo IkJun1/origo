@@ -1,0 +1,81 @@
+"""Material data in SI. Values are approximate teaching/reference magnitudes;
+not validated constitutive laws for design or safety-critical engineering.
+"""
+from __future__ import annotations
+from dataclasses import dataclass
+from .units import positive
+
+@dataclass(frozen=True)
+class Material:
+    name: str
+    density: float         # kg/m3
+    young: float           # Pa
+    poisson: float
+    yield_strength: float  # Pa
+    tensile_strength: float # Pa
+    toughness: float       # J/m2, effective fracture energy
+    friction: float
+    heat_capacity: float    # J/(kg K)
+    conductivity: float     # W/(m K)
+    emissivity: float
+    electrical_conductivity: float # S/m
+    hardness: float         # Pa, approximate indentation resistance
+    specific_wear: float = 1e-12 # m3/J reduced-order wear coefficient
+    rgb: tuple[int,int,int]=(160,150,135)
+    def __post_init__(self):
+        positive(self.density,'density');positive(self.heat_capacity,'heat capacity')
+        if not 0<=self.poisson<0.5:raise ValueError('invalid Poisson ratio')
+        if self.toughness<0 or self.hardness<0:raise ValueError('invalid material toughness/hardness')
+
+CATALOG={
+ 'granite':Material('granite',2700,55e9,.22,110e6,7e6,120,0.65,790,2.8,.85,1e-8,6e9,2e-12,(125,125,135)),
+ 'flint':Material('flint',2600,70e9,.20,160e6,9e6,80,.70,740,1.4,.90,1e-9,7e9,1e-12,(90,100,110)),
+ 'limestone':Material('limestone',2400,30e9,.25,50e6,4e6,50,.65,900,1.3,.90,1e-8,2.8e9,5e-12,(205,201,171)),
+ 'wood':Material('wood',600,9e9,.35,45e6,35e6,200,.50,1700,.15,.85,1e-13,150e6,3e-11,(136,87,42)),
+ 'bone':Material('bone',1800,15e9,.30,100e6,75e6,400,.60,1300,.4,.9,1e-6,0.8e9,3e-11,(227,218,175)),
+ 'clay':Material('clay',1700,7e6,.38,0.5e6,0.08e6,200,.7,920,.6,.9,1e-9,4e6,2e-9,(167,107,70)),
+ 'ceramic':Material('ceramic',2100,30e9,.23,80e6,5e6,60,.55,850,1.2,.9,1e-12,3e9,2e-12,(193,134,95)),
+ 'iron':Material('iron',7874,200e9,.29,250e6,300e6,20e3,.65,449,80,.70,1e7,3e9,1e-12,(132,143,151)),
+ 'copper':Material('copper',8960,110e9,.34,70e6,210e6,45e3,.58,385,401,.65,5.9e7,0.9e9,2e-12,(191,105,63)),
+ 'charcoal':Material('charcoal',350,1e9,.2,2e6,1e6,20,.5,1000,.08,.9,100,15e6,1e-10,(32,31,30)),
+ 'glass':Material('glass',2500,70e9,.22,60e6,45e6,6,.55,840,1.1,.85,1e-12,5e9,1e-12,(153,200,198)),
+ 'soil':Material('soil',1400,3e7,.3,.03e6,.005e6,8,.7,900,.7,.93,1e-4,2e6,1e-9,(98,69,48)),
+ 'sand':Material('sand',1600,2e7,.3,.005e6,.001e6,5,.65,830,.4,.9,1e-7,1e6,5e-9,(205,177,113)),
+ 'ice':Material('ice',917,9e9,.33,5e6,1e6,10,.1,2100,2.2,.97,1e-6,15e6,2e-11,(176,223,244)),
+ 'flesh':Material('flesh',1050,1e5,.47,0.05e6,0.05e6,50,.65,3470,.5,.96,.25,3e4,1e-9,(179,102,93)),
+ # The following magnitudes are preliminary stand-ins, not a verified materials database.
+ 'basalt':Material('basalt',2900,65e9,.23,150e6,12e6,90,.7,840,1.7,.92,1e-7,6.5e9,2e-12,(70,73,76)),
+ 'sandstone':Material('sandstone',2200,18e9,.23,40e6,3e6,40,.7,900,1.9,.91,1e-8,2.0e9,6e-12,(192,155,111)),
+ 'slate':Material('slate',2750,55e9,.23,90e6,8e6,65,.6,760,2.0,.9,1e-8,5e9,2e-12,(84,89,99)),
+ 'quartz':Material('quartz',2650,75e9,.17,130e6,9e6,50,.7,740,7.0,.9,1e-10,12e9,1e-12,(209,209,193)),
+ 'marble':Material('marble',2650,50e9,.25,75e6,5e6,40,.6,860,2.7,.93,1e-10,3e9,5e-12,(225,223,210)),
+ 'chalk':Material('chalk',1600,3e9,.22,6e6,.5e6,20,.65,850,.6,.95,1e-10,.4e9,8e-11,(228,224,198)),
+ 'gravel':Material('gravel',1800,1e8,.30,.1e6,.005e6,10,.7,830,.5,.85,1e-7,2e7,2e-9,(135,135,127)),
+ 'peat':Material('peat',400,4e6,.35,.15e6,.02e6,20,.9,1600,.1,.95,1e-9,1e6,5e-9,(61,51,37)),
+ 'oak':Material('oak',750,12e9,.35,50e6,45e6,220,.65,1700,.17,.88,1e-13,180e6,2e-11,(120,75,40)),
+ 'pine':Material('pine',500,8e9,.33,30e6,25e6,160,.5,1500,.12,.85,1e-13,110e6,4e-11,(171,122,67)),
+ 'bamboo':Material('bamboo',700,14e9,.33,60e6,80e6,350,.5,1700,.18,.85,1e-13,160e6,2e-11,(179,151,76)),
+ 'straw':Material('straw',140,.5e9,.3,4e6,2e6,10,.7,1500,.07,.9,1e-13,4e6,2e-10,(215,183,91)),
+ 'wool':Material('wool',1300,.07e9,.4,6e6,10e6,100,.7,1350,.04,.9,1e-12,3e6,3e-10,(223,214,180)),
+ 'leather':Material('leather',900,.2e9,.4,10e6,20e6,600,.8,1600,.14,.9,1e-10,25e6,2e-10,(137,96,67)),
+ 'linen':Material('linen',1200,5e9,.35,30e6,50e6,300,.6,1300,.10,.9,1e-12,30e6,4e-11,(229,220,185)),
+ 'steel':Material('steel',7850,210e9,.30,400e6,550e6,40e3,.7,470,48,.70,6e6,4e9,1e-12,(139,154,165)),
+ 'tin':Material('tin',7310,50e9,.36,12e6,25e6,30e3,.5,227,67,.6,9.1e6,.15e9,3e-12,(180,181,181)),
+ 'bronze':Material('bronze',8800,110e9,.34,230e6,300e6,45e3,.63,380,60,.65,1.5e7,1.5e9,2e-12,(146,99,56)),
+ 'gold':Material('gold',19300,79e9,.42,100e6,130e6,55e3,.55,129,317,.5,4.1e7,.25e9,2e-12,(217,174,42)),
+ 'silver':Material('silver',10490,83e9,.37,55e6,170e6,55e3,.56,235,429,.5,6.3e7,.25e9,2e-12,(196,202,205)),
+ 'aluminum':Material('aluminum',2700,69e9,.33,100e6,200e6,30e3,.5,900,237,.48,3.5e7,.3e9,2e-12,(188,198,205)),
+ 'lead':Material('lead',11340,16e9,.44,12e6,18e6,20e3,.55,130,35,.5,4.8e6,.08e9,5e-12,(98,108,119)),
+ 'brick':Material('brick',1900,18e9,.25,35e6,3e6,35,.7,850,.7,.92,1e-10,1e9,5e-12,(172,81,58)),
+ 'mortar':Material('mortar',2000,12e9,.25,15e6,1.3e6,50,.75,890,.9,.89,1e-10,.5e9,1e-11,(179,175,155)),
+ 'char':Material('char',370,1e9,.24,3e6,1e6,15,.55,950,.07,.94,10,15e6,1e-10,(39,37,35)),
+ 'ash':Material('ash',500,1e6,.30,.04e6,.01e6,5,.85,800,.15,.9,1e-5,1e5,2e-8,(124,122,119)),
+ 'snow':Material('snow',300,3e6,.3,.03e6,.01e6,6,.5,2000,.2,.96,1e-6,.5e6,1e-10,(240,246,249)),
+ 'rubber':Material('rubber',1100,.005e9,.49,5e6,15e6,400,.9,2000,.13,.95,1e-14,8e6,5e-11,(54,56,59)),
+ 'chitin':Material('chitin',1400,6e9,.3,40e6,55e6,300,.55,1500,.3,.9,1e-9,100e6,1e-10,(169,127,84)),
+ 'shell':Material('shell',2500,50e9,.24,80e6,20e6,250,.65,850,1.5,.9,1e-8,2e9,3e-12,(214,199,174)),
+}
+
+def get_material(name:str)->Material:
+    try:return CATALOG[name]
+    except KeyError: raise ValueError(f'unknown material {name}; options: {list(CATALOG)}') from None

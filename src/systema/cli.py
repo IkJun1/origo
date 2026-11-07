@@ -1,0 +1,81 @@
+from __future__ import annotations
+import argparse,json,time,platform
+from pathlib import Path
+from .scene import create_demo
+from .world import World,DAY
+from .optics import Camera
+from .mechanics import Body
+from .vec import v3
+
+def main(argv=None):
+    ap=argparse.ArgumentParser(description='Human Simulation / System A runnable reference')
+    sub=ap.add_subparsers(dest='cmd',required=True)
+    demo=sub.add_parser('demo',help='integrated eight-domain reference scenario')
+    demo.add_argument('--out',default='output/demo');demo.add_argument('--seconds',type=float,default=1.)
+    demo.add_argument('--dt',type=float,default=1/120.)
+    serve=sub.add_parser('serve',help='local observer interface');serve.add_argument('--port',type=int,default=8765)
+    benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
+    export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
+    background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
+    background.add_argument('--out',default='output/background.json')
+    scenario=sub.add_parser('scenarios');scenario.add_argument('--out',default='output/scenarios.json')
+    advanced=sub.add_parser('advanced-demo',help='3D field and reactive matter integration smoke run')
+    advanced.add_argument('--out',default='output/advanced_demo')
+    engine_assets=sub.add_parser('export-engine',help='export physically annotated OBJ meshes for external engine')
+    engine_assets.add_argument('--out',default='output/engine_scene')
+    inspect=sub.add_parser('inspect');inspect.add_argument('savefile')
+    args=ap.parse_args(argv)
+    if args.cmd=='demo':
+        folder=Path(args.out);folder.mkdir(parents=True,exist_ok=True)
+        sim=create_demo()
+        cam=Camera((64,59,3.2),(64.2,64.5,.65),width=240,height=160)
+        cam.save(sim.world.mechanics.bodies.values(),folder/'before.png')
+        before=sim.world.mechanics.kinetic_energy()
+        t0=time.perf_counter();d=sim.advance(args.seconds,args.dt);elapsed=time.perf_counter()-t0
+        cam.save(sim.world.mechanics.bodies.values(),folder/'after.png')
+        sim.world.save(folder/'world.json')
+        rep=dict(kind='integrated_demo',simulated_seconds=args.seconds,wall_seconds=elapsed,
+            integrator_steps=d.steps,contacts=d.mechanics_contacts,
+            kinetic_energy_initial_j=before,kinetic_energy_final_j=sim.world.mechanics.kinetic_energy(),
+            chemical_events=d.chemical_events,chemical_heat_j=d.reaction_heat_j,
+            water_volume_m3=sim.water.volume_m3, circuit_joule_energy_j=d.electro_joule_j,
+            rgb_shape=[cam.height,cam.width,3],
+            note='CPU reference: sphere rigid bodies, reduced-order physics; not high-fidelity FEM/CFD.')
+        (folder/'report.json').write_text(json.dumps(rep,indent=2),encoding='utf-8')
+        print(json.dumps(rep,ensure_ascii=False,indent=2))
+    elif args.cmd=='export-glb':
+        from .visualize import export_glb
+        sim=create_demo();print(export_glb(sim.world,args.out))
+    elif args.cmd=='serve':
+        from .server import ObserverServer
+        ObserverServer(port=args.port).serve()
+    elif args.cmd=='benchmark':
+        sim=create_demo()
+        n=args.steps;t0=time.perf_counter()
+        for _ in range(n):sim.step(1/120)
+        secs=time.perf_counter()-t0
+        print(json.dumps(dict(steps=n,wall_seconds=secs,steps_per_second=n/max(secs,1e-12),cpu=platform.processor(),kind='CPU reference demo'),indent=2))
+    elif args.cmd=='background':
+        w=World(13);r=w.get_region(1,1)
+        before=r.ecology.to_dict()
+        w.advance_calendar(args.days)
+        after=w.get_region(1,1).ecology.to_dict()
+        rep={'days':args.days,'before':before,'after':after,'region_last_day':r.last_day}
+        f=Path(args.out);f.parent.mkdir(parents=True,exist_ok=True)
+        f.write_text(json.dumps(rep,indent=2),encoding='utf-8')
+        print(json.dumps(rep,indent=2))
+    elif args.cmd=='scenarios':
+        from .experiments import run_all
+        rep=run_all();p=Path(args.out);p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_text(json.dumps(rep,ensure_ascii=False,indent=2),encoding='utf-8')
+        print(json.dumps(rep,ensure_ascii=False,indent=2))
+    elif args.cmd=='advanced-demo':
+        from .advanced_demo import run
+        print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
+    elif args.cmd=='export-engine':
+        from .mesh_interchange import export_engine_scene
+        print(export_engine_scene(create_demo().world,args.out))
+    elif args.cmd=='inspect':
+        w=World.load(args.savefile)
+        print(json.dumps(dict(time=w.time,seed=w.seed,bodies=len(w.mechanics.bodies),regions=len(w.regions),geometries=len(w.geometry),events=len(w.region_events)),indent=2))
+if __name__=='__main__':main()

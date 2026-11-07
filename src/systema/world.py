@@ -1,0 +1,281 @@
+"""Large persistent world with deterministic procedural regions + lazy background
+catch-up on a fixed global daily schedule. Fine mechanics only while active.
+One global clock, deterministic weather keyed to region/day and seed.
+"""
+from __future__ import annotations
+from dataclasses import dataclass,field
+from pathlib import Path
+import hashlib,json,math
+import numpy as np
+from .ecology import Ecology,Animal
+from .mechanics import Body,Mechanics
+from .geometry import VoxelSolid
+from .chemistry import Mixture
+from .acoustics import Acoustics,Sound
+from .vec import v3
+from .regional_flux import RegionalFluxLedger
+
+DAY=86400.
+REGION_SIZE=128.
+WORLD_CHUNKS=64
+
+def stable_uniform(*args):
+    h=hashlib.blake2b(repr(args).encode(),digest_size=8).digest()
+    return int.from_bytes(h,'little')/2**64
+
+@dataclass
+class Region:
+    x:int
+    y:int
+    seed:int
+    ecology:Ecology=field(default_factory=Ecology)
+    last_day:int=0
+    terrain_mean:float=0.
+    groundwater_m:float=1.
+    fire_damage:float=0.
+    events:list[dict]=field(default_factory=list)
+    def weather(self,day:int):
+        # annual sun/temp + site-specific hashed daily rain; no dependency on visit order
+        annual=2*np.pi*(day%365)/365
+        temp=283.15+14*np.sin(annual-.5)+2*(stable_uniform(self.seed,self.x,self.y,day,'temp')-.5)
+        rain=.006 if stable_uniform(self.seed,self.x,self.y,day,'rain')<.28 else 0.
+        insolation=np.clip(.65+.35*np.sin(annual-.5),.2,1.)
+        return float(temp),rain,float(insolation)
+    def catch_up(self,target_day:int,external_events=()):
+        if target_day<self.last_day:raise ValueError('region cannot travel backwards in time')
+        by_day={}
+        for e in external_events:
+            if self.last_day<=e['day']<target_day:by_day.setdefault(e['day'],[]).append(e)
+        for day in range(self.last_day,target_day):
+            t,r,sun=self.weather(day)
+            self.ecology.day(t,r,sun)
+            self.groundwater_m=max(0.,.999*self.groundwater_m+r*.2)
+            for event in by_day.get(day,()):
+                if event['kind']=='fire':
+                    burned=min(self.ecology.vegetation_kg,max(0.,event.get('intensity',.5))*self.ecology.vegetation_kg)
+                    self.ecology.vegetation_kg-=burned
+                    self.ecology.detritus_kg+=burned*.15
+                    self.fire_damage=min(1.,self.fire_damage+burned/max(1.,self.ecology.carrying_capacity_kg))
+                elif event['kind']=='rain':
+                    self.ecology.soil_water=min(1.,self.ecology.soil_water+event.get('amount',0.)*4)
+                elif event['kind']=='flood':
+                    # Coarse regional inundation: no hydraulically resolved flood front.
+                    severity=max(0.,event.get('intensity',0.))
+                    self.groundwater_m+=severity*.02
+                    self.ecology.soil_water=min(1.,self.ecology.soil_water+.1*severity)
+                elif event['kind']=='pathogen':
+                    # Exposure source only; progression is governed by ecology.day().
+                    self.ecology.pathogen_load=max(0.,self.ecology.pathogen_load+event.get('intensity',0.)*.01)
+                self.events.append(dict(event))
+            self.fire_damage*=.999
+        self.last_day=target_day
+    def to_dict(self):
+        return dict(x=self.x,y=self.y,seed=self.seed,ecology=self.ecology.to_dict(),last_day=self.last_day,
+                    terrain_mean=self.terrain_mean,groundwater_m=self.groundwater_m,fire_damage=self.fire_damage,events=self.events)
+    @classmethod
+    def from_dict(cls,d):
+        d=dict(d);d['ecology']=Ecology.from_dict(d['ecology']);return cls(**d)
+
+class World:
+    def __init__(self,seed=42):
+        self.seed=int(seed)
+        self.time=0.
+        self.mechanics=Mechanics()
+        self.regions:dict[tuple[int,int],Region]={}
+        self.geometry:dict[str,VoxelSolid]={}
+        self.surface_wear={} # fine 2.5D surface patches keyed by object id
+        self.mixture:dict[str,Mixture]={}
+        self.debris:dict[str,dict]={} # aggregated solid parcels, conserve detached mass/momentum
+        self.animals:dict[str,Animal]={}
+        self.acoustics=Acoustics()
+        self.region_events:list[dict]=[]
+        self.log:list[dict]=[]
+        self.model_version=2
+        self.regional_flux=RegionalFluxLedger()
+    def chunk_of(self,position):
+        x,y=position[:2]
+        i=math.floor(float(x)/REGION_SIZE)
+        j=math.floor(float(y)/REGION_SIZE)
+        if not 0<=i<WORLD_CHUNKS or not 0<=j<WORLD_CHUNKS:raise ValueError('position outside world')
+        return i,j
+    def get_region(self,x:int,y:int):
+        if not 0<=x<WORLD_CHUNKS or not 0<=y<WORLD_CHUNKS:raise ValueError('region outside world')
+        key=(x,y)
+        if key not in self.regions:
+            # Deterministic regional attributes: no global grid allocation
+            r=Region(x,y,self.seed)
+            r.terrain_mean=3.*np.sin(x*.13)*np.cos(y*.19)
+            r.ecology.vegetation_kg*=.7+.6*stable_uniform(self.seed,x,y,'vegetation')
+            self.regions[key]=r
+        r=self.regions[key]
+        self.regional_flux.catch_up(int(self.time//DAY))
+        events=[e for e in self.region_events if e['x']==x and e['y']==y]
+        r.catch_up(int(self.time//DAY),events)
+        return r
+    def record_region_event(self,x,y,kind,day=None,**data):
+        day=int(self.time//DAY) if day is None else int(day)
+        if day<int(self.time//DAY):raise ValueError('cannot schedule events in elapsed days')
+        e={'x':x,'y':y,'kind':kind,'day':day,**data}
+        self.region_events.append(e)
+        self.log.append(dict(type='region_event',time=self.time,event=e))
+        return e
+    def seed_region_resource(self,region,resource,quantity):
+        """Register conserved regional initial conditions at world creation."""
+        if self.time!=0:raise ValueError('cannot seed region after world clock advances')
+        self.regional_flux.seed(region,resource,quantity)
+
+    def schedule_region_transfer(self,source,target,resource,quantity,day,transfer_id):
+        if day<int(self.time//DAY):raise ValueError('cannot schedule past regional transfer')
+        return self.regional_flux.plan(source,target,resource,quantity,day,transfer_id)
+
+    def schedule_disturbance(self,disturbance):
+        """Pre-register regional impacts and time of arrival, without chunk loads.
+
+        Exactly the same planned event history is available even if the observer
+        never visits a source region.  Changes to the already elapsed past are
+        disallowed.  Use an event model with a new ID for different physics.
+        """
+        from .disturbances import radial_events
+        planned=radial_events(disturbance,REGION_SIZE,WORLD_CHUNKS)
+        if planned and planned[0]['day']<int(self.time//DAY):
+            raise ValueError('disturbance would rewrite elapsed history')
+        for e in planned:
+            self.region_events.append(e)
+        self.log.append(dict(type='disturbance',time=self.time,origin=[disturbance.source_x,disturbance.source_y],
+                             event_count=len(planned),kind=disturbance.kind))
+        return len(planned)
+
+    def add_body(self,b:Body,solid=None,mixture=None):
+        self.chunk_of(b.position)
+        self.mechanics.add(b)
+        if solid is not None:
+            self.geometry[b.id]=solid
+            b.mass=solid.mass
+            b.geometry_revision=solid.revision
+        if mixture is not None:self.mixture[b.id]=mixture
+        return b
+    def engrave(self,entity,local_center,radius,energy_j,tool_material):
+        """Energy-limited voxel wear, limited by hardness. Local coordinate contact."""
+        from .materials import get_material
+        solid=self.geometry[entity]
+        removed=solid.removed_volume_ball(local_center,radius,energy_j,get_material(tool_material).hardness)
+        if removed>0:
+            b=self.mechanics.bodies[entity]
+            debris=self.debris.setdefault(b.material,{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})
+            debris['mass_kg']+=removed
+            debris['momentum_kg_m_s']=(np.asarray(debris['momentum_kg_m_s'])+removed*b.velocity).tolist()
+            if solid.mass<=0:
+                self.mechanics.bodies.pop(entity)
+                self.geometry.pop(entity)
+            else:
+                b.mass=solid.mass
+                b.geometry_revision=solid.revision
+                # conservative collision proxy encompassing all remaining voxels
+                pts=solid.positions()
+                b.radius=max(solid.pitch/2.,float(np.linalg.norm(pts,axis=1).max()+.866*solid.pitch))
+            self.log.append(dict(type='engrave',time=self.time,entity=entity,removed_mass=removed,energy_j=energy_j))
+        return removed
+    def engrave_surface(self,entity,x_m,y_m,radius_m,work_j,tool_material):
+        """Fine surface carving without globally refining entire 3D voxel object."""
+        from .surface import SurfaceWearField
+        if entity not in self.mechanics.bodies:raise ValueError('unknown physical object')
+        b=self.mechanics.bodies[entity]
+        if entity not in self.surface_wear:
+            self.surface_wear[entity]=SurfaceWearField(b.material)
+        layer=self.surface_wear[entity]
+        removed=layer.scratch(x_m,y_m,radius_m,work_j,tool_material)
+        if removed>0:
+            self.debris.setdefault(b.material,{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})['mass_kg']+=removed
+            b.mass=max(1e-6,b.mass-removed)
+            b.geometry_revision=max(b.geometry_revision,layer.revision)
+            self.log.append(dict(type='surface_wear',entity=entity,time=self.time,removed_mass=removed,work_j=work_j))
+        return removed
+    def fracture(self,entity,point,normal,work_j):
+        """Reduced-order plane fracture with parcel mass/volume conservation."""
+        original=self.geometry[entity];parts=original.slice_plane(point,normal,work_j)
+        if not parts:return []
+        b=self.mechanics.bodies.pop(entity)
+        self.geometry.pop(entity)
+        parcel=self.mixture.pop(entity,None)
+        # Surface patches are local to the original shape. They must not be
+        # silently transferred to each fragment without geometric remapping.
+        old_patch=self.surface_wear.pop(entity,None)
+        if old_patch is not None:self.log.append(dict(type='surface_patch_invalidated',entity=entity,revision=old_patch.revision))
+        total_mass=sum(p.mass for p in parts)
+        # Child centers live in the parent's local frame; parent rotation and
+        # angular velocity must be mapped to world space. Otherwise a rotating
+        # object would lose orientation and linear momentum on fragmentation.
+        qw=b.orientation[0];qvec=b.orientation[1:]
+        def rotate_local(x):
+            t=2.*np.cross(qvec,x)
+            return x+qw*t+np.cross(qvec,t)
+        out=[]
+        for i,part in enumerate(parts):
+            bid=f'{entity}_fragment_{i}_{len(self.log)}'
+            mass,center,_=part.mass_properties()
+            # recenter local geometry at its actual center of mass
+            part.origin=part.origin-center
+            pts=part.positions()
+            bound=float(np.linalg.norm(pts,axis=1).max()+.866*part.pitch)
+            center_world=rotate_local(center)
+            nb=Body(id=bid,position=b.position+center_world,
+                    velocity=b.velocity+np.cross(b.angular_velocity,center_world),
+                    angular_velocity=b.angular_velocity.copy(),orientation=b.orientation.copy(),
+                    radius=max(part.pitch,bound),mass=mass,material=b.material,
+                    static=b.static,temperature=b.temperature,charge=b.charge*mass/total_mass)
+            self.mechanics.add(nb);self.geometry[bid]=part;out.append(bid)
+            if parcel is not None:
+                ratio=mass/total_mass
+                self.mixture[bid]=Mixture({key:value*ratio for key,value in parcel.moles.items()},parcel.energy_j*ratio)
+        self.log.append(dict(type='fracture',time=self.time,parent=entity,children=out,work_j=work_j))
+        return out
+    def emit(self,source,frequency_hz,amplitude_pa_m,duration_s):
+        self.acoustics.emit(Sound(np.array(source),self.time,frequency_hz,amplitude_pa_m,duration_s))
+    def advance(self,seconds:float,physics_step=1/120,fast_background=False):
+        if seconds<0:raise ValueError('cannot advance negative time')
+        if fast_background and self.mechanics.bodies:raise ValueError('fast background would freeze moving bodies; remove or deactivate them explicitly')
+        if not self.mechanics.bodies or fast_background:
+            self.time+=seconds;return
+        # Make no hidden fast-forward approximation when physics bodies exist.
+        total=int(np.ceil(seconds/physics_step))
+        if total>2_000_000:raise ValueError('too many active physics steps; run in epochs, use background-only world, or HPC')
+        h=seconds/max(1,total)
+        for _ in range(total):self.mechanics.step(h)
+        self.time+=seconds
+        self.acoustics.gc(self.time)
+    def advance_calendar(self,days:int):
+        """Advance ecological time without active mechanics; do not silently freeze objects."""
+        if self.mechanics.bodies:raise ValueError('active bodies must first be resolved, or use advance()')
+        self.time+=days*DAY
+    def to_dict(self):
+        return dict(version=self.model_version,seed=self.seed,time=self.time,
+                    mechanics=self.mechanics.to_dict(),
+                    regions=[r.to_dict() for r in self.regions.values()],
+                    geometry={k:v.to_dict() for k,v in self.geometry.items()},
+                    surface_wear={k:v.to_dict() for k,v in self.surface_wear.items()},
+                    mixture={k:dict(moles=v.moles,energy_j=v.energy_j) for k,v in self.mixture.items()},
+                    animals={k:v.to_dict() for k,v in self.animals.items()},debris=self.debris,
+                    region_events=self.region_events,log=self.log,regional_flux=self.regional_flux.to_dict(),
+                    acoustics=[dict(source=e.source.tolist(),emit_time=e.emit_time,frequency_hz=e.frequency_hz,amplitude_pa_m=e.amplitude_pa_m,duration_s=e.duration_s) for e in self.acoustics.events])
+    @classmethod
+    def from_dict(cls,d):
+        if d.get('version',1) not in (1,2):raise ValueError('unsupported model version')
+        x=cls(d['seed']);x.time=d['time'];x.mechanics=Mechanics.from_dict(d['mechanics'])
+        x.regions={(r['x'],r['y']):Region.from_dict(r) for r in d['regions']}
+        x.geometry={k:VoxelSolid.from_dict(v) for k,v in d.get('geometry',{}).items()}
+        from .surface import SurfaceWearField
+        x.surface_wear={k:SurfaceWearField.from_dict(v) for k,v in d.get('surface_wear',{}).items()}
+        x.mixture={k:Mixture(**v) for k,v in d.get('mixture',{}).items()}
+        x.animals={k:Animal.from_dict(v) for k,v in d.get('animals',{}).items()}
+        x.region_events=d.get('region_events',[]);x.log=d.get('log',[]);x.debris=d.get('debris',{})
+        x.regional_flux=RegionalFluxLedger.from_dict(d.get('regional_flux',{}))
+        for event in d.get('acoustics',[]):x.acoustics.emit(Sound(**event))
+        return x
+    def save(self,path):
+        p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)
+        temp=p.with_suffix(p.suffix+'.tmp')
+        temp.write_text(json.dumps(self.to_dict(),separators=(',',':')),encoding='utf-8')
+        temp.replace(p)
+        return str(p)
+    @classmethod
+    def load(cls,path):return cls.from_dict(json.loads(Path(path).read_text(encoding='utf-8')))

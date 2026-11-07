@@ -1,0 +1,63 @@
+# System A — implementation journal (2026-11-07)
+
+## Objectives / non-negotiables
+- Physics-first persistent 3D world; visualization merely object-identifiable.
+- Eight fields: rigid/classical, deformable/materials, fluid, thermal, chemical, optics, acoustics, electromagnetism.
+- Materials change and retain history; no predefined crafting success recipes.
+- Deterministic 8192m x 8192m lazily generated regions; neglected regions advanced on revisit.
+- Plants, animals, microbes, representative pathogens. Animal controller rule-based, no independently trained animal intelligence.
+- Body/C boundaries support raw sensory channels, no environment ground-truth labels to C.
+
+## Work done
+1. Read previous technical survey; checked current Chrono/Newton installation. PyChrono prefers conda; `projectchrono` on PyPI is placeholder. Newton PyPI available with Warp dependency, GPU runtime depends on driver version.
+2. Host observed: 5 CPU cores, approximately 5.8 GiB RAM, Python 3.13.5, no accessible NVIDIA GPU, numpy/scipy/trimesh/pytest/PIL installed.
+3. Built Python 3.11+ installable source package, per-field physics modules, world state/regions/save restore, sensory ports, demo CLI.
+4. Initial validation: 35 tests passed, 2s integrated CPU run: 240 steps, 309 contacts; 2500-step benchmark about 8.1k lightweight steps/s on the container. This is NOT a high-fidelity solver benchmark.
+5. Added conditional PyChrono and Newton sphere adapters, plus HPC probe and setup scripts. Neither external engine installed or smoke-tested here.
+
+## Current blockers / remaining work
+- Reduced-order voxel wear / plane fracture is an implemented geometric proxy, not calibrated damage mechanics (FEM/XFEM/MPM/Peridynamics).
+- Sphere-based reference rigid contact is not suitable for unconstrained arbitrary re-meshed geometry, articulated humans, or dynamic contact topology.
+- 2D conservative surface flow is not CFD/FSI; domain boundary exchange not implemented.
+- Lumped heat model, finite reaction network, RGB raycasting, simple acoustic propagation and lumped DC circuit: usable reference implementations, not full field solvers.
+- Mixture chemistry does not yet transport gas/ash or update entire solid geometry according to reacted mass; thermal/electrical world coupling incomplete.
+- World long-term climate and regional ecology computed lazily, but inter-region fire/hydrological spreading and replay of uncomputed arbitrary histories remain approximations.
+- External Chrono/Newton adapter compatibility cannot be asserted without actual package installation and tests on user workstation.
+
+## Continue from here
+1. Run `bash scripts/test_all.sh`, read `docs/STATUS.md` for verified vs unverified matrix.
+2. Compare candidate external engines using `python scripts/check_backends.py` in conda/PyChrono and venv/Newton separately.
+3. Improve shape-to-collision solver integration and material phase transport.
+4. Add realistic biome/ecosystem individual geometry, nontrivial 3D scene export.
+5. Implement cross-tile deterministic event/flux scheduler and strengthen invariants.
+
+## Implementation continuation (same session, 2026-11-07)
+6. Implemented optional engine adapters based on current official APIs and a smoke-probe script. Attempted `pip install newton` in current container; failed because package registry DNS/name resolution unavailable. No claimed GPU tests.
+7. Added tetrahedral small-strain FEM and stress/strain-energy failure indicators, tested on 2x2x2 tetrahedral cube.
+8. Corrected mass/COM distribution at voxel fracture and material-dust ledger at engraving; chemical parcel splitting on fracture.
+9. Added 45 representative material definitions, 10 agreed scenario executable probes, mineral/clay process, impact/biology approximations, audio/B/C boundary, persistent combined snapshot.
+10. Added global broadphase sweep/prune, reduced 100-body 60-step reference CPU case by about 8x in this container (rough timing; no full workload claims).
+11. Added 1mm on-demand 2.5D surface wear patch and save/load.
+12. Implemented offline GLB export and local HTTP observer with RGB sensor, JSON state, action controls. UI is privileged observer, not System C sensor path.
+13. Numerical verification script includes free-fall convergence, mass conservation, thermo/chemical conservation, FEM, KCL, audio delay, 10-year lazy visit-order invariance and snapshot replay.
+14. Prepared executable scripts, CI workflow, complete source + requirements + sources + limitation matrices; final test results stored under `output/`.
+
+## Architecture decisions
+- CPU reference simulator owns current authoritative rigid state; Chrono/Newton are optional independent experiments only until API tested and topology integration proven.
+- No forced simplified scope of agreed requirements: all eight fields and biology remain as requirements, with full high-fidelity implementation explicitly listed as outstanding rather than falsely certified.
+- Every advanced numerical shortcut (2D water routing, finite chemical reactions, spherical collision proxies, 2.5D wear) labeled and bounded to prevent false inferences about fidelity.
+
+## Next developer starting point
+`docs/STATUS.md` is the canonical current completeness report. Highest-priority engineering path: dynamic and material-consistent contact/geometry -> real deformable fracture/topology -> conservative multiphase/heat/chem coupling -> cross-region event/flux causality -> System B skeletal sensor coupling. Re-run `bash scripts/test_all.sh` after changes. Keep future model/experiment version tags in each snapshot.
+
+## 2026-11-08 — v0.2 continuation (same conversation, code executed)
+15. Prior `SystemA_Implementation_v0.1.zip` was unpacked and inspected; all original baseline 46 tests passed.
+16. Implemented 3D conservative finite-volume heat conduction, variable-permittivity electrostatic Poisson solver, 3D MAC incompressible projection plus local advection/viscosity. Coupled local heat field with ThermalNode via energy-conserving 2-DOF exchange; added full serialized snapshots.
+17. Added a closed condensed+gas reaction parcel, elemental/mass checks and reactive object→rigid body→voxel mass/shape (coarse) update; tested snapshot and chemistry integrity.
+18. Added timed regional disturbance planning (fire, rain, flood, pathogens) with deterministic arrival times and visit-independent regional catchup. Added transactional conservation ledger for cross-chunk resources with rollback on overdraw.
+19. Implemented a reduced quasi-static element-damage FEM layer with irreversible damage, degrading stiffness and graph-connected survivors; added mass/debris ledger and exportable snapshots.
+20. Implemented `PreciceCoupler` and `CanteraClosedGas` import-on-demand wrappers and fake API compatibility tests. Native libraries not installed and not claimed tested.
+21. Added engine-neutral collision mesh export (OBJ with SHA256, mesh revision, SI units, mass properties) and corrected World fracture child rotation, angular velocity, charge, and linear-velocity field.
+22. Added CLI `advanced-demo` and `export-engine`, advanced numeric validation, backend smoke script, 0.2 package version, CI/script updates. All source remains bundled in release ZIP.
+
+**Restart entry:** run `bash scripts/test_all.sh` and read `docs/V02_TECHNICAL_NOTES.md` and `docs/STATUS.md`. Highest-risk remaining integration: dynamic arbitrary 3D topology in chosen real rigid backend, free-surface multiphase CFD/FSI, geologically meaningful material property data, cross-region physically derived water/fire fronts, and overall energy-enthalpy budgets. Native engine integration must be tested against exact package versions, no assertion of verified compatibility is warranted.

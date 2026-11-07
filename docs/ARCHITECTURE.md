@@ -1,0 +1,101 @@
+# System A 아키텍처: 코드·상태 소유권·시간 결합
+
+## 코드 구조
+
+```
+src/systema/
+  world.py       World / Region, 생성·이벤트·지연 진행·JSON 저장
+  mechanics.py   강체 위치·속도·관절·접촉·회전 / 대표 구형 엔진
+  fem.py         4절점 사면체 선형 3D 응력/변위/파괴 지표
+  geometry.py    변경 가능한 복셀 체적 및 파편 분리
+  surface.py     국소 mm 단위 2.5D 표면 마모장
+  materials.py   45개 레퍼런스 재료 물성
+  material_processes.py  점토 열처리 진행상태
+  chemistry.py   균형 검사 반응망, 양론, 반응열
+  fluids.py      2D 표면수 보존 이동, 부력
+  thermal.py     집중 열교환·복사·대류·잠열
+  electromagnetism.py DC, 정전기, 자기쌍극자, 유도
+  optics.py      CPU RGB 관측 센서, Snell/Fresnel
+  acoustics.py   시간 지연·차폐·음압 파형
+  ecology.py     식생, 영양, 초식/포식, 미생물/질병, 동물 규칙
+  biophysics.py  대표 생물 조직 충격, 대사
+  coupling.py    실행 순서, 솔버 간 연결, 진단, 전체 스냅샷
+  interfaces.py  B/C용 action/sensor 포트 (내부 상태 숨김)
+  engines.py     실험용 Chrono/Newton optional sphere adapter
+  visualize.py  GLB export; `server.py` 로컬 관찰자 웹 UI
+  experiments.py, scene.py, cli.py
+```
+
+## 진실의 소유자
+
+- `World`: 시뮬레이션 시간, 객체 정체성, 물성, 생성/소멸, 지역 생태, 소리, region events, geometry와 chemical mixture registry.
+- `Mechanics`: 각 물체의 위치·속도·방향/각속도 및 접촉/관절 정보.
+- `VoxelSolid`·`SurfaceWearField`: 물리적 형상/마모 데이터와 revision.
+- `CoupledSimulator`: 열 노드, 유체장, 전기회로와 물리 실행 분할. `to_dict` snapshot는 모든 소유 상태를 포함한다.
+- B/C: World와 분리. `BodyPort`는 신체에 힘을 가하고 발성하며 RGB/음압/접촉/온도를 읽는다. ID/재료 정답은 반환하지 않는다.
+- 관찰자 서버는 디버깅에만 쓰이는 **privileged** 뷰이므로 C 입력으로 연결하면 안 된다.
+
+## 실행 순서
+
+각 결합 시간 간격 `dt`에서:
+1. DC 저항 회로 전력 계산, 선택적 재료 열 노드로 Joule 에너지 전달
+2. 표면수 라우팅
+3. 열 전달 반 간격
+4. 종별 제한 반응속도 적분·반응열 전달
+5. 열 전달 반 간격
+6. 부분 침수에 따른 부력과 하전 강체 간 쿨롱 힘
+7. 접촉/거리관절 동역학 서브스텝
+8. 충격 이벤트에서 마모/음향 생성
+9. 공통 세계 시간 증가, 진단값 커밋
+
+**중요 제한:** 위 순서는 명시적 operator splitting이며 강결합 문제의 수렴을 보장하지 않습니다. 실제 FSI/연소/열-응력 연성 등에는 암시적 반복, 실패 롤백, 안정 시간 간격 자동화가 필요합니다. 시간이 강하게 결합된 솔버는 Python 반복만으로 통합되지 않습니다.
+
+## 공간
+
+- 월드 좌표계: 우수 좌표(Right-handed), Z-up, m.
+- 전체 논리적 범위 64×64 청크 × 128m = 한 변 8192m.
+- 청크를 아예 만들지 않다가 방문 시 `Region(x,y)`를 seed로 결정론적 초기화.
+- `weather(day)`는 좌표·시드·날짜에 의존해 절대 시각 기준으로 생성됨. 따라서 먼저 방문한 사람에게만 다른 비가 오지 않도록 설계.
+- `last_day` 기준 `Ecology.day`를 시간 경과량만큼 적용; 중간에 fire/rain 이벤트는 해당 날짜에 삽입.
+- 정적·동적 객체를 월드 내부에서 구분. 이 버전의 청크는 **저장/생태 단위**이며 실제 dynamic physics island/청크 경계 연속역학은 아직 없음.
+
+### 미래 확장 시 보존해야 할 계약
+
+```
+advance(region_id,t0,t1,BC)-> (state_delta,boundary_flux,events)
+apply(state_delta,expected_revision)->commit_revision
+geometry_changed(entity,old_rev,new_rev,physical_properties)
+snapshot(region,solver_states,global_clock,events,rng_state)
+restore(snapshot,target_time)->region_state
+observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
+```
+
+경계를 통한 부피 유량/질량/에너지/운동량은 양쪽 청크에 부호가 반대인 transaction으로 적용하고, 사건의 전파·가시성과 방문 순서를 분리해야 합니다. 이 계약은 설계 목표이고, **현재 완성된 분산 트랜잭션 구현은 없습니다.**
+
+## 시간
+
+- `World.time`: 절대 가상 초(s). `DAY=86400`.
+- 동적 강체는 짧은 고정 `dt`(기본 1/120s)로 갱신.
+- `CoupledSimulator.advance`는 물리/화학/열의 공통 간격과 서브스텝 사용.
+- 느린 생태/기후는 다음 방문 시 하루 단위로 따라잡음. 장기 진행 중 활성 강체의 정밀 적분을 몰래 생략하지 않도록 explicit opt-in 없이 고속 진행을 거부.
+- 진정한 관찰 순서 독립성은 테스트한 국소 생태 경로에 한정. 유동/불/동물의 청크 경계 상호작용은 향후 해결 필요.
+
+## 정확도·원장
+
+- SI: m, kg, s, K, mol, Pa, N, J, W, V, A.
+- 화학반응 생성 전후 원소수/화학 질량 보존을 검사.
+- 고체 파괴 시 파편을 별도 ID와 중심/질량에 따라 생성.
+- 마모 제거 질량은 `World.debris` 집계로 보존; 분진의 후속 운동/열 전달은 아직 미구현.
+- `temperature` 단독이 아닌 `ThermalNode.energy_j`/물의 enthalpy를 활용하지만 강체·반응·변형·생태 전체를 아우르는 통합 열역학 원장은 아직 미완성.
+- `output/numeric_validation.json`의 수렴/보존 검사는 축약 모델에 한정.
+
+## 동물·식물·병원체
+
+- 대표 식생 생체량/개체수 및 미생물 biomass를 지역에 저장. 모든 개별 동물·미생물의 3D 운동을 계산하지 않음.
+- `AnimalController`: 행동 Utility+행동 실행; 동물의 지능을 학습 모델로 연구하지 않음.
+- `biophysics.py`는 사냥에서 단순 HP가 아닌 충격량/접촉면적/시간에 따른 조직 응력 및 축약 손상모델 사용. 실제 조직 실험값과 보정하지 않음.
+- 병원체는 지역 aggregate SEIR 근사, 상세 감염기구와 소독/예방은 장기 확장 대상.
+
+## 보안
+
+`server.py`는 127.0.0.1에만 바인드하고 인증이 없습니다. 물리/내부 상태 조회와 행동 명령을 제공하므로 외부 공개 배포 금지. C 입력으로 관찰자 `/api/state`를 사용하지 않을 것.

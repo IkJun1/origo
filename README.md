@@ -1,0 +1,132 @@
+# 인간시뮬레이션 — System A
+
+> **통합 개발 산출물 v0.2 / 실행 가능한 연구용 기준 구현 및 추가 3D 모델.**
+>
+> **중요:** 이 패키지는 8개 물리 분야의 일부 현상을 실제 계산하는 **연결된 CPU 레퍼런스**이며, 합의한 **현실 수준의 범용 3D 다중물리 세계가 완성되었다는 의미는 아닙니다.** `docs/STATUS.md`에 구현/검증/미구현을 구분했습니다. 아직 충족되지 않은 부분은 임의로 요구사항에서 제외하지 않았습니다.
+
+## 프로젝트 방향
+
+그래픽 품질이 아닌 물리 인과성과 일관성에 중심을 둡니다. 목표는 인간형 AI가 평생에 걸쳐 탐색, 가공, 생존, 상호작용할 수 있는 지속적 3D 물리 세계입니다. 원자·분자를 직접 계산하지 않지만 고전역학, 고체/재료, 유체, 열, 화학, 광학, 음향, 전자기학의 거시적 상호작용을 지향합니다. 동물은 임시로 규칙 기반 행동 제어를 사용하며 인간의 발달지능(System C)은 별도 범위입니다.
+
+기존 v0.1 기준 구현 기능: Python/NumPy 강체 기준 솔버(선형·각운동, 탄성 접촉, 마찰, 컴플라이언트 거리 관절, sweep-and-prune), 미소변형 선형 사면체 FEM, 복셀 분리/마모, 1mm급 국소 표면 마모장, 보존형 2D 표면수 이동, 열교환·상변화, 원소 균형을 검사하는 화학 반응망, RGB 핀홀 카메라, 지연 음향, 기초 전기장·자기쌍극자·회로, 식생/포식/미생물/질병 집합 모델, 규칙 기반 동물 제어, 64×64 지역의 결정론적 지연 갱신, 저장/복원, 10개 시나리오, local observer 웹 UI, GLB 내보내기.
+
+## 바로 실행하기
+
+Python **3.11+** 및 인터넷 가능한 개발 PC에서:
+
+```bash
+cd system-a
+python3 -m venv .venv
+source .venv/bin/activate           # Windows: .venv\\Scripts\\activate
+python -m pip install -e '.[test,visualize]'
+pytest -q
+python -m systema scenarios         # 10개 실험 JSON
+python -m systema demo --seconds 2 --out output/demo
+python -m systema export-glb --out output/scene.glb
+python -m systema background --days 3650
+python -m systema serve --port 8765  # http://127.0.0.1:8765
+```
+
+`numpy`, `scipy`, `Pillow`만으로 핵심 계산이 동작하며 `trimesh`는 GLB 내보내기용입니다. 현재 ZIP에는 이미 실행된 `output/` 샘플이 포함됩니다. 현재 사용한 환경의 패키지 버전은 `requirements-tested.txt` 참조.
+
+Windows에서 Linux shell 스크립트 대신 위 Python 명령을 실행하면 됩니다. CUDA 없이도 CPU 레퍼런스는 동작합니다.
+
+## 주요 명령
+
+| 명령 | 동작 | 결과 |
+|---|---|---|
+| `python -m systema demo` | 물리·열·화학·음향·수문·전기 통합 실행 | `output/demo/{before,after}.png`, `world.json`, `report.json` |
+| `python -m systema scenarios` | 10개 대표 물리 행동 실험 | `output/scenarios.json` |
+| `python -m systema export-glb` | 생태 환경·물체 메시 GLB 생성 | `output/scene.glb` |
+| `python -m systema background --days 3650` | 10년 가상 시간 후 지연 지역 상태 갱신 | `output/background.json` |
+| `python -m systema benchmark` | CPU 기준 시뮬레이션 처리량 | JSON stdout |
+| `python -m systema inspect path` | 저장된 월드 읽기 | JSON stdout |
+| `python -m systema serve` | 로컬 웹 관찰자/디버그 제어기 | http://127.0.0.1:8765 |
+| `python scripts/validate_numeric.py` | 물리 수치 불변량/수렴 검증 | `output/numeric_validation.json` |
+| `python scripts/check_backends.py` | 설치된 Chrono/Newton 실험 | `output/backends.json` |
+
+## 고성능 PC에서 전문 엔진 사용
+
+### Chrono
+
+공식 PyChrono 설치 경로는 Conda입니다. **PyPI `projectchrono`는 자리표시자 패키지**이므로 설치하지 마세요.
+
+```bash
+conda create -n system-a-chrono python=3.12 -y
+conda activate system-a-chrono
+conda install projectchrono::pychrono -c conda-forge
+python -m pip install -e '.[test,visualize]'
+python scripts/check_backends.py
+```
+
+### Newton
+
+```bash
+python3.12 -m venv .venv-newton
+source .venv-newton/bin/activate
+python -m pip install -e '.[test,visualize]'
+python -m pip install 'newton>=1.7,<1.9'
+python scripts/check_backends.py
+```
+
+Newton의 Warp 설치 조건은 드라이버·CUDA 지원 조합별로 다릅니다. NVIDIA R580 미만이면 최신 표준 Warp 휠과 충돌할 수 있어, 정확한 버전을 공식 설치 안내와 비교해야 합니다. `docs/ENGINE_INTEGRATION.md` 참고.
+
+두 어댑터는 **직접 설치한 엔진과 연결되는 예제 구현**이지만, 현재 컨테이너에는 해당 라이브러리가 설치되지 않았고 실제 호출을 검증하지 못했습니다. World가 사용하는 기본 CPU 엔진을 자동으로 교체하지는 않습니다.
+
+## 저장·재시작
+
+- `World.save()/load()`는 지역, 물체, 변형 기하, 표면 패치, 물질, 동물, 이벤트, 소리 등을 JSON으로 저장합니다.
+- `CoupledSimulator.save()/load()`는 추가로 열, 표면수, DC 회로, 진단값까지 저장합니다.
+- 원자적 temp-file rename을 사용하며 스키마 `version=1`을 기록합니다.
+- 이 버전은 대규모 월드용 분산 DB, 바이너리 스냅샷, 전역 사건 그래프를 제공하지 않습니다.
+
+## 문서
+
+- `docs/STATUS.md`: **실제 구현/검증/미검증/미완성 범위의 정확한 표**
+- `docs/ARCHITECTURE.md`: 소유권·결합/시계·지역 스케줄러·B/C 계약
+- `docs/NUMERICS.md`: 수치 모델, 보존량, 근사의 한계
+- `docs/ENGINE_INTEGRATION.md`: Chrono/Newton/전문 솔버 결합 설계, 설치 및 위험
+- `docs/TEST_RESULTS.md`: 실제 측정값·테스트 환경·제약
+- `docs/DEVLOG.md`: 진행 내역과 세션 재개 지점
+- `docs/RESEARCH_SOURCE_v0.1.md`: 이전 엔진 조사와 링크
+- `docs/SOURCES.md`: 공식 문서 참고 링크
+
+## 안전 및 학술적 주의
+
+시뮬레이터 결과는 **현실 세계의 건축 안전, 생체손상, 화재 안전, 감염병 의사결정에 사용하면 안 됩니다.** 물성값과 축약 모델은 검증된 실측 데이터가 아닌 경우가 많습니다. 10개 시나리오의 실행 성공은 창발적 발명·의사소통의 발생이나 정밀 재료 파괴의 검증을 뜻하지 않습니다.
+
+## 라이선스
+
+직접 작성한 소스는 MIT (`LICENSE`). 외부 전문 엔진·데이터는 ZIP에 포함하지 않았으며 각각의 라이선스·저작권·배포 의무를 확인해 별도 설치해야 합니다.
+
+---
+
+## v0.2 추가 구현 (2026-11-08)
+
+이번 릴리스는 기존 v0.1 소스에 **실제 실행 가능한 코드를 추가**한 업데이트입니다. 기존 8개 물리 범위와 10개 시나리오를 삭제하거나 축소하지 않았습니다.
+
+- `src/systema/field_solvers.py`: 3D 유한체적 열전도, 3D 정전기 Poisson 방정식, 3D 비압축성 MAC 격자 유동(반라그랑주 이류/점성/압력투영). 격자 크기·경계·모델 한계는 소스 docstring 참고.
+- `src/systema/reactive_objects.py`: 고체·기체 화학 종 구분, 유한 반응망, 질량/원소 보존, 고체 질량 및 복셀 외형의 근사 갱신.
+- `src/systema/fracture_fem.py`: 기존 사면체 FEM에 비가역 손상·강성 저하·요소 연결 성분 추출 추가. 실제 연속 균열 자동 재메시나 완전한 동적 파괴는 **아직 아님**.
+- `src/systema/disturbances.py`: 산불·홍수·병원체의 시간표가 있는 광역 사건 전파 근사. 방문 순서에 따른 역사 생성 방지.
+- `src/systema/regional_flux.py`: 청크 간 보존형 이동 장부와 원자적/트랜잭션 적용, 임의 방문 순서에 독립적인 자원 이동. 이동량 자체는 별도 물리 모델에서 계산해야 함.
+- `src/systema/external_coupling.py`: Cantera 정압이 아닌 **밀폐 정적 부피 반응기** 실행 경로와 preCICE Python Participant의 메쉬/읽기/쓰기/반복 체크포인트 복원 어댑터. 네이티브 라이브러리와 직접 통합 검증 **미실시**(mock API 단위 테스트는 통과).
+- `src/systema/mesh_interchange.py`: 3D 복셀 형상 → OBJ와 물리 속성(질량·중심·관성·현재 상태) JSON 내보내기. 외부 엔진에서 동적으로 변경된 형상의 재등록은 **추가 작업 필요**.
+- `CoupledSimulator`: 국소 3D 열장-집중 열 상태 에너지 교환, 새 3D 필드 상태, 고체/가스 반응 물체, 저장/복원 통합.
+
+새 명령:
+
+```bash
+python -m systema advanced-demo --out output/advanced_demo
+python -m systema export-engine --out output/engine_scene
+python scripts/validate_advanced_numeric.py
+python scripts/smoke_optional_backends.py --backend chrono  # Chrono 설치된 PC에서만
+python scripts/smoke_optional_backends.py --backend newton  # Newton 설치된 PC에서만
+python scripts/smoke_optional_backends.py --backend cantera # Cantera 설치된 PC에서만
+```
+
+`output/advanced_demo/`에 고체/기체 반응, 열·유체·전기장 계산, 청크 지연 사건 샘플, 결합 스냅샷이 저장됩니다.
+
+**중요한 제약:** 이번 신규 3D 유체 모델은 단상 일정 밀도 폐쇄 박스 근사이며 자유수면, 움직이는 장애물의 유체-구조 연성은 미지원입니다. 전기장은 정전기이며 전체 Maxwell 시간 영역 솔버가 아닙니다. 화학의 고체 형상 변화는 격자상 형태 근사이며 실제 반응 전선·열화학 총에너지 수지는 아직 미완성입니다. FEM 손상은 균열면 재메시를 대체하지 않습니다. 네이티브 Chrono/Newton/Cantera/preCICE는 현재 환경에서 실제 호출 검증하지 못했습니다.
+
+고충실 외부 물리 시스템 통합은 **기능 축소가 아닌 그대로 유지되는 최종 연구 요구사항**입니다. `docs/STATUS.md`, `docs/DEVLOG.md`, `docs/V02_TECHNICAL_NOTES.md` 참고.

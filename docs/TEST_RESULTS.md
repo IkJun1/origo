@@ -1,0 +1,73 @@
+# System A 검증 결과 (실제 실행, 2026-11-07)
+
+## 실행 환경
+
+- Linux x86_64, Python 3.13.5, CPU 5 vCPU, RAM 약 5.8GiB.
+- NVIDIA GPU / CUDA 드라이버 사용 불가. PyChrono, Newton, Cantera 설치되지 않음.
+- 외부 패키지 설치 시도: `pip install newton`은 네트워크 DNS 실패로 설치 불가. 패키지가 작동하지 않는다는 증거는 아님.
+
+## 전체 자동 테스트
+
+- **Pytest 46개 통과**, failures=0, errors=0, skips=0, 실행시간 1.452초.
+- `bash scripts/test_all.sh` 전체 실행 **exit code 0**.
+- 수치 검증 항목 **11개 전부 통과**. 자세한 수치 `output/numeric_validation.json`.
+- 대표 시나리오 **10개 실행**. 자세한 결과 `output/scenarios.json`.
+
+## 핵심 계량 결과
+
+| 항목 | 실제 측정값 | 해석 범위 |
+|---|---:|---|
+| 자유낙하 오차(dt 1/30 → 1/240s) | 0.163444m → 0.020431m | 준암시적 Euler의 시간 수렴 |
+| 폐쇄형 표면수 보존량 오차 | +7.105e-15m³ | 2D 닫힌 격자 내부 유량 보존 |
+| 2물체 열교환 상대 에너지 오차 | 4.524e-16 | 외기 없는 집중 전도 |
+| WOOD+O₂ 반응의 질량 오차 | +1.110e-16kg | 정의된 닫힌 화학반응망 |
+| 절단 파편 질량 오차 | +0.000e+00kg | 복셀 2분할 |
+| 10년 후 재방문 순서 별 생체량 차이 | +0.000e+00kg | 지역별 집계 생태 장기 모델 |
+| 전체 snapshot 재개 후 위치 차이 | 0.000e+00m | 기준 역학 적분 |
+| 2초 통합 시뮬레이션 벽시계 | 0.0431s | 단 3물체 축약 멀티피직스 예제 |
+| 2500 스텝 벤치마크 | 4730 steps/s | 경량 reference 시나리오, 전체 환경 성능 예측 불가 |
+
+## 실제 출력물
+
+- `output/demo/after.png`, `before.png`: ray-cast RGB 센서 이미지.
+- `output/demo/world.json`: 실행 후 World 스냅샷.
+- `output/scene.glb`: 저해상도 생태 환경 + 3D 물체의 GLB 장면. `trimesh`로 실제 재로딩 성공.
+- `output/background.json`: 3,650일 후 배경 식생/질병/미생물 상태.
+- `output/scenarios.json`: 10개 시나리오별 산출값.
+- `output/pytest_junit.xml`: 케이스별 결과 증거.
+- `output/backends.json`: 설치된/미설치 외부 솔버 확인.
+
+## 외부 솔버 시험 결과
+
+| 모듈 | 감지 | 실제 실행 여부 |
+|---|---|---|
+| cpu_reference | True | CPU reference tests passed |
+| project_chrono_available | False | 미설치/미검증 |
+| newton_available | False | 미설치/미검증 |
+| cantera_available | False | 미설치/미검증 |
+
+## 물리적 타당성의 한계
+
+46개 테스트 통과와 11개 수치 항목 통과는 **코드 동작의 증거**이지, 8개 분야의 실측 대비 신뢰성을 보장하지 않습니다. 특히 대변형/임의 균열·파괴, 복합 재료, 3D CFD, Maxwell PDE, 생물학적 질병, 비활성 청크 간 사건 전파는 수치·실험 검증 이전이며 미완성입니다. `STATUS.md`가 전체 요구와 실제 구현의 차이를 명시합니다.
+
+---
+
+## v0.2 continuation — executed locally 2026-11-08
+
+CPU-only environment. Existing 46 baseline tests were retained; **78/78 tests passed** after new features and snapshot compatibility tests. `bash scripts/test_all.sh` additionally executes the original 11-item numeric suite, advanced 7-item numeric suite, all 10 original scenarios, advanced integrated sample, 2-second CPU demo, GLB and engine OBJ export, 3650-day background continuation and optional backend status check. Native third-party engines not installed and **not tested**.
+
+`output/advanced_validation.json`:
+
+| Check | Measured error | Target |
+|---|---:|---:|
+| 3D heat energy relative conservation | 0 | <= 1e-12 |
+| MAC field post-projection divergence (1/s) | 4.9960e-14 | <= 1e-9 |
+| Parallel-electrode potential absolute error (V) | 3.553e-15 | <= 1e-9 |
+| Closed chemistry parcel mass error (kg) | 0 | <= 1e-9 |
+| Closed chemistry parcel element inventory error (mol) | 0 | <= 1e-9 |
+| Deactivated FEM element mass ledger error (kg) | 0 | <= 1e-10 |
+| Chunk transfer conservation error (m³) | 0 | <= 1e-12 |
+
+`output/advanced_demo/report.json` demonstrates reduced-order reactive object, 3D heat/flow/electrostatic fields, and long-term regional event catch-up. It is **not** a realistic pyrolysis/CFD/FSI benchmark. `output/engine_scene/engine_scene.json` stores exported collision candidate geometry information.
+
+Scope and external verification limitations are listed in `docs/STATUS.md` and `docs/V02_TECHNICAL_NOTES.md`; do not interpret a unit-test passing as an empirical validation of the general-purpose physics engine.

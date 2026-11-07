@@ -1,0 +1,272 @@
+"""Multiphysics coordinator with explicit, documented state owners.
+This is an executable CPU reference coupling, not implicit high-fidelity co-simulation.
+"""
+from __future__ import annotations
+from dataclasses import dataclass,field
+import math,json
+from pathlib import Path
+import numpy as np
+from .world import World
+from .thermal import ThermalNode,conduct,radiate,convection
+from .chemistry import Mixture,Reactor
+from .fluids import SurfaceWater
+from .electromagnetism import DCCircuit
+from .materials import get_material
+from .ecology import AnimalController
+from .field_solvers import HeatField3D, ElectrostaticField3D, IncompressibleMAC3D
+from .reactive_objects import ReactiveObject
+
+@dataclass
+class CouplingDiagnostics:
+    mechanics_contacts:int=0
+    chemical_events:int=0
+    reaction_heat_j:float=0.
+    conduction_heat_j:float=0.
+    electro_joule_j:float=0.
+    eroded_mass_kg:float=0.
+    steps:int=0
+
+class CoupledSimulator:
+    """All 8 named physics domains have interfaces. Body dynamics are World-owned.
+    Thermal/Chemical composition owned by per-object parcels; currents via network;
+    fluid depth by SurfaceWater; acoustics/optics are observation services.
+    """
+    def __init__(self,world:World):
+        self.world=world
+        self.reactor=Reactor()
+        self.thermal:dict[str,ThermalNode]={}
+        self.thermal_edges:list[tuple[str,str,float]]=[]
+        self.water:SurfaceWater|None=None
+        self.circuit:DCCircuit|None=None
+        self.circuit_heat_map:dict[int,str]={}
+        self.water_origin_xy=(0.,0.)
+        self.animal_controller=AnimalController()
+        self.diagnostics=CouplingDiagnostics()
+        self.ambient_k=293.15
+        # Optional local 3D fields. They complement, rather than overwrite,
+        # global reduced-order region and lumped-object solvers.
+        self.heat_fields:dict[str,HeatField3D]={}
+        self.electro_fields:dict[str,ElectrostaticField3D]={}
+        self.fluid_fields:dict[str,IncompressibleMAC3D]={}
+        self.heat_field_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
+        self.reactive_objects:dict[str,ReactiveObject]={}
+    def register_thermal(self,body_id,area=1.):
+        b=self.world.mechanics.bodies[body_id]
+        mat=get_material(b.material)
+        self.thermal[body_id]=ThermalNode(body_id,b.mass,mat.heat_capacity,b.temperature,mat.emissivity,area)
+        return self.thermal[body_id]
+    def connect_thermal(self,a,b,conductance_w_k):
+        if a not in self.thermal or b not in self.thermal:raise ValueError('unknown thermal object')
+        self.thermal_edges.append((a,b,float(conductance_w_k)))
+    def attach_reactive_object(self,body_id:str,parcel:ReactiveObject):
+        """Use one condensed-phase mass as the structural bulk body mass.
+        Nearby gas inventory remains in parcel, not as part of rigid-body mass.
+        Requires same body not already attached to the older isolated chemistry.
+        """
+        if body_id not in self.world.mechanics.bodies:raise ValueError('unknown body')
+        if body_id not in self.thermal:raise ValueError('register a body thermal node first')
+        if body_id in self.world.mixture:raise ValueError('duplicate chemical state owner')
+        if parcel.condensed.mass_kg<=0:raise ValueError('reactive body needs condensed matter')
+        b=self.world.mechanics.bodies[body_id]
+        if body_id in self.world.geometry:
+            self.world.geometry[body_id].effective_mass_kg=parcel.condensed.mass_kg
+        b.mass=parcel.condensed.mass_kg
+        self.thermal[body_id].mass=b.mass
+        self.reactive_objects[body_id]=parcel
+
+    def link_heat_field(self,body_id,field_id,cell,conductance_w_k):
+        """Thermally couple a lumped body to a local finite-volume cell.
+        The pair exchange is exact for constant heat capacities and is energy
+        conservative, even when dt differs from the grid's internal substeps.
+        """
+        if body_id not in self.thermal or field_id not in self.heat_fields:
+            raise ValueError('unregistered body or heat field')
+        cell=tuple(map(int,cell))
+        if len(cell)!=3 or any(i<0 or i>=n for i,n in zip(cell,self.heat_fields[field_id].temperature.shape)):
+            raise ValueError('invalid field cell')
+        if conductance_w_k<0:raise ValueError('negative conductance')
+        self.heat_field_links.append((body_id,field_id,cell,float(conductance_w_k)))
+
+    def _field_step(self,dt):
+        from math import exp
+        for f in self.heat_fields.values():f.step(dt)
+        for body_id,field_id,cell,g in self.heat_field_links:
+            body=self.thermal[body_id]
+            grid=self.heat_fields[field_id]
+            c1=body.mass*body.heat_capacity
+            c2=float(grid.capacity[cell]); t1=body.temp_k;t2=float(grid.temperature[cell])
+            q=(t1-t2)*(1.-exp(-g*(1./c1+1./c2)*dt))/(1./c1+1./c2)
+            body.add_energy(-q)
+            grid.temperature[cell]+=q/c2
+            self.world.mechanics.bodies[body_id].temperature=body.temp_k
+        # Incompressibility projection is only part of CFD, not a complete fluid
+        # timestep.  Velocity forcing/advection can be provided by a future
+        # dedicated local CFD solver or externally coupled participant.
+        for f in self.fluid_fields.values():f.project(dt)
+
+    def _thermal_step(self,dt):
+        for a,b,g in self.thermal_edges:
+            aa,bb=self.thermal[a],self.thermal[b]
+            prior=aa.energy_j
+            conduct(aa,bb,g,dt)
+            self.diagnostics.conduction_heat_j+=abs(aa.energy_j-prior)
+        for key,t in self.thermal.items():
+            if t.mass<=0:continue
+            convection(t,self.ambient_k,5.,dt)
+            radiate(t,self.ambient_k,dt)
+            self.world.mechanics.bodies[key].temperature=t.temp_k
+    def _chemical_step(self,dt):
+        for key,parcel in list(self.reactive_objects.items()):
+            if key not in self.world.mechanics.bodies:continue
+            t=self.thermal[key]
+            old_mass=parcel.condensed.mass_kg
+            events=parcel.step(t.temp_k,dt,self.reactor)
+            q=sum(e.energy_j for e in events)
+            self.diagnostics.chemical_events+=len(events)
+            self.diagnostics.reaction_heat_j+=q
+            if q:t.add_energy(q)
+            b=self.world.mechanics.bodies[key]
+            b.mass=max(1e-12,parcel.condensed.mass_kg)
+            if key in self.world.geometry:
+                solid=self.world.geometry[key]
+                parcel.adapt_solid_geometry(solid,old_mass)
+                b.geometry_revision=solid.revision
+                if solid.occupied:
+                    pts=solid.positions()
+                    b.radius=max(solid.pitch,float(np.max(np.linalg.norm(pts,axis=1))+.866*solid.pitch))
+            t.mass=b.mass
+            if parcel.condensed.mass_kg<=1e-12:
+                # No structural solid remains. Gas inventory is still retained
+                # in the chemical parcel for explicit future transport.
+                self.world.mechanics.bodies.pop(key,None)
+                self.world.geometry.pop(key,None)
+                self.thermal.pop(key,None)
+                self.thermal_edges=[(a,c,g) for a,c,g in self.thermal_edges if a!=key and c!=key]
+                self.heat_field_links=[(a,f,c,g) for a,f,c,g in self.heat_field_links if a!=key]
+        for key,m in list(self.world.mixture.items()):
+            if key not in self.thermal:continue
+            t=self.thermal[key]
+            events=self.reactor.step(m,t.temp_k,dt)
+            q=sum(e.energy_j for e in events)
+            t.add_energy(q)
+            self.diagnostics.chemical_events+=len(events)
+            self.diagnostics.reaction_heat_j+=q
+            # Mixture is an isolated chemical parcel incl. gases. Does not imply
+            # geometry/bulk-mass update until phase transport is implemented.
+    def _water_step(self,dt):
+        if self.water is not None:self.water.step(dt)
+    def _circuit_step(self,dt):
+        if self.circuit is not None:
+            _,_,joule=self.circuit.solve()
+            self.diagnostics.electro_joule_j+=sum(joule.values())*dt
+            for (_,_,index),watts in joule.items():
+                if index in self.circuit_heat_map:
+                    self.thermal[self.circuit_heat_map[index]].add_energy(watts*dt)
+    def _fluid_forces(self,dt):
+        if self.water is None:return
+        w=self.water; ox,oy=self.water_origin_xy
+        for b in self.world.mechanics.bodies.values():
+            if b.static:continue
+            ix=int(np.floor((b.position[0]-ox)/w.dx));iy=int(np.floor((b.position[1]-oy)/w.dx))
+            if not (0<=ix<w.depth.shape[0] and 0<=iy<w.depth.shape[1]):continue
+            water_level=w.terrain[ix,iy]+w.depth[ix,iy]
+            force=w.sphere_buoyancy(b.radius,b.position[2],water_level)
+            if force>0:
+                b.force[2]+=force
+                b.force-=min(1.,force/max(b.mass*9.80665,1e-12))*3.*b.velocity
+    def _charged_body_forces(self):
+        from .electromagnetism import electric_force
+        bodies=[b for b in self.world.mechanics.bodies.values() if b.charge!=0]
+        for i,a in enumerate(bodies):
+            for b in bodies[i+1:]:
+                f=electric_force(a.charge,b.charge,b.position-a.position)
+                if not a.static:a.force-=f
+                if not b.static:b.force+=f
+    def _contacts_to_wear(self,contacts):
+        for c in contacts:
+            if c.a not in self.world.geometry:continue
+            if c.impulse<=0:continue
+            a=self.world.mechanics.bodies.get(c.a)
+            if a is None:continue
+            b=self.world.mechanics.bodies.get(c.b) if c.b is not None else None
+            toolmat=get_material(b.material if b is not None else self.world.mechanics.ground_material)
+            # Contact's impulse only approximates normal impulse and doesn't
+            # contain tangential history; use impulse^2/(2m_eff) as impact-work cap.
+            m_eff=(a.mass*b.mass/(a.mass+b.mass)) if b is not None else a.mass
+            impact_energy=min(1e7,c.impulse*c.impulse/max(2*m_eff,1e-12))
+            center=c.point-a.position
+            old=self.world.geometry[c.a].mass
+            removed=self.world.engrave(c.a,center,max(.02,a.radius*.25),impact_energy,toolmat.name)
+            self.diagnostics.eroded_mass_kg+=removed
+    def step(self,dt,mechanics_substeps=2):
+        """Explicit operator splitting. Small dt advised for strong coupling."""
+        if dt<=0:raise ValueError('positive dt required')
+        self._circuit_step(dt)
+        self._water_step(dt)
+        self._thermal_step(dt*.5)
+        self._field_step(dt)
+        self._chemical_step(dt)
+        self._thermal_step(dt*.5)
+        self._fluid_forces(dt)
+        self._charged_body_forces()
+        contacts=self.world.mechanics.step(dt,substeps=mechanics_substeps)
+        # Impacts create measurable pressure transients. Sound selection is a
+        # reduced-order source model, not elastic modal vibration analysis.
+        for contact in contacts:
+            if contact.impulse>.02:
+                source=contact.point
+                self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
+        self._contacts_to_wear(contacts)
+        self.world.time+=dt
+        self.diagnostics.mechanics_contacts+=len(contacts)
+        self.diagnostics.steps+=1
+        return self.diagnostics
+    def to_dict(self):
+        return dict(version=2,world=self.world.to_dict(),
+            thermal={k:vars(v) for k,v in self.thermal.items()},
+            thermal_edges=self.thermal_edges,
+            water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
+            water_origin_xy=self.water_origin_xy,
+            circuit=None if self.circuit is None else dict(resistors=[vars(x) for x in self.circuit.resistors],voltages=self.circuit.voltage_sources),
+            circuit_heat_map={str(k):v for k,v in self.circuit_heat_map.items()},
+            diagnostics=vars(self.diagnostics),ambient_k=self.ambient_k,
+            heat_fields={k:v.to_dict() for k,v in self.heat_fields.items()},
+            electro_fields={k:v.to_dict() for k,v in self.electro_fields.items()},
+            fluid_fields={k:v.to_dict() for k,v in self.fluid_fields.items()},
+            heat_field_links=[[b,f,list(cell),g] for b,f,cell,g in self.heat_field_links],
+            reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()})
+    @classmethod
+    def from_dict(cls,d):
+        from .electromagnetism import Resistor
+        if d.get('version',1) not in (1,2):raise ValueError('unsupported coupled snapshot')
+        x=cls(World.from_dict(d['world']))
+        x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
+        x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
+        if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
+        x.water_origin_xy=tuple(d.get('water_origin_xy',(0,0)))
+        if d.get('circuit') is not None:
+            x.circuit=DCCircuit()
+            for k,v in d['circuit']['voltages'].items():x.circuit.fix_voltage(k,v)
+            for rr in d['circuit']['resistors']:x.circuit.add_resistor(rr['a'],rr['b'],rr['ohms'])
+        x.circuit_heat_map={int(k):v for k,v in d.get('circuit_heat_map',{}).items()}
+        x.diagnostics=CouplingDiagnostics(**d.get('diagnostics',{}))
+        x.ambient_k=d.get('ambient_k',293.15)
+        x.heat_fields={k:HeatField3D.from_dict(v) for k,v in d.get('heat_fields',{}).items()}
+        x.electro_fields={k:ElectrostaticField3D.from_dict(v) for k,v in d.get('electro_fields',{}).items()}
+        x.fluid_fields={k:IncompressibleMAC3D.from_dict(v) for k,v in d.get('fluid_fields',{}).items()}
+        x.heat_field_links=[(b,f,tuple(cell),g) for b,f,cell,g in d.get('heat_field_links',[])]
+        x.reactive_objects={k:ReactiveObject.from_dict(v) for k,v in d.get('reactive_objects',{}).items()}
+        return x
+    def save(self,path):
+        p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)
+        tmp=p.with_suffix(p.suffix+'.tmp')
+        tmp.write_text(json.dumps(self.to_dict(),separators=(',',':')),encoding='utf-8')
+        tmp.replace(p)
+        return p
+    @classmethod
+    def load(cls,path):return cls.from_dict(json.loads(Path(path).read_text(encoding='utf-8')))
+    def advance(self,seconds,dt=1/60):
+        n=int(math.ceil(seconds/dt))
+        if n>2_000_000:raise ValueError('requires explicit HPC / time-acceleration plan')
+        for _ in range(n):self.step(seconds/n)
+        return self.diagnostics
