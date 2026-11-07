@@ -10,6 +10,7 @@ import base64
 import json
 import math
 import subprocess
+import threading
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -30,7 +31,10 @@ class AgentProtocolError(ValueError):
 def _finite_float(value, name: str, minimum=None, maximum=None) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise AgentProtocolError(f"{name} must be a number")
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError as exc:
+        raise AgentProtocolError(f"{name} out of range") from exc
     if not math.isfinite(value) or (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
         raise AgentProtocolError(f"{name} out of range")
     return value
@@ -64,7 +68,8 @@ def validate_action(message: dict) -> dict:
     """Strict action schema: no hidden-state queries or arbitrary commands."""
     if not isinstance(message, dict) or set(message) != {"protocol", "kind", "force_n", "sound"}:
         raise AgentProtocolError("unexpected action fields")
-    if message["protocol"] != PROTOCOL_VERSION or message["kind"] != "action":
+    if (type(message["protocol"]) is not int or message["protocol"] != PROTOCOL_VERSION
+            or message["kind"] != "action"):
         raise AgentProtocolError("unsupported protocol or action")
     force = message["force_n"]
     if not isinstance(force, list) or len(force) != 3:
@@ -107,6 +112,7 @@ class AgentProcess:
             raise ValueError("argv must be a nonempty sequence of strings")
         self.timeout_s = _finite_float(self.timeout_s, "timeout_s", 0.01, 3600)
         self._process = None
+        self._act_lock = threading.Lock()
 
     def __enter__(self):
         # No shell; subprocess is not an OS sandbox. stdout is reserved for protocol.
@@ -116,32 +122,43 @@ class AgentProcess:
         return self
 
     def act(self, frame: SensoryFrame) -> dict:
-        if self._process is None or self._process.poll() is not None:
+        if not self._act_lock.acquire(blocking=False):
+            raise AgentProtocolError("concurrent agent requests are not supported")
+        try:
+            return self._act_locked(frame)
+        finally:
+            self._act_lock.release()
+
+    def _act_locked(self, frame: SensoryFrame) -> dict:
+        process = self._process
+        if process is None or process.poll() is not None:
             raise AgentProtocolError("agent process is not running")
-        # A daemon reader prevents a permanently blocked child from holding the
-        # host thread-pool shutdown open after a timeout (including on Windows).
+        # Either pipe operation can block, so the same timeout covers both.
         import queue
-        import threading
         payload = (json.dumps(encode_frame(frame), separators=(",", ":")) + "\n").encode()
-        try:
-            self._process.stdin.write(payload)
-            self._process.stdin.flush()
-        except (BrokenPipeError, OSError) as exc:
-            raise AgentProtocolError("agent closed input") from exc
         replies = queue.Queue(maxsize=1)
-        def read_reply():
+        def exchange():
+            error_message = "agent closed input"
             try:
-                replies.put((self._process.stdout.readline(MAX_MESSAGE_BYTES + 1), None))
-            except Exception as exc:
-                replies.put((None, exc))
-        threading.Thread(target=read_reply, daemon=True).start()
+                pending = memoryview(payload)
+                while pending:
+                    count = process.stdin.write(pending)
+                    if count is None or count <= 0:
+                        raise OSError("agent pipe write made no progress")
+                    pending = pending[count:]
+                error_message = "agent response read failed"
+                replies.put((process.stdout.readline(MAX_MESSAGE_BYTES + 1), None, None))
+            except (OSError, ValueError) as exc:
+                replies.put((None, error_message, exc))
+        threading.Thread(target=exchange, daemon=True).start()
         try:
-            response, read_error = replies.get(timeout=self.timeout_s)
+            response, error_message, exchange_error = replies.get(timeout=self.timeout_s)
         except queue.Empty as exc:
-            self._process.kill()
+            process.kill()
+            process.wait(timeout=2)
             raise AgentProtocolError("agent response timed out") from exc
-        if read_error is not None:
-            raise AgentProtocolError("agent response read failed") from read_error
+        if exchange_error is not None:
+            raise AgentProtocolError(error_message) from exchange_error
         if not response or len(response) > MAX_MESSAGE_BYTES or not response.endswith(b"\n"):
             raise AgentProtocolError("empty, oversized, or unterminated response")
         try:

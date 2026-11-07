@@ -109,3 +109,18 @@ def test_incompressible_local_fluid_rest_state():
     assert np.array_equal(f.u,np.zeros_like(f.u))
     assert np.array_equal(f.v,np.zeros_like(f.v))
     assert np.array_equal(f.w,np.zeros_like(f.w))
+
+
+def test_mac_pressure_operator_cached_and_conservative():
+    f=IncompressibleMAC3D((8,7,6),.2)
+    rng=np.random.default_rng(17)
+    f.u[1:-1]=rng.normal(size=f.u[1:-1].shape)
+    f.v[:,1:-1]=rng.normal(size=f.v[:,1:-1].shape)
+    f.w[:,:,1:-1]=rng.normal(size=f.w[:,:,1:-1].shape)
+    f.project(.01)
+    operator=f._pressure_operator
+    assert operator is not None
+    assert f.max_divergence<1e-10
+    f.project(.01)
+    assert f._pressure_operator is operator
+    assert f.max_divergence<1e-10

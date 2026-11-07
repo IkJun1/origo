@@ -68,3 +68,8 @@
 - Added separate-process agent sensory/action protocol (`agent_boundary.py`), strict message validation and timeout handling; agent example and CLI end-to-end test.
 - Local result: 84/84 tests pass, agent-demo 10 steps pass. Native engine execution not repeated on this CPU-only environment.
 - Security note: API separation is not an OS sandbox; sandboxing and body motor model remain future requirements. See `docs/V03_IMPLEMENTATION.md`.
+
+
+### v0.4 (2026-11-08)
+
+Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, replaced 3D MAC projection with cached sparse preconditioned CG, and added tests. See V04_IMPLEMENTATION.md.

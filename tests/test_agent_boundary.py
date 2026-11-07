@@ -7,7 +7,7 @@ import pytest
 
 from systema.agent_boundary import (AgentProcess, AgentProtocolError, apply_action,
                                     encode_frame, observe_and_act, validate_action)
-from systema.interfaces import BodyPort
+from systema.interfaces import BodyPort, SensoryFrame
 from systema.mechanics import Body
 from systema.optics import Camera
 from systema.vec import v3
@@ -22,7 +22,8 @@ def test_reject_hidden_state_queries_and_malformed_force():
     for invalid in [dict(_action(), get_world=True), _action((float('nan'), 0, 0)),
                     _action((3000, 0, 0)), _action((1500, 1500, 0)),
                     dict(_action(), sound={"frequency_hz": 440}),
-                    dict(_action(), protocol=2), dict(_action(), force_n=[True, 0, 0])]:
+                    dict(_action(), protocol=2), dict(_action(), protocol=True),
+                    dict(_action(), force_n=[True, 0, 0]), _action((10**400, 0, 0))]:
         with pytest.raises(AgentProtocolError):
             validate_action(invalid)
 
@@ -67,9 +68,30 @@ def test_agent_timeout_is_bounded(tmp_path):
             agent.act(frame)
 
 
+def test_agent_timeout_when_child_does_not_read(tmp_path):
+    p = tmp_path / 'nonreader.py'
+    p.write_text('import time\ntime.sleep(3)\n')
+    frame = SensoryFrame(0., np.zeros((512, 256, 3), dtype=np.uint8),
+                         np.empty(0), np.empty(0), None)
+    with AgentProcess([sys.executable, str(p)], timeout_s=.2) as agent:
+        with pytest.raises(AgentProtocolError, match='timed out'):
+            agent.act(frame)
+
+
 def test_agent_force_and_sound_are_validated_before_application():
     w = World(); w.add_body(Body('agent', v3(10, 10, 2)))
     port = BodyPort(w, 'agent')
     apply_action(port, _action((1, 2, 3), {"frequency_hz": 440, "amplitude_pa_m": .1, "duration_s": .1}))
     assert np.array_equal(w.mechanics.bodies['agent'].force, v3(1, 2, 3))
     assert len(w.acoustics.events) == 1
+
+
+def test_agent_can_continue_after_large_observation(tmp_path):
+    """Repeated pipe exchanges must not leave a stalled reader behind."""
+    p = tmp_path / 'reader.py'
+    p.write_text('import sys,json\nfor line in sys.stdin:\n json.loads(line)\n print(json.dumps({"protocol":1,"kind":"action","force_n":[0,0,0],"sound":None}),flush=True)\n')
+    frame = SensoryFrame(0., np.zeros((512, 256, 3), dtype=np.uint8),
+                         np.empty(0), np.empty(0), None)
+    with AgentProcess([sys.executable, str(p)], timeout_s=3) as agent:
+        for _ in range(3):
+            assert agent.act(frame)['force_n'] == [0., 0., 0.]

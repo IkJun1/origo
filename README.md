@@ -135,3 +135,8 @@ python scripts/smoke_optional_backends.py --backend cantera # Cantera 설치된 
 ## v0.3 agent process boundary
 
 Run `python -m systema agent-demo --steps 10` to verify JSON-lines sensor/action exchange with a separate child process. See `docs/V03_IMPLEMENTATION.md`. This is an API separation, **not an OS security sandbox**.
+
+
+## v0.4 workstation follow-up
+
+See `docs/V04_IMPLEMENTATION.md` for the validated agent protocol fixes and cached sparse 3D MAC pressure projection. Run `python -m pytest -q tests` and the updated `request.md` on the workstation.

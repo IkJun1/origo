@@ -8,8 +8,8 @@ NOT a general CFD/Maxwell/phase-change package. SI units throughout.
 from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
-from scipy.sparse import lil_matrix
-from scipy.sparse.linalg import spsolve
+from scipy.sparse import lil_matrix, diags, kron, eye
+from scipy.sparse.linalg import spsolve, cg, LinearOperator
 from scipy.ndimage import map_coordinates
 
 
@@ -154,6 +154,7 @@ class IncompressibleMAC3D:
         if min(nx,ny,nz)<2 or dx<=0 or density<=0:raise ValueError('invalid grid')
         self.shape=(nx,ny,nz);self.dx=float(dx);self.density=float(density)
         self.u=np.zeros((nx+1,ny,nz));self.v=np.zeros((nx,ny+1,nz));self.w=np.zeros((nx,ny,nz+1))
+        self._pressure_operator=None;self._pressure_preconditioner=None
     def divergence(self):
         return ((self.u[1:]-self.u[:-1])+(self.v[:,1:]-self.v[:,:-1])+(self.w[:,:,1:]-self.w[:,:,:-1]))/self.dx
     def _enforce_boundaries(self):
@@ -163,20 +164,27 @@ class IncompressibleMAC3D:
         self._enforce_boundaries()
         d=self.divergence();shape=self.shape;n=d.size
         rhs=-(self.density/dt)*self.dx**2*d.ravel()
-        # Symmetric Neumann Laplacian with a pinned potential gauge.
-        A=lil_matrix((n,n))
-        for cell in np.ndindex(shape):
-            i=np.ravel_multi_index(cell,shape)
-            if i==0:A[i,i]=1;rhs[i]=0;continue
-            diag=0
-            for axis in range(3):
-                for sign in (-1,1):
-                    q=list(cell);q[axis]+=sign
-                    if q[axis]<0 or q[axis]>=shape[axis]:continue
-                    j=np.ravel_multi_index(tuple(q),shape);diag+=1
-                    if j!=0:A[i,j]=-1
-            A[i,i]=diag
-        pressure=np.asarray(spsolve(A.tocsc(),rhs)).reshape(shape)
+        # Neumann finite-volume Laplacian. Build once, reuse across steps.
+        # The constant nullspace is removed by solving on the mean-zero subspace.
+        # CG avoids a cubic sparse direct factorization at larger grid sizes.
+        rhs-=rhs.mean()
+        if self._pressure_operator is None:
+            axes=[]
+            for count in shape:
+                main=np.full(count,2.,dtype=float);main[0]=main[-1]=1.
+                axes.append(diags([-np.ones(count-1),main,-np.ones(count-1)],
+                                  [-1,0,1],shape=(count,count),format='csr'))
+            ax,ay,az=axes
+            self._pressure_operator=(kron(kron(ax,eye(shape[1],format='csr')),eye(shape[2],format='csr'))
+                                     +kron(kron(eye(shape[0],format='csr'),ay),eye(shape[2],format='csr'))
+                                     +kron(kron(eye(shape[0],format='csr'),eye(shape[1],format='csr')),az)).tocsr()
+            diagonal=self._pressure_operator.diagonal()
+            self._pressure_preconditioner=LinearOperator((n,n),matvec=lambda x:x/diagonal)
+        pressure_flat,info=cg(self._pressure_operator,rhs,M=self._pressure_preconditioner,
+                              rtol=1e-13,atol=1e-14,maxiter=max(1000,4*max(shape)**2))
+        if info!=0 or not np.isfinite(pressure_flat).all():
+            raise RuntimeError(f'pressure CG failed to converge: {info}')
+        pressure=pressure_flat.reshape(shape)
         h=dt/(self.density*self.dx)
         self.u[1:-1]-=h*(pressure[1:]-pressure[:-1])
         self.v[:,1:-1]-=h*(pressure[:,1:]-pressure[:,:-1])
