@@ -255,6 +255,59 @@ class IncompressibleMAC3D:
             self.project(dt)
         return n
 
+    def advect_density(self, density, seconds, *, enforce_nonnegative=True):
+        """Conservatively transport a passive cell-centered density [kg/m^3].
+
+        Finite-volume donor-cell fluxes through the MAC faces, zero flux through
+        the box walls.  This transports *mass*, not a chemical reaction or a
+        two-way fluid coupling.  Substeps satisfy the sum-of-outgoing-flux CFL
+        bound for positivity even when the velocity field is not solenoidal.
+        The caller owns species inventories; no state is silently mutated.
+        """
+        field = _array3(density, 'passive density')
+        if field.shape != self.shape:
+            raise ValueError('passive density shape mismatch')
+        if not np.isfinite(seconds) or seconds <= 0:
+            raise ValueError('invalid transport duration')
+        if enforce_nonnegative and np.any(field < 0):
+            raise ValueError('passive density must be nonnegative')
+        if not all(np.isfinite(v).all() for v in (self.u, self.v, self.w)):
+            raise ValueError('nonfinite MAC velocity')
+        # Boundary fluxes are always zero, irrespective of stored wall velocities.
+        u = self.u[1:-1]
+        v = self.v[:, 1:-1]
+        w = self.w[:, :, 1:-1]
+        outgoing = np.zeros(self.shape, dtype=np.float64)
+        for vel, axis in ((u, 0), (v, 1), (w, 2)):
+            left = [slice(None)] * 3
+            right = [slice(None)] * 3
+            left[axis] = slice(None, -1)
+            right[axis] = slice(1, None)
+            left, right = tuple(left), tuple(right)
+            outgoing[left] += np.maximum(vel, 0)
+            outgoing[right] += np.maximum(-vel, 0)
+        max_outgoing = float(outgoing.max())
+        substeps = max(1, int(np.ceil(seconds * max_outgoing / (0.9 * self.dx))))
+        if substeps > 100_000:
+            raise ValueError('transport requires excessive CFL substeps')
+        dt = seconds / substeps
+        for _ in range(substeps):
+            delta = np.zeros_like(field)
+            for vel, axis in ((u, 0), (v, 1), (w, 2)):
+                left = [slice(None)] * 3
+                right = [slice(None)] * 3
+                left[axis] = slice(None, -1)
+                right[axis] = slice(1, None)
+                left, right = tuple(left), tuple(right)
+                flux = np.maximum(vel, 0) * field[left] + np.minimum(vel, 0) * field[right]
+                transfer = (dt / self.dx) * flux
+                delta[left] -= transfer
+                delta[right] += transfer
+            field += delta
+        if enforce_nonnegative and np.any(field < -1e-12 * max(1., float(np.max(np.abs(density))))):
+            raise FloatingPointError('passive density became negative')
+        return field, substeps
+
     @property
     def max_divergence(self):return float(np.max(np.abs(self.divergence())))
     def to_dict(self):

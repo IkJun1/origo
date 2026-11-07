@@ -73,3 +73,9 @@
 ### v0.4 (2026-11-08)
 
 Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, replaced 3D MAC projection with cached sparse preconditioned CG, and added tests. See V04_IMPLEMENTATION.md.
+
+
+### v0.5 (2026-11-08)
+- v0.4 PC 검증 로그 확인: Chrono 0.5초 정착 실패 및 Newton CUDA 미검증 상태 유지.
+- 3D MAC 면속도 기반 보존형 수동 밀도 수송, 셀별 CFL 및 4개 회귀 테스트 추가.
+- 로컬 91 Pytest, 11 기본/7 고급 수치 검증 통과. 자세한 범위: docs/V05_IMPLEMENTATION.md.
