@@ -138,6 +138,7 @@ def main():
             cases.append(('native_voxel_chrono', [sys.executable, 'scripts/smoke_native_voxels.py'], 180))
             cases.append(('native_contact_chrono', [sys.executable, 'scripts/smoke_native_contacts.py'], 180))
             cases.append(('native_joint_chrono', [sys.executable, 'scripts/smoke_native_joints.py'], 180))
+            cases.append(('native_terrain_chrono', [sys.executable, 'scripts/smoke_native_terrain.py'], 180))
     with tempfile.TemporaryDirectory(prefix='systema_validation_') as temp:
         base = Path(temp)
         logs = base / 'logs'
@@ -158,7 +159,7 @@ def main():
                 print(f'[ERROR] {name}: {message}', flush=True)
                 continue
             if name.startswith('native_'):
-                backend = 'chrono' if name in ('native_world_chrono','native_voxel_chrono','native_contact_chrono','native_joint_chrono') else name.removeprefix('native_')
+                backend = 'chrono' if name in ('native_world_chrono','native_voxel_chrono','native_contact_chrono','native_joint_chrono','native_terrain_chrono') else name.removeprefix('native_')
                 if meta['packages'].get(OPTIONAL[backend]) is None and importlib.util.find_spec(OPTIONAL[backend]) is None:
                     results.append({'name': name, 'status': 'skipped', 'reason': 'optional package not installed'})
                     print(f'[SKIP] {name}: optional package not installed', flush=True)

@@ -101,8 +101,9 @@ class World:
     def use_native_mechanics(self, backend='chrono', *, factory=None):
         """Explicitly select an authoritative mechanics engine.
 
-        The Chrono adapter supports spheres and bounded voxel compound boxes,
-        but no joints or arbitrary triangle collision meshes.
+        The Chrono adapter supports spheres, bounded voxel compound boxes and
+        an explicit finite collision-tile approximation for active terrain.
+        It does not implement unrestricted triangle meshes or CCD.
         Pass a factory only for a backend implementing the explicit runtime
         contract; unsupported geometry fails before any native step.
         """
@@ -111,8 +112,6 @@ class World:
             return
         if backend != 'chrono':
             raise ValueError('supported mechanics backends: cpu, chrono')
-        if self.terrain is not None:
-            raise RuntimeError('Chrono terrain collider not implemented; keep CPU terrain or disable it explicitly')
         from .native_runtime import NativeMechanicsRuntime
         self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
 

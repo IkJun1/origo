@@ -43,7 +43,7 @@ class NativeMechanicsRuntime:
         self.factory = factory or (lambda w: ChronoCompoundBodies(
             w.mechanics.bodies.values(), gravity=w.mechanics.gravity,
             ground_z=w.mechanics.ground_z, geometry=w.geometry,
-            joints=w.mechanics.joints))
+            joints=w.mechanics.joints, terrain=w.terrain))
         self.backend = None
         self.sync = GeometrySync()
         self.last_pose = None
@@ -54,6 +54,8 @@ class NativeMechanicsRuntime:
         self.synchronize(world)
 
     def _check_capabilities(self, world, backend):
+        if world.terrain is not None and not getattr(backend,'supports_terrain',False):
+            raise MissingBackend('native backend does not implement terrain; refusing flat proxy')
         if world.geometry and not getattr(backend, 'supports_voxels', False):
             raise MissingBackend('native backend cannot register voxel geometry; refusing sphere proxy')
         if world.mechanics.joints and not getattr(backend, 'supports_joints', False):
@@ -68,13 +70,16 @@ class NativeMechanicsRuntime:
         self.last_environment = None
         self.last_contact_observations = ()
 
-    def synchronize(self, world):
+    def synchronize(self, world, *, horizon_s=0.):
         # Always verify capability, including when the scene is otherwise unchanged.
         environment = _environment_fingerprint(world)
         changed_pose = self.last_pose is not None and self.last_pose != _pose_fingerprint(world)
         changed_environment = self.last_environment is not None and self.last_environment != environment
+        patch=getattr(self.backend,'terrain_patch',None)
+        patch_expired=(patch is not None and any(
+            not patch.contains_body(b,horizon_s) for b in world.mechanics.bodies.values()))
         changes = self.sync.prepare(world)
-        if self.backend is not None and not changes and not changed_pose and not changed_environment:
+        if self.backend is not None and not changes and not changed_pose and not changed_environment and not patch_expired:
             self.sync.acknowledge(world)
             return False
         try:
@@ -97,7 +102,7 @@ class NativeMechanicsRuntime:
         if (isinstance(substeps, (bool, np.bool_)) or
                 not isinstance(substeps, (int, np.integer)) or substeps < 1):
             raise ValueError('substeps must be a positive integer')
-        self.synchronize(world)
+        self.synchronize(world,horizon_s=dt)
         loads = {key: (b.force.copy(), b.torque.copy()) for key,b in world.mechanics.bodies.items()}
         try:
             self.backend.step(dt, loads=loads, substeps=int(substeps))

@@ -11,6 +11,7 @@ from .mechanics import Mechanics,Body
 from .materials import get_material
 from .native_collision import voxel_collision_boxes
 from .native_contacts import create_reporter, decode_contact
+from .native_terrain import build_terrain_collision_patch
 
 class MissingBackend(RuntimeError):pass
 
@@ -29,10 +30,11 @@ class ChronoCompoundBodies:
     native API revalidation on an installed Chrono workstation.
     """
     supports_voxels = True  # native compound boxes, exact voxel occupancy; NO general triangle mesh
+    supports_terrain = True  # finite static box-column approximation, not exact surface mesh
     supports_joints = True  # World DistanceJoint is a compliant spring-damper, not a rigid constraint
     max_voxel_boxes = 4096
 
-    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None):
+    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None,terrain=None):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         self.c=c;self.system=c.ChSystemNSC()
@@ -41,22 +43,43 @@ class ChronoCompoundBodies:
         self.mat=c.ChContactMaterialNSC()
         self.mat.SetFriction(.6)
         self.map={}
+        bodies=tuple(bodies)
         self.geometry = geometry or {}
+        self.terrain_patch=(build_terrain_collision_patch(terrain,bodies)
+                            if terrain is not None else None)
         self.contact_observations=()
         self.contact_reporting_available=False
         self.max_observations_per_step=10000
         self.compound_box_counts={}
         self.contact_materials={}
-        # Explicit collision=True: some Chrono versions default easy bodies
-        # to visual-only geometry.
-        try:
-            floor=c.ChBodyEasyBox(8192,8192,1,2000,False,True,self.mat)
-        except TypeError as exc:
-            raise MissingBackend('installed PyChrono lacks collision-enabled box constructor') from exc
-        if hasattr(floor, 'EnableCollision'):
-            floor.EnableCollision(True)
+        if self.terrain_patch is None:
+            # Explicit collision=True: some Chrono versions default easy bodies
+            # to visual-only geometry.
+            try:
+                floor=c.ChBodyEasyBox(8192,8192,1,2000,False,True,self.mat)
+            except TypeError as exc:
+                raise MissingBackend('installed PyChrono lacks collision-enabled box constructor') from exc
+            if hasattr(floor, 'EnableCollision'):
+                floor.EnableCollision(True)
+            floor.SetPos(c.ChVector3d(4096,4096,ground_z-.5))
+        else:
+            try:
+                floor=c.ChBody()
+                for column in self.terrain_patch.columns:
+                    material=self.contact_materials.get(column.material)
+                    if material is None:
+                        material=c.ChContactMaterialNSC()
+                        material.SetFriction(float(get_material(column.material).friction))
+                        self.contact_materials[column.material]=material
+                    shape=c.ChCollisionShapeBox(material,*column.size)
+                    frame=c.ChFramed(c.ChVector3d(*column.center),
+                                    c.ChQuaterniond(1.,0.,0.,0.))
+                    floor.AddCollisionShape(shape,frame)
+                floor.EnableCollision(True)
+                floor.SetPos(c.ChVector3d(0.,0.,0.))
+            except (AttributeError,TypeError) as exc:
+                raise MissingBackend('installed PyChrono lacks static compound terrain API') from exc
         floor.SetFixed(True)
-        floor.SetPos(c.ChVector3d(4096,4096,ground_z-.5))
         if hasattr(floor,'SetName'):floor.SetName('__systema_ground__')
         self.ground=floor
         self.system.Add(floor)

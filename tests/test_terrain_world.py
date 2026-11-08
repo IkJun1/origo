@@ -89,8 +89,9 @@ def test_ground_legacy_default_unchanged_and_native_terrain_fails_closed():
     assert w.surface_at(1.,2.).height_m==0.
     assert w.mechanics.terrain_sampler is None
     w.enable_terrain()
-    with pytest.raises(RuntimeError,match='Chrono terrain collider'):
-        w.use_native_mechanics('chrono')
+    from systema.engines import MissingBackend
+    with pytest.raises(MissingBackend,match='does not implement terrain'):
+        w.use_native_mechanics('chrono',factory=lambda world:object())
     assert w.mechanics_backend=='cpu'
     w.disable_terrain()
     assert w.terrain is None
