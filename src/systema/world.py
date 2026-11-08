@@ -95,6 +95,7 @@ class World:
         self.model_version=3
         self.regional_flux=RegionalFluxLedger()
         self._topology_guards=[]  # runtime-only, never serialized
+        self._geometry_edit_guards=[]  # external live biomass/geometry owners
         self._native_runtime=None  # opt-in authoritative engine, never serialized
         self.terrain:TerrainHeightfield|None=None  # optional global lazy C1 terrain
 
@@ -161,6 +162,14 @@ class World:
     def register_topology_guard(self,callback):
         """Prevent unsafe parent deletion while external state owners exist."""
         self._topology_guards.append(callback)
+
+    def register_geometry_edit_guard(self,callback):
+        """Register runtime veto for uncoordinated voxel/surface edits."""
+        self._geometry_edit_guards.append(callback)
+
+    def _check_geometry_edit(self,entity):
+        for callback in self._geometry_edit_guards:
+            callback(entity)
 
     def _check_topology_change(self,entity):
         for guard in self._topology_guards:
@@ -261,6 +270,7 @@ class World:
             # Fail before mutating geometry if a coupled solver cannot safely
             # redistribute its external thermal/chemical state to children.
             self._check_topology_change(entity)
+        self._check_geometry_edit(entity)
         solid=self.geometry[entity]
         b=self.mechanics.bodies[entity]
         original_mass=b.mass
@@ -300,6 +310,7 @@ class World:
     def engrave_surface(self,entity,x_m,y_m,radius_m,work_j,tool_material):
         """Fine surface carving without globally refining entire 3D voxel object."""
         from .surface import SurfaceWearField
+        self._check_geometry_edit(entity)
         if entity not in self.mechanics.bodies:raise ValueError('unknown physical object')
         b=self.mechanics.bodies[entity]
         if entity not in self.surface_wear:

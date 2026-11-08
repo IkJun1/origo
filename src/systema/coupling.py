@@ -29,6 +29,8 @@ from .transaction import TransactionFailure, closed_budgets, check_closed_budget
 from .water_cycle import HydrologicCycle
 from .animal_physics import PhysicalAnimalState, SPECIES_BODY
 from .grazing import GrazingLink
+from .plant_colliders import (PlantColliderLink, build_plant_solid,
+                              DRY_BIOMASS_CARBON_FRACTION)
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
 from .acoustic_sources import AcousticSourceLink
@@ -108,6 +110,7 @@ class CoupledSimulator:
         self.water:SurfaceWater|None=None
         self.soil_water:SoilWaterGrid|None=None
         self.local_plants:PlantPopulation|None=None
+        self.plant_colliders:dict[str,PlantColliderLink]={}
         self.hydrologic_cycle:HydrologicCycle|None=None
         self.circuit:DCCircuit|None=None
         self.circuit_heat_map:dict[int,str]={}
@@ -153,6 +156,7 @@ class CoupledSimulator:
         self._stage_last_failure=None
         self._approved_thermal_split=None  # ephemeral single-owner topology permit
         self.world.register_topology_guard(self._guard_topology)
+        self.world.register_geometry_edit_guard(self._guard_geometry_edit)
 
     def transactional_step(self, dt, mechanics_substeps=2, *,
                            trace_entries=256, native_contact_mode='reject'):
@@ -254,6 +258,12 @@ class CoupledSimulator:
         self._stage_trace=self._stage_trace[-self._stage_trace_limit:]
         return result
 
+    def _guard_geometry_edit(self, body_id):
+        if any(link.body_id==body_id for link in self.plant_colliders.values()):
+            raise RuntimeError(
+                'plant biomass owns the collider mass; direct wear requires '
+                'a carbon-aware material transfer law')
+
     def _guard_topology(self,body_id):
         """Fail closed until coupled energy/material owners can be repartitioned.
 
@@ -271,7 +281,8 @@ class CoupledSimulator:
                  any(link.body_id==body_id for link in self.surface_exchange_links) or
                  any(link.body_id==body_id for link in self.reactive_sensible_links) or
                  any(b==body_id for b,_,_ in self.phase_water_links) or
-                 body_id in self.circuit_heat_map.values())
+                 body_id in self.circuit_heat_map.values() or
+                 any(link.body_id==body_id for link in self.plant_colliders.values()))
         if coupled:
             raise RuntimeError('topology change would orphan coupled energy/material owner; explicit transfer required')
 
@@ -398,6 +409,64 @@ class CoupledSimulator:
         self.hydrologic_cycle=cycle
         return cycle
 
+    def bind_plant_collider(self, plant_id, *, pitch_m=.1, max_voxels=512):
+        """Attach a rooted, collidable biomass geometry to an individual plant.
+
+        The same plant carbon inventory determines body mass. All collider
+        updates are CPU-only and go through this coordinator, never through
+        untracked World.engrave operations.
+        """
+        if self.world._native_runtime is not None:
+            raise RuntimeError('dynamic plant collider updates require CPU mechanics')
+        if self.local_plants is None or plant_id not in self.local_plants.plants:
+            raise ValueError('register individual plant carbon before its collider')
+        if plant_id in self.plant_colliders:
+            raise ValueError('duplicate plant collider')
+        body_id='plant:'+plant_id
+        if body_id in self.world.mechanics.bodies:
+            raise ValueError('plant collider body ID already used')
+        link=PlantColliderLink(plant_id,body_id,pitch_m,max_voxels)
+        plant=self.local_plants.plants[plant_id]
+        solid=build_plant_solid(plant,link)
+        position=np.asarray(plant.position_m,dtype=float)
+        self.world.chunk_of(position)
+        self.world.add_body(Body(body_id,position,material=solid.material,
+                                 mass=solid.mass,static=True),solid)
+        self.plant_colliders[plant_id]=link
+        return link
+
+    def _sync_plant_colliders(self):
+        if not self.plant_colliders:
+            return
+        if self.world._native_runtime is not None:
+            raise RuntimeError('dynamic plant colliders require CPU mechanics')
+        for key,link in list(self.plant_colliders.items()):
+            if self.local_plants is None or key not in self.local_plants.plants:
+                raise RuntimeError('plant collider lost its authoritative carbon owner')
+            plant=self.local_plants.plants[key]
+            if plant.carbon_kg<=0:
+                # Explicit owner-supervised retirement. No voxel debris is
+                # generated: all carbon has already transferred to diet or
+                # atmosphere, and the same embodied dry mass disappears.
+                self.world.mechanics.remove(link.body_id)
+                self.world.geometry.pop(link.body_id)
+                del self.plant_colliders[key]
+                continue
+            replacement=build_plant_solid(plant,link)
+            current=self.world.geometry[link.body_id]
+            body=self.world.mechanics.bodies[link.body_id]
+            if current.cells.shape!=replacement.cells.shape:
+                # Rebuild from the same original root coordinate; never grow
+                # from the (possibly elevated) body centre of mass.
+                replacement.revision=current.revision+1
+                self.world.geometry[link.body_id]=replacement
+                body.position=np.asarray(plant.position_m,dtype=float).copy()
+                self.world.refresh_body_geometry(link.body_id)
+            elif current.effective_mass_kg!=replacement.effective_mass_kg:
+                current.effective_mass_kg=replacement.effective_mass_kg
+                current.revision+=1
+                self.world.refresh_body_geometry(link.body_id)
+
     def register_local_plants(self, atmospheric_carbon_kg=100.):
         """Separate finite-carbon individual ecology; no aggregate biomass duplication."""
         if self.soil_water is None or self.world.terrain is None:
@@ -510,6 +579,7 @@ class CoupledSimulator:
             animal.energy=float(_np.clip(state.organism.stored_energy_j/
                                          state.initial_energy_j,0.,1.))
             if taken>0:animal.action='graze'
+        self._sync_plant_colliders()
 
     def _animal_force_step(self,dt):
         if self.physical_animals and self.world.mechanics_backend!='cpu':
@@ -1519,6 +1589,7 @@ class CoupledSimulator:
                 flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k)
                 self.diagnostics.plant_carbon_assimilated_kg+=flux['assimilated_kg']
                 self.diagnostics.plant_water_transpired_m3+=flux['transpired_m3']
+                self._sync_plant_colliders()
     def _circuit_step(self,dt):
         if self.circuit is not None:
             _,_,joule=self.circuit.solve()
@@ -1601,6 +1672,8 @@ class CoupledSimulator:
         if native_contact_mode not in ('reject','observe_only'):
             raise ValueError('native_contact_mode must be reject or observe_only')
         if native is not None:
+            if self.plant_colliders:
+                raise RuntimeError('plant collider growth and carbon sync require CPU mechanics')
             if self.physical_animals:
                 raise RuntimeError('physical animal controller needs CPU mechanics')
             if native_contact_mode!='observe_only':
@@ -1657,6 +1730,7 @@ class CoupledSimulator:
                     soil_water=None if self.soil_water is None else self.soil_water.to_dict(),
                     hydrologic_cycle=None if self.hydrologic_cycle is None else self.hydrologic_cycle.to_dict(),
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
+                    plant_colliders={key:link.to_dict() for key,link in self.plant_colliders.items()},
                     physical_animals={key:value.to_dict() for key,value in self.physical_animals.items()},
                     grazing_links=[link.to_dict() for link in self.grazing_links],
             thermal={k:vars(v) for k,v in self.thermal.items()},
@@ -1721,6 +1795,20 @@ class CoupledSimulator:
             for plant in x.local_plants.plants.values():
                 if any(c>=x.soil_water.water_m3.shape[i] for i,c in enumerate(plant.cell)):
                     raise ValueError('plant snapshot position outside soil grid')
+        x.plant_colliders={key:PlantColliderLink.from_dict(item)
+                           for key,item in d.get('plant_colliders',{}).items()}
+        for key,link in x.plant_colliders.items():
+            if (link.plant_id!=key or x.local_plants is None
+                or key not in x.local_plants.plants
+                or link.body_id not in x.world.mechanics.bodies
+                or link.body_id not in x.world.geometry
+                or not x.world.mechanics.bodies[link.body_id].static):
+                raise ValueError('plant collider snapshot references invalid physical owner')
+            body=x.world.mechanics.bodies[link.body_id]
+            stock=x.local_plants.plants[key].carbon_kg
+            if (stock<=0 or not math.isclose(body.mass,
+                stock/DRY_BIOMASS_CARBON_FRACTION,rel_tol=1e-9,abs_tol=1e-9)):
+                raise ValueError('plant collider mass and carbon inventory disagree')
         x.grazing_links=[GrazingLink.from_dict(link) for link in d.get('grazing_links',[])]
         for link in x.grazing_links:
             if (x.local_plants is None or link.animal_id not in x.physical_animals
