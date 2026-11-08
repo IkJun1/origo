@@ -33,6 +33,8 @@ def main(argv=None):
     tool_demo.add_argument('--out',default='output/tool_work')
     tool_demo.add_argument('--steps',type=int,default=8)
     tool_demo.add_argument('--work-j',type=float,default=1e8)
+    timeline_demo=sub.add_parser('timeline-demo',help='replay audited physical interaction steps')
+    timeline_demo.add_argument('--out',default='output/prototype_timeline.json')
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -101,6 +103,21 @@ def main(argv=None):
         from .tool_work_prototype import run_tool_work
         print(json.dumps(run_tool_work(args.out,steps=args.steps,
                                        work_j=args.work_j),indent=2))
+    elif args.cmd=='timeline-demo':
+        from .prototype_timeline import PrototypeTimeline
+        timeline=PrototypeTimeline()
+        timeline.apply('goal',{'animal_id':'deer_1','target_xy':[66.,65.]})
+        timeline.apply('force',{'id':'stone','force':[0.,50.,30.]})
+        timeline.apply('step',{'seconds':.10})
+        timeline.apply('engrave',{'id':'log','energy_j':1e8,'tool':'flint'})
+        timeline.apply('sound',{'frequency':520.})
+        timeline.apply('step',{'seconds':.1})
+        verified=timeline.replay()
+        path=Path(args.out)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(json.dumps(timeline.export(include_initial=True),
+                                   indent=2,allow_nan=False),encoding='utf-8')
+        print(json.dumps(verified,indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()

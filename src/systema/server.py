@@ -9,6 +9,7 @@ import json,threading,traceback,copy,math
 import numpy as np
 from .prototype import create_living_prototype,prototype_camera,prototype_state
 from .coupling import CoupledSimulator
+from .prototype_timeline import PrototypeTimeline
 from .scene import create_demo
 from .optics import Camera
 from .vec import v3
@@ -38,6 +39,7 @@ button:hover{background:#397265}pre{overflow:auto;background:#122023;padding:12p
 <button onclick="post('/api/checkpoint',{})">현재 상태 저장</button>
 <button onclick="post('/api/restore',{})">저장 지점 복원</button>
 <button onclick="post('/api/reset',{})">장면 처음으로</button>
+<button onclick="post('/api/replay',{})">행동 이력 재현 검증</button>
 <p class="note" id="mode-note">실행 예: uv run python -m systema serve --scene living</p>
 <h3>간이 지형 지도</h3><canvas id="map" width="256" height="256" style="max-width:100%;border:1px solid #36504b"></canvas>
 <h3>세계 상태 (관찰자 전용)</h3><pre id="state">loading</pre>
@@ -85,6 +87,7 @@ class ObserverServer:
                   if scene=='living' else
                   Camera((64,59,3.2),(64.2,64.5,.65),width=320,height=220))
         self.initial=copy.deepcopy(self.sim.to_dict())
+        self.timeline=(PrototypeTimeline(self.sim) if scene=='living' else None)
         self.checkpoint=None
         self.lock=threading.RLock()
         outer=self
@@ -120,7 +123,16 @@ class ObserverServer:
                                     chemistry={k:v.moles for k,v in x.world.mixture.items()}))
                             report['scene']=outer.scene
                             report['has_checkpoint']=outer.checkpoint is not None
+                            if outer.timeline is not None:
+                                report['replay_actions']=len(outer.timeline.history)
+                                report['last_action_failure']=outer.timeline.last_failure
                         return self.response(200,json.dumps(report,allow_nan=False).encode())
+                    if self.path=='/api/history':
+                        if outer.timeline is None:
+                            return self.response(400,b'no living scene','text/plain')
+                        with outer.lock:
+                            record=outer.timeline.export()
+                        return self.response(200,json.dumps(record,allow_nan=False).encode())
                     if self.path=='/api/map':
                         with outer.lock:
                             w=outer.sim.world
@@ -149,6 +161,18 @@ class ObserverServer:
                     data=json.loads(self.rfile.read(length))
                     if not isinstance(data,dict):raise ValueError('JSON object required')
                     with outer.lock:
+                        if outer.timeline is not None and self.path in (
+                            '/api/step','/api/force','/api/engrave',
+                            '/api/goal','/api/sound'):
+                            action=self.path.removeprefix('/api/')
+                            receipt=outer.timeline.apply(action,data)
+                            outer.sim=outer.timeline.sim
+                            return self.response(200,json.dumps(receipt).encode())
+                        if self.path=='/api/replay':
+                            if outer.timeline is None:
+                                raise ValueError('action replay requires living scene')
+                            receipt=outer.timeline.replay()
+                            return self.response(200,json.dumps(receipt).encode())
                         if self.path=='/api/step':
                             sec=float(data['seconds'])
                             if not math.isfinite(sec) or not .00001<=sec<=2:
@@ -166,8 +190,12 @@ class ObserverServer:
                             if outer.checkpoint is None:
                                 raise ValueError('no in-memory checkpoint has been saved')
                             outer.sim=CoupledSimulator.from_dict(copy.deepcopy(outer.checkpoint))
+                            if outer.timeline is not None:
+                                outer.timeline=PrototypeTimeline(outer.sim)
                         elif self.path=='/api/reset':
                             outer.sim=CoupledSimulator.from_dict(copy.deepcopy(outer.initial))
+                            if outer.timeline is not None:
+                                outer.timeline=PrototypeTimeline(outer.sim)
                         elif self.path=='/api/goal':
                             if outer.scene!='living':raise ValueError('goal requires living scene')
                             outer.sim.set_physical_animal_goal(data['animal_id'],data['target_xy'])

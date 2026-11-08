@@ -158,6 +158,8 @@ def main():
             ('tool_work_prototype', [sys.executable, '-m', 'systema', 'tool-demo',
                                       '--out', 'output/validation_tool_work',
                                       '--steps', '8'], 180),
+            ('prototype_timeline', [sys.executable, '-m', 'systema', 'timeline-demo',
+                                    '--out', 'output/validation_prototype_timeline.json'], 180),
             ('voxel_audio', [sys.executable, 'scripts/smoke_voxel_audio.py'], 180),
             ('sediment_terrain', [sys.executable, 'scripts/smoke_sediment_terrain.py'], 180),
             ('soil_excavation', [sys.executable, 'scripts/smoke_soil_excavation.py'], 180),
