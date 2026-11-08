@@ -520,8 +520,40 @@ class World:
             raise ValueError('too many active physics steps; run in epochs, use background-only world, or HPC')
         total=int(np.ceil(seconds/physics_step))
         h=seconds/max(1,total)
-        for _ in range(total):self.step_mechanics(h)
+        begin_s=self.time
+        def region_or_none(body):
+            try:
+                return self.chunk_of(body.position)
+            except (ValueError,OverflowError):
+                # Escaping the logical World domain has a separate boundary
+                # policy; do not invent a valid destination outside it.
+                return None
+        previous={name:region_or_none(body)
+                  for name,body in self.mechanics.bodies.items()}
+        crossings=[]
+        for substep in range(total):
+            self.step_mechanics(h)
+            # Sorted IDs make the event journal invariant to registration
+            # order, while the physics integrator controls actual movement.
+            for name in sorted(self.mechanics.bodies):
+                current=region_or_none(self.mechanics.bodies[name])
+                prior=previous.get(name)
+                if current is not None and prior is not None and prior!=current:
+                    crossings.append(dict(
+                        type='body_region_transition',body_id=name,
+                        from_region=list(prior),to_region=list(current),
+                        # The event happened *within* this substep, not
+                        # necessarily at either endpoint. Do not invent
+                        # continuous time-of-boundary-crossing accuracy.
+                        observed_interval_start_s=begin_s+substep*h,
+                        observed_interval_end_s=begin_s+(substep+1)*h,
+                        time_precision='physics_substep_bracket'))
+                previous[name]=current
         self.time+=seconds
+        # Journal only after the complete integration returns successfully.
+        # Independent callers of World.advance still need their own CPU
+        # candidate/rollback wrapper for failures within mechanics.
+        self.log.extend(crossings)
         self.acoustics.gc(self.time)
     def advance_calendar(self,days:int):
         """Advance whole calendar days; never permit a backwards/nonfinite clock."""
