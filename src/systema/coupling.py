@@ -30,6 +30,7 @@ from .water_cycle import HydrologicCycle
 from .animal_physics import PhysicalAnimalState, SPECIES_BODY
 from .grazing import GrazingLink
 from .maxwell import PeriodicMaxwell3D
+from .acoustic_wave import AcousticWaveField3D
 from .biophysics import Organism
 from .mechanics import Body
 from .ecology import Animal
@@ -118,6 +119,7 @@ class CoupledSimulator:
         self.heat_fields:dict[str,HeatField3D]={}
         self.electro_fields:dict[str,ElectrostaticField3D]={}
         self.maxwell_fields:dict[str,PeriodicMaxwell3D]={}
+        self.acoustic_wavefields:dict[str,AcousticWaveField3D]={}
         self.fluid_fields:dict[str,IncompressibleMAC3D]={}
         self.heat_field_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
         self.reactive_objects:dict[str,ReactiveObject]={}
@@ -548,6 +550,21 @@ class CoupledSimulator:
             b.mass=parcel.condensed.mass_kg
         self.thermal[body_id].mass=b.mass
         self.reactive_objects[body_id]=parcel
+
+    def register_acoustic_wavefield(self, field_id, field):
+        """Register a separate linear pressure/air-velocity wave subdomain."""
+        if not isinstance(field_id,str) or not field_id:
+            raise ValueError('invalid acoustic wavefield id')
+        if not isinstance(field,AcousticWaveField3D):
+            raise TypeError('expected AcousticWaveField3D')
+        if field_id in self.acoustic_wavefields:
+            raise ValueError('duplicate acoustic wavefield')
+        self.acoustic_wavefields[field_id]=field
+        return field
+
+    def _acoustic_wave_step(self,dt):
+        for f in self.acoustic_wavefields.values():f.required_substeps(dt)
+        for f in self.acoustic_wavefields.values():f.step(dt)
 
     def register_maxwell(self, field_id, field):
         """Register source-free periodic electromagnetic subdomain."""
@@ -1545,6 +1562,8 @@ class CoupledSimulator:
         # resolution. Reject impossible windows BEFORE modifying other owners.
         for field in self.maxwell_fields.values():
             field.required_substeps(dt)
+        for field in self.acoustic_wavefields.values():
+            field.required_substeps(dt)
         self._run_stage('circuit',self._circuit_step,dt)
         self._run_stage('water_soil_plants',self._water_step,dt)
         self._run_stage('thermal_first',self._thermal_step,dt*.5)
@@ -1552,6 +1571,8 @@ class CoupledSimulator:
         self._run_stage('fields',self._field_step,dt)
         if self.maxwell_fields:
             self._run_stage('maxwell',self._maxwell_step,dt)
+        if self.acoustic_wavefields:
+            self._run_stage('acoustic_wave',self._acoustic_wave_step,dt)
         self._run_stage('chemistry',self._chemical_step,dt)
         self._run_stage('gas_transport',self._gas_transport_step,dt)
         self._run_stage('gas_heat',self._gas_heat_step,dt)
@@ -1598,6 +1619,7 @@ class CoupledSimulator:
             heat_fields={k:v.to_dict() for k,v in self.heat_fields.items()},
             electro_fields={k:v.to_dict() for k,v in self.electro_fields.items()},
             maxwell_fields={k:v.to_dict() for k,v in self.maxwell_fields.items()},
+            acoustic_wavefields={k:v.to_dict() for k,v in self.acoustic_wavefields.items()},
             fluid_fields={k:v.to_dict() for k,v in self.fluid_fields.items()},
             heat_field_links=[[b,f,list(cell),g] for b,f,cell,g in self.heat_field_links],
             reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()},
@@ -1663,6 +1685,7 @@ class CoupledSimulator:
         x.heat_fields={k:HeatField3D.from_dict(v) for k,v in d.get('heat_fields',{}).items()}
         x.electro_fields={k:ElectrostaticField3D.from_dict(v) for k,v in d.get('electro_fields',{}).items()}
         x.maxwell_fields={k:PeriodicMaxwell3D.from_dict(v) for k,v in d.get('maxwell_fields',{}).items()}
+        x.acoustic_wavefields={k:AcousticWaveField3D.from_dict(v) for k,v in d.get('acoustic_wavefields',{}).items()}
         x.fluid_fields={k:IncompressibleMAC3D.from_dict(v) for k,v in d.get('fluid_fields',{}).items()}
         x.heat_field_links=[(b,f,tuple(cell),g) for b,f,cell,g in d.get('heat_field_links',[])]
         x.reactive_objects={k:ReactiveObject.from_dict(v) for k,v in d.get('reactive_objects',{}).items()}
