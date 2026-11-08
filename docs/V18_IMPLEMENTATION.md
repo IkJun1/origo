@@ -132,3 +132,19 @@ Python 3.12 and **actual PyChrono 10.0**, installs this project and runs
   rerun before its OS-specific status can be declared resolved.
 - Small smoke tests validate the registered native adapter operations, not
   long-duration collision stability, physical fidelity or all 48 final criteria.
+
+## Full native engine CI — 2026-11-08
+
+The same Linux native workflow now installs all three optional packages
+(PyChrono 10.0, Newton 1.7.0 with Warp 1.17.0, Cantera 3.2.0)
+in a Python 3.12 micromamba environment on GitHub Actions.
+At commit `fe0b64d77ac112595b52c8b3569453e7758ae591`,
+[run 42448497622](https://github.com/IkJun1/world-simulator/actions/runs/42448497622)
+reports **22/22 runner jobs passed, zero failures and zero skips**.
+Specifically all seven native tasks passed:
+`native_chrono`, `native_newton`, `native_cantera`,
+`native_world_chrono`, `native_voxel_chrono`,
+`native_contact_chrono`, `native_joint_chrono`.
+A new validation ZIP is saved as the `native-linux-validation` Actions artifact.
+This is actual Linux-native library execution, not mocked unit tests, but
+macOS ARM64 and GPU-based solver runs have not been established by this run.
