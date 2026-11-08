@@ -128,24 +128,42 @@ def test_long_closed_run_remains_finite_bounded_and_conservative():
                    for g in t.values())
 
 
+def _gas_ready_tiles():
+    s,w,t=make_tiles()
+    for key in s:
+        s[key]=SurfaceWater(
+            np.full((2,2),float(s[key].depth[0,0])),
+            np.zeros((2,2)),1.,.1)
+        w[key]=SoilWaterGrid(
+            np.full((2,2),float(w[key].water_m3[0,0])),
+            np.ones((2,2)),
+            hydraulic_diffusivity_m2_s=.1,
+            atmospheric_water_m3=w[key].atmospheric_water_m3)
+        def field(temp):
+            a=lambda v:np.full((2,2,2),v,dtype=float)
+            return HeatField3D(a(temp),a(1.),a(1.),a(1.),1.)
+        t[key]=field(300. if key==(0,0) else 200.)
+    return s,w,t
+
+
 def _gases():
     return {
-        (0,0):GasSpeciesField3D((1,1,2),1.,.1,
-                                {'O2':np.ones((1,1,2))}),
-        (1,0):GasSpeciesField3D((1,1,2),1.,.1,
-                                {'O2':np.zeros((1,1,2))}),
+        (0,0):GasSpeciesField3D((2,2,2),1.,.1,
+                                {'O2':np.ones((2,2,2))}),
+        (1,0):GasSpeciesField3D((2,2,2),1.,.1,
+                                {'O2':np.zeros((2,2,2))}),
     }
 
 
 def test_four_owner_transaction_moves_gas_and_conserves_water_heat_and_moles():
-    s,w,t=make_tiles()
+    s,w,t=_gas_ready_tiles()
     gases=_gases()
     originals={k:(s[k],w[k],t[k],gases[k]) for k in s}
     report=exchange(s,w,t,duration_s=.1,gas_grids=gases)
-    assert report['gas']['active_faces']==1
-    assert report['gas']['transported_moles']['O2']==pytest.approx(.01)
-    assert gases[(0,0)].total_moles('O2')==pytest.approx(1.99)
-    assert gases[(1,0)].total_moles('O2')==pytest.approx(.01)
+    assert report['gas']['active_faces']==4
+    assert report['gas']['transported_moles']['O2']==pytest.approx(.04)
+    assert gases[(0,0)].total_moles('O2')==pytest.approx(7.96)
+    assert gases[(1,0)].total_moles('O2')==pytest.approx(.04)
     assert report['gas']['moles_before']==report['gas']['moles_after']
     assert report['total_water_before_m3']==pytest.approx(report['total_water_after_m3'])
     assert report['total_heat_before_j']==pytest.approx(report['total_heat_after_j'])
@@ -154,12 +172,12 @@ def test_four_owner_transaction_moves_gas_and_conserves_water_heat_and_moles():
 
 
 def test_failed_gas_courant_leaves_world_water_heat_and_gas_untouched():
-    s,w,t=make_tiles()
+    s,w,t=_gas_ready_tiles()
     gases={
-        (0,0):GasSpeciesField3D((1,1,2),1.,10.,
-                                {'O2':np.ones((1,1,2))}),
-        (1,0):GasSpeciesField3D((1,1,2),1.,10.,
-                                {'O2':np.zeros((1,1,2))}),
+        (0,0):GasSpeciesField3D((2,2,2),1.,10.,
+                                {'O2':np.ones((2,2,2))}),
+        (1,0):GasSpeciesField3D((2,2,2),1.,10.,
+                                {'O2':np.zeros((2,2,2))}),
     }
     before=snapshots(s,w,t)
     oldgas={k:g.to_dict() for k,g in gases.items()}
@@ -170,10 +188,10 @@ def test_failed_gas_courant_leaves_world_water_heat_and_gas_untouched():
 
 
 def test_four_owner_tiled_shape_and_duplicate_gas_must_be_rejected():
-    s,w,t=make_tiles()
+    s,w,t=_gas_ready_tiles()
     gas=_gases()
     with pytest.raises(ValueError,match='gas and heat'):
-        gas[(1,0)]=GasSpeciesField3D((2,2,2),1.,.1)
+        gas[(1,0)]=GasSpeciesField3D((3,2,2),1.,.1)
         exchange(s,w,t,duration_s=.1,gas_grids=gas)
     gas=_gases()
     gas[(1,0)]=gas[(0,0)]
