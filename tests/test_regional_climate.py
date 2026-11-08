@@ -68,8 +68,10 @@ def test_no_unbounded_rainfall_from_regional_climate_even_at_huge_precip_scale()
 def test_invalid_climate_binding_leaves_owners_untouched():
     sim=build()
     before=sim.to_dict()
+    unbound=build()
+    unbound.regional_climate=None
     with pytest.raises(ValueError,match='region'):
-        sim.bind_regional_climate(64,0)
+        unbound.bind_regional_climate(64,0)
     # Existing registration is rejected before a conflicting new climate
     # profile can overwrite the committed forcing.
     with pytest.raises(ValueError,match='already bound'):
