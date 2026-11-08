@@ -1406,22 +1406,47 @@ class CoupledSimulator:
                 if not a.static:a.force-=f
                 if not b.static:b.force+=f
     def _contacts_to_wear(self,contacts):
-        for c in contacts:
-            if c.a not in self.world.geometry:continue
-            if c.impulse<=0:continue
-            a=self.world.mechanics.bodies.get(c.a)
-            if a is None:continue
-            b=self.world.mechanics.bodies.get(c.b) if c.b is not None else None
-            tool_name=(c.material_b if c.material_b is not None else
-                       b.material if b is not None else self.world.mechanics.ground_material)
-            toolmat=get_material(tool_name)
-            # Contact's impulse only approximates normal impulse and doesn't
-            # contain tangential history; use impulse^2/(2m_eff) as impact-work cap.
-            m_eff=(a.mass*b.mass/(a.mass+b.mass)) if b is not None else a.mass
-            impact_energy=min(1e7,c.impulse*c.impulse/max(2*m_eff,1e-12))
-            center=rotation_matrix(a.orientation).T @ (c.point-a.position)
-            removed=self.world.engrave(c.a,center,max(.02,a.radius*.25),impact_energy,toolmat.name)
-            self.diagnostics.eroded_mass_kg+=removed
+        """Only *dynamic* impacts can trigger the reduced-order erosion proxy.
+
+        A resting support contact has a nonzero impulse every solver step,
+        but this normal impulse alone does not represent destructive work.
+        Without tangential displacement data this model must not claim
+        static-contact wear or ongoing slow abrasion. Both solid participants
+        are eligible, and two solids share rather than duplicate the proxy
+        impact energy budget.
+        """
+        for contact in contacts:
+            speed=abs(float(contact.relative_speed))
+            if not math.isfinite(speed) or not math.isfinite(float(contact.impulse)):
+                raise FloatingPointError('nonfinite CPU impact information')
+            if contact.impulse<=0 or speed<.5:
+                continue
+            a=self.world.mechanics.bodies.get(contact.a)
+            b=self.world.mechanics.bodies.get(contact.b) if contact.b is not None else None
+            if a is None:
+                continue
+            ids=[key for key in (contact.a,contact.b)
+                 if key is not None and key in self.world.geometry]
+            if not ids:
+                continue
+            # Impulse^2/(2*m_eff) is a conservative MODEL PROXY for impact
+            # work, not a measured dissipated energy or fracture threshold.
+            effective_mass=(a.mass*b.mass/(a.mass+b.mass)) if b is not None else a.mass
+            total_energy=min(1e7,contact.impulse**2/max(2*effective_mass,1e-12))
+            for key in ids:
+                body=self.world.mechanics.bodies.get(key)
+                if body is None:
+                    continue
+                counterpart=(b if key==contact.a else a)
+                sample=(contact.material_b if key==contact.a else contact.material_a)
+                tool_name=sample or (counterpart.material if counterpart is not None
+                                     else self.world.mechanics.ground_material)
+                toolmat=get_material(tool_name)
+                center=rotation_matrix(body.orientation).T@(contact.point-body.position)
+                fraction=1./len(ids)
+                removed=self.world.engrave(key,center,max(.02,body.radius*.25),
+                                           total_energy*fraction,toolmat.name)
+                self.diagnostics.eroded_mass_kg+=removed
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject'):
         """Explicit operator splitting. Small dt advised for strong coupling."""
         if dt<=0:raise ValueError('positive dt required')
@@ -1457,7 +1482,7 @@ class CoupledSimulator:
         # Impacts create measurable pressure transients. Sound selection is a
         # reduced-order source model, not elastic modal vibration analysis.
         for contact in contacts:
-            if contact.impulse>.02:
+            if contact.impulse>.02 and abs(contact.relative_speed)>.5:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:

@@ -132,6 +132,7 @@ def main():
             ('atomic_candidate', [sys.executable, 'scripts/smoke_transactional_step.py'], 180),
             ('water_cycle', [sys.executable, 'scripts/smoke_water_cycle.py'], 180),
             ('animal_physics', [sys.executable, 'scripts/smoke_animal_physics.py'], 180),
+            ('contact_energy', [sys.executable, 'scripts/smoke_contact_energy.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:
