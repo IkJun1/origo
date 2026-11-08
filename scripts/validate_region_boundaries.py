@@ -16,6 +16,8 @@ import numpy as np
 from systema.active_region_fields import exchange_active_region_fields
 from systema.ecohydrology import SoilWaterGrid
 from systema.field_solvers import HeatField3D
+from systema.gas_transport import GasSpeciesField3D
+from systema.gas_boundary_transport import exchange_gas_region_boundaries
 from systema.fluids import SurfaceWater
 from systema.heat_boundary_transport import exchange_heat_region_boundaries
 from systema.soil_boundary_transport import exchange_soil_region_boundaries
@@ -54,6 +56,20 @@ def pore_reference(steps: int) -> dict:
                 error_saturation=abs(measured-exact),
                 mass_residual_m3=abs(a.stored_water_m3+b.stored_water_m3-1.))
 
+
+def gas_reference(steps: int) -> dict:
+    a=GasSpeciesField3D((2,2,2),1.,diffusion_m2_s=.1,
+                        concentrations={'O2':np.ones((2,2,2))})
+    b=GasSpeciesField3D((2,2,2),1.,diffusion_m2_s=.1,
+                        concentrations={'O2':np.zeros((2,2,2))})
+    for _ in range(steps):
+        exchange_gas_region_boundaries({(0,0):a,(1,0):b},duration_s=1./steps)
+    difference=float(a.concentrations['O2'][-1,0,0]-b.concentrations['O2'][0,0,0])
+    exact=math.exp(-.2)
+    return dict(steps=steps,face_concentration_difference_mol_m3=difference,
+                exact_difference_mol_m3=exact,
+                error_mol_m3=abs(difference-exact),
+                molar_residual_mol=abs(a.total_moles('O2')+b.total_moles('O2')-8.))
 
 def combined_reference() -> dict:
     shape2=(2,2)
@@ -96,16 +112,21 @@ def combined_reference() -> dict:
 def main() -> int:
     h=[thermal_reference(n) for n in (5,10,20)]
     s=[pore_reference(n) for n in (5,10,20)]
+    g=[gas_reference(n) for n in (5,10,20)]
     integrated=combined_reference()
     heat_errors=[x['error_k'] for x in h]
     soil_errors=[x['error_saturation'] for x in s]
+    gas_errors=[x['error_mol_m3'] for x in g]
     tests={
         'heat_time_convergence':heat_errors[0]>heat_errors[1]>heat_errors[2],
         'soil_time_convergence':soil_errors[0]>soil_errors[1]>soil_errors[2],
+        'gas_time_convergence':gas_errors[0]>gas_errors[1]>gas_errors[2],
         'heat_refinement_ratio':heat_errors[2]/heat_errors[1]<.8,
         'soil_refinement_ratio':soil_errors[2]/soil_errors[1]<.8,
+        'gas_refinement_ratio':gas_errors[2]/gas_errors[1]<.8,
         'reference_heat_closure_j':max(x['energy_residual_j'] for x in h)<1e-10,
         'reference_soil_closure_m3':max(x['mass_residual_m3'] for x in s)<1e-12,
+        'reference_gas_closure_mol':max(x['molar_residual_mol'] for x in g)<1e-12,
         'paired_water_closure_m3':integrated['water_residual_m3']<1e-10,
         'paired_heat_closure_j':integrated['heat_residual_j']<1e-9,
         'surface_gravity_potential_nonincrease':integrated['max_gravitational_potential_gain_j']<1e-7,
@@ -113,7 +134,7 @@ def main() -> int:
     }
     report=dict(schema=1,
                 scope='closed active 3D heat / 2D saturation-diffusion / overland-water reference, not field accuracy',
-                thermal=h,soil=s,integrated=integrated,checks=tests,
+                thermal=h,soil=s,gas=g,integrated=integrated,checks=tests,
                 all_passed=all(tests.values()))
     path=Path('output/region_boundary_validation.json')
     path.parent.mkdir(parents=True,exist_ok=True)
