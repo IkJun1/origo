@@ -254,7 +254,8 @@ class PlantPopulation:
         self.animal_respired_carbon_kg+=taken
         return taken
 
-    def step(self, soil, dt_s, *, ambient_k=293.15, insolation=1.):
+    def step(self, soil, dt_s, *, ambient_k=293.15, insolation=1.,
+             per_plant_insolation=None):
         """Bounded carbon uptake, respiration and root water consumption.
 
         Rate constants are reference values, not validated biological kinetics.
@@ -270,6 +271,13 @@ class PlantPopulation:
         # Bounded environmental response (no photosynthesis below freezing).
         light=max(0.,min(1.5,float(insolation)))
         thermal=max(0.,min(1.,(float(ambient_k)-273.15)/20.))
+        if per_plant_insolation is None:
+            per_plant_insolation={}
+        if not isinstance(per_plant_insolation,dict):
+            raise ValueError('plant light factors must be a named mapping')
+        for key,value in per_plant_insolation.items():
+            if key not in self.plants or not math.isfinite(float(value)) or not 0<=float(value)<=1:
+                raise ValueError('invalid physically observed plant light factor')
         for plant in self.plants.values():
             if (plant.cell[0]>=soil.water_m3.shape[0]
                 or plant.cell[1]>=soil.water_m3.shape[1]
@@ -285,7 +293,7 @@ class PlantPopulation:
             # Species-dependent rates in s^-1; reference-only.
             rate={'grass':2.5e-7,'tree':1.1e-7,'shrub':1.8e-7,'grain':3.2e-7}[plant.species]
             carbon=carbons[name]
-            desired=carbon*rate*dt*light*thermal
+            desired=carbon*rate*dt*light*thermal*float(per_plant_insolation.get(name,1.))
             # Need 0.25 m3 of water per kg C fixed. Water is then
             # transpirated to the atmosphere; no artificial water uptake.
             water_needed=desired*.25

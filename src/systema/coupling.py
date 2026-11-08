@@ -35,6 +35,7 @@ from .climate_boundary import RegionalClimateBoundary
 from .sediment import TerrainSedimentLayer
 from .snowpack import Snowpack2D
 from .snow_thermal import SnowThermalLink, MELT_J_PER_M3, FUSION_K
+from .sunlight import SunlightBoundary, light_factors
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
 from .acoustic_sources import AcousticSourceLink
@@ -131,6 +132,7 @@ class CoupledSimulator:
         self.hydrologic_cycle:HydrologicCycle|None=None
         self.regional_climate:RegionalClimateBoundary|None=None
         self.local_insolation=1.
+        self.sunlight_boundary:SunlightBoundary|None=None
         self.circuit:DCCircuit|None=None
         self.circuit_heat_map:dict[int,str]={}
         self.water_origin_xy=(0.,0.)
@@ -876,6 +878,22 @@ class CoupledSimulator:
         self.ambient_k=sample['ambient_k']
         self.local_insolation=sample['insolation']
         self.hydrologic_cycle.rainfall_rate_m_s=sample['rain_m_s']
+
+    def enable_plant_shadows(self,sun_direction_xyz=(.5,-.6,1.),*,
+                             max_distance_m=80.,diffuse_fraction=.15):
+        """Opt-in sunline shadowing for actual anchored individual plants."""
+        if self.local_plants is None:
+            raise RuntimeError('enable individual plants before sunlight shadow tracking')
+        boundary=SunlightBoundary(sun_direction_xyz,max_distance_m,diffuse_fraction)
+        self.sunlight_boundary=boundary
+        return boundary
+
+    def _plant_light_factors(self):
+        if self.sunlight_boundary is None or self.local_plants is None:
+            return None
+        colliders={k:v.body_id for k,v in self.plant_colliders.items()}
+        return light_factors(self.world,self.local_plants.plants,
+                             self.sunlight_boundary,colliders)
 
     def register_local_plants(self, atmospheric_carbon_kg=100.):
         """Separate finite-carbon individual ecology; no aggregate biomass duplication."""
@@ -2016,7 +2034,8 @@ class CoupledSimulator:
                 dt,self.water.dx)
             if self.local_plants is not None:
                 flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k,
-                                            insolation=self.local_insolation)
+                                            insolation=self.local_insolation,
+                                            per_plant_insolation=self._plant_light_factors())
                 self.diagnostics.plant_carbon_assimilated_kg+=flux['assimilated_kg']
                 self.diagnostics.plant_water_transpired_m3+=flux['transpired_m3']
                 self._sync_plant_colliders()
@@ -2190,6 +2209,8 @@ class CoupledSimulator:
                     hydrologic_cycle=None if self.hydrologic_cycle is None else self.hydrologic_cycle.to_dict(),
                     regional_climate=None if self.regional_climate is None else self.regional_climate.to_dict(),
                     local_insolation=self.local_insolation,
+                    sunlight_boundary=(None if self.sunlight_boundary is None
+                                       else self.sunlight_boundary.to_dict()),
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
                     plant_colliders={key:link.to_dict() for key,link in self.plant_colliders.items()},
                     terrain_impact_params=self.terrain_impact_params,
@@ -2314,6 +2335,10 @@ class CoupledSimulator:
         if d.get('terrain_impact_params') is not None:
             x.enable_terrain_impact_excavation(**d['terrain_impact_params'])
         x.local_insolation=float(d.get('local_insolation',1.))
+        if d.get('sunlight_boundary') is not None:
+            if x.local_plants is None:
+                raise ValueError('snapshot sunlight requires individual plants')
+            x.sunlight_boundary=SunlightBoundary.from_dict(d['sunlight_boundary'])
         if not math.isfinite(x.local_insolation) or x.local_insolation<0:
             raise ValueError('invalid local climate insolation')
         if d.get('regional_climate') is not None:
