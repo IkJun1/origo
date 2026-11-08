@@ -20,3 +20,13 @@ jobs:
       - run: python -m systema scenarios
       - run: python -m systema demo --seconds 1
       - run: python -m systema export-glb
+      - name: Integrated quick validation and diagnostic ZIP
+        if: matrix.python-version == '3.13'
+        run: python scripts/run_validation.py --profile quick
+      - name: Upload complete quick validation logs
+        if: always() && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-a-quick-validation-py313
+          path: verification_results/*.zip
+          if-no-files-found: warn

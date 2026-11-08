@@ -29,7 +29,11 @@ class RegionalFluxLedger:
         if self.current_day!=0 or self.pending or self.applied_ids:
             raise RuntimeError('initial conditions must be defined before transport starts')
         self._validate(region,resource,quantity)
-        self.balances.setdefault(tuple(region),{})[resource]=self.balances.get(tuple(region),{}).get(resource,0.)+quantity
+        previous=self.balances.get(tuple(region),{}).get(resource,0.)
+        if not math.isfinite(previous) or previous<0:raise ValueError('invalid seed inventory')
+        new=previous+quantity
+        if not math.isfinite(new):raise ValueError('seed inventory overflow')
+        self.balances.setdefault(tuple(region),{})[resource]=new
     @staticmethod
     def _validate(region,resource,quantity):
         if len(region)!=2 or not all(isinstance(i,int) and 0<=i<64 for i in region):
@@ -54,11 +58,21 @@ class RegionalFluxLedger:
         applied=set(self.applied_ids)
         for tx in due:
             available=staged.get(tx.source,{}).get(tx.resource,0.)
+            if not math.isfinite(available) or available<0:
+                raise ValueError('invalid source inventory')
             if tx.quantity>available+1e-10*max(1.,available):
                 raise ValueError(f'insufficient {tx.resource} at {tx.source} for {tx.transfer_id}')
-            staged[tx.source][tx.resource]=max(0.,available-tx.quantity)
+            # Tiny tolerated source overdraw from floating point rounding must
+            # never mint inventory: credit only what was actually debited.
+            debit=min(tx.quantity,available)
+            if not math.isfinite(debit) or debit<0:
+                raise ValueError('invalid source inventory')
             dest=staged.setdefault(tx.target,{})
-            dest[tx.resource]=dest.get(tx.resource,0.)+tx.quantity
+            new_target=dest.get(tx.resource,0.)+debit
+            if not math.isfinite(new_target):
+                raise ValueError('recipient inventory overflow')
+            staged.setdefault(tx.source,{})[tx.resource]=available-debit
+            dest[tx.resource]=new_target
             applied.add(tx.transfer_id)
         self.balances=staged
         self.applied_ids=applied

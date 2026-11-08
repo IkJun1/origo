@@ -270,6 +270,30 @@ class World:
         if self.time!=0:raise ValueError('cannot seed region after world clock advances')
         self.regional_flux.seed(region,resource,quantity)
 
+    def schedule_region_diffusion(self, *, resource, volumes_m3, diffusivity_m2_s,
+                                  interface_area_m2, center_spacing_m, duration_s):
+        """Atomically plan physical passive diffusion on the current World day.
+
+        The referenced regional ledger is retained across successful commits;
+        pending transfers from earlier days are applied to a copy before new
+        fluxes are calculated. No world or ledger state is altered on failure.
+        Inventories here are intentionally separate from ecological stores.
+        """
+        from .region_transport import schedule_passive_diffusion
+        day=int(self.time//DAY)
+        candidate=RegionalFluxLedger.from_dict(self.regional_flux.to_dict())
+        candidate.catch_up(day)
+        planned=schedule_passive_diffusion(
+            candidate,resource=resource,volumes_m3=volumes_m3,
+            diffusivity_m2_s=diffusivity_m2_s,
+            interface_area_m2=interface_area_m2,
+            center_spacing_m=center_spacing_m,duration_s=duration_s)
+        self.regional_flux.balances=candidate.balances
+        self.regional_flux.pending=candidate.pending
+        self.regional_flux.current_day=candidate.current_day
+        self.regional_flux.applied_ids=candidate.applied_ids
+        return planned
+
     def schedule_region_transfer(self,source,target,resource,quantity,day,transfer_id):
         if day<int(self.time//DAY):raise ValueError('cannot schedule past regional transfer')
         return self.regional_flux.plan(source,target,resource,quantity,day,transfer_id)
@@ -474,21 +498,46 @@ class World:
     def emit(self,source,frequency_hz,amplitude_pa_m,duration_s):
         self.acoustics.emit(Sound(np.array(source),self.time,frequency_hz,amplitude_pa_m,duration_s))
     def advance(self,seconds:float,physics_step=1/120,fast_background=False):
-        if seconds<0:raise ValueError('cannot advance negative time')
+        """Advance by a finite interval without corrupting the persistent clock."""
+        if isinstance(seconds,(bool,np.bool_)) or isinstance(physics_step,(bool,np.bool_)):
+            raise ValueError('time and physics_step must be finite physical durations')
+        try:
+            seconds=float(seconds)
+            physics_step=float(physics_step)
+        except (ValueError,TypeError,OverflowError) as exc:
+            raise ValueError('time and physics_step must be finite physical durations') from exc
+        if not math.isfinite(seconds) or seconds<0:
+            raise ValueError('cannot advance by a negative or nonfinite duration')
+        if not math.isfinite(physics_step) or physics_step<=0:
+            raise ValueError('physics_step must be positive and finite')
+        if not math.isfinite(self.time) or self.time<0 or not math.isfinite(self.time+seconds):
+            raise ValueError('world clock would become invalid or overflow')
         if fast_background and self.mechanics.bodies:raise ValueError('fast background would freeze moving bodies; remove or deactivate them explicitly')
         if not self.mechanics.bodies or fast_background:
             self.time+=seconds;return
         # Make no hidden fast-forward approximation when physics bodies exist.
+        if seconds/physics_step>2_000_000:
+            raise ValueError('too many active physics steps; run in epochs, use background-only world, or HPC')
         total=int(np.ceil(seconds/physics_step))
-        if total>2_000_000:raise ValueError('too many active physics steps; run in epochs, use background-only world, or HPC')
         h=seconds/max(1,total)
         for _ in range(total):self.step_mechanics(h)
         self.time+=seconds
         self.acoustics.gc(self.time)
     def advance_calendar(self,days:int):
-        """Advance ecological time without active mechanics; do not silently freeze objects."""
+        """Advance whole calendar days; never permit a backwards/nonfinite clock."""
+        if isinstance(days,(bool,np.bool_)):
+            raise ValueError('calendar days must be a nonnegative finite integer')
+        try:
+            n=float(days)
+        except (ValueError,TypeError,OverflowError) as exc:
+            raise ValueError('calendar days must be a nonnegative finite integer') from exc
+        if not math.isfinite(n) or n<0 or not n.is_integer():
+            raise ValueError('calendar days must be a nonnegative finite integer')
+        delta=n*DAY
+        if not math.isfinite(self.time) or self.time<0 or not math.isfinite(delta) or not math.isfinite(self.time+delta):
+            raise ValueError('world calendar would become invalid or overflow')
         if self.mechanics.bodies:raise ValueError('active bodies must first be resolved, or use advance()')
-        self.time+=days*DAY
+        self.time+=delta
     def to_dict(self):
         return dict(version=self.model_version,seed=self.seed,time=self.time,
                     terrain=None if self.terrain is None else self.terrain.to_dict(),
