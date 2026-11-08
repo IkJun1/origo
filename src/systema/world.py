@@ -99,7 +99,8 @@ class World:
     def use_native_mechanics(self, backend='chrono', *, factory=None):
         """Explicitly select an authoritative mechanics engine.
 
-        The current Chrono adapter supports only spherical, unjointed scenes.
+        The Chrono adapter supports spheres and bounded voxel compound boxes,
+        but no joints or arbitrary triangle collision meshes.
         Pass a factory only for a backend implementing the explicit runtime
         contract; unsupported geometry fails before any native step.
         """

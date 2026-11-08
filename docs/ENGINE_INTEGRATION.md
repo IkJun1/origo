@@ -84,3 +84,10 @@ CPU fallback is still authoritative for the runnable baseline. Future dynamic en
 - `NativeMechanicsRuntime`은 `GeometrySync`와 월드 상태 fingerprint에 따라 네이티브 인스턴스를 재구성하고 전체 상태 검증 후 월드에 커밋한다. 재시작 시 재설정 필요.
 - `CoupledSimulator` 네이티브 결합은 정확한 접촉 impulse/event 입력이 없어 **현재 차단**. 앞으로의 대규모 작업: ChTriangleMesh/다중재료 형상·실제 등록, 정확한 native 물성, 관절, contact event reporting, 변형 형상 갱신, 교차 엔진 타당성 벤치마크.
 - `scripts/smoke_native_world.py`는 실제 설치된 PyChrono 환경에서 World 경로를 검사. 설치되지 않은 경우 runner에 건너뜀으로 표시. 스텁/계약 테스트 통과를 네이티브 검증으로 간주하지 말 것.
+
+## v0.17: Chrono 원시 충돌 형태(native rigid compound shapes)
+
+`native_collision.voxel_collision_boxes()`는 물체 점유 복셀을 정확히 타일링하는 재료별 박스 리스트를 생성한다. `ChronoCompoundBodies`는 네이티브 `ChBody`와 `ChCollisionShapeBox`, `ChFramed`에 이를 전달하고 `SetMass`/`SetInertiaXX`/`SetInertiaXY`로 COM 기준 물성을 지정한다. 물체 변경/파괴 시 기존 `GeometrySync`에 의해 런타임을 재구축한다. 큐브 개수 한도는 4096, 초과 시 실패. 연결된 단면은 분리 프록시 없이 유지되고, 내부 빈 공간도 유지된다.
+
+**현재 PyChrono 네이티브 실제 호출 결과는 미검증.** `scripts/smoke_native_voxels.py`와 `native_voxel_chrono` 로그가 다음 PC 검증 게이트. 본 경로는 네이티브 단일 강체의 복셀 충돌이고, 임의 삼각 메시·FEM·관절·접촉 impulse callback을 제공하지 않는다. `CoupledSimulator`의 네이티브 모드는 계속 안전하게 차단되어 있다.
+

@@ -18,8 +18,14 @@ class BodyStub:
     def __init__(self,*args):
         self.p=Vec(0,0,0);self.v=Vec(0,0,0);self.w=Vec(0,0,0)
         self.q=Quaternion(1,0,0,0);self.fixed=False
-        self.mass = args[0] if not args else 1.
+        self.mass = 1.
         self.force=Vec(0,0,0);self.torque=Vec(0,0,0)
+        self.shapes=[];self.collision_enabled=False;self.inertiaXX=None;self.inertiaXY=None
+    def SetMass(self,m):self.mass=m
+    def SetInertiaXX(self,v):self.inertiaXX=[v.x,v.y,v.z]
+    def SetInertiaXY(self,v):self.inertiaXY=[v.x,v.y,v.z]
+    def AddCollisionShape(self,shape,frame):self.shapes.append((shape,frame))
+    def EnableCollision(self,state):self.collision_enabled=state
     def SetPos(self,v):self.p=v
     def SetPosDt(self,v):self.v=v
     def SetRot(self,q):self.q=q
@@ -55,7 +61,13 @@ class SystemStub:
             b.w=Vec(b.w.x+dt*b.torque.x,b.w.y+dt*b.torque.y,b.w.z+dt*b.torque.z)
 
 class MatStub:
-    def SetFriction(self,x):pass
+    def SetFriction(self,x):self.friction=x
+
+class ShapeBoxStub:
+    def __init__(self,material,*size):self.material=material;self.size=size
+
+class FrameStub:
+    def __init__(self,position,rotation):self.position=position;self.rotation=rotation
 
 
 def fake_chrono():
@@ -63,7 +75,8 @@ def fake_chrono():
         ChCollisionSystem=types.SimpleNamespace(Type_BULLET=1),
         ChVector3d=Vec,ChQuaterniond=Quaternion,
         ChContactMaterialNSC=MatStub,
-        ChBodyEasyBox=BodyStub,ChBodyEasySphere=BodyStub)
+        ChBodyEasyBox=BodyStub,ChBodyEasySphere=BodyStub,ChBody=BodyStub,
+        ChCollisionShapeBox=ShapeBoxStub,ChFramed=FrameStub)
 
 
 def test_chrono_authoritative_world_path_uses_native_api_and_no_double_gravity(monkeypatch):

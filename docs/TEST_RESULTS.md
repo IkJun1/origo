@@ -208,3 +208,10 @@ User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab403
 - 전체 pytest **229/229**, 기본 11 및 고급 50 수치 검증 통과, one-command runner **15/15 executed** 통과.
 - `native_chrono`, `native_newton`, `native_cantera`, `native_world_chrono`는 설치 부재로 **4건 skipped**. 별도로 패키지 설치 환경에서 실제 Chrono World 검증 필요.
 - 네이티브 API mock 테스트(수치 일관성 포함)는 host/adapter 호출 계약만 검증하며 실제 Chrono 충돌/접촉/성능을 보증하지 않는다.
+
+## v0.16 PC 검증 분석과 v0.17 로컬 검증 (2026-11-08)
+
+- 사용자 ZIP `verification_results_20261108T034534Z.zip`, revision `6e11a2cc3d21c8f70bcb638673af7f6fed66a58c`: macOS arm64 Python 3.13.5, pytest 229/229, 기본 수치 11/11, 고급 수치 50/50, 15 command jobs passed. Four optional native jobs skipped; none failed.
+- v0.17 로컬 CPU: `uv run --no-project` 기반 pytest **235 passed**, 기존 50 advanced numeric pass, one-command runner **15 pass / 5 skipped**. Native four previously skipped + newly added native_voxel_chrono; these skips are not native passes.
+- New `native_voxel_chrono` tests actual Chrono only when installed; local mock registration is not native integration validation.
+

@@ -276,3 +276,10 @@ uv run python scripts/run_validation.py
 구형 강체·관절 없는 장면에서는 `world.use_native_mechanics('chrono')` 후 `world.advance(dt)`가 CPU 역학 적분이 아니라 설치된 PyChrono의 계산 결과를 사용한다. 물체 추가·삭제 및 물성 변경 시 재등록하며 외력/토크 및 회전 상태를 동기화한다. **복셀 메시·복합 재료·관절·네이티브 충돌 이벤트·CoupledSimulator 통합은 미지원**이며, 지원되지 않는 장면에서는 오류를 낸다. PyChrono가 설치되지 않았다면 CPU 기준 경로를 그대로 사용한다.
 
 검증 ZIP: `uv run python scripts/run_validation.py`; Chrono가 설치된 환경이라면 `native_world_chrono`가 실행된다. 자세한 구현·실측 검증의 한계는 `docs/V16_IMPLEMENTATION.md`.
+
+## v0.17 — 네이티브 Chrono 복셀 충돌체 통합 (2026-11-08)
+
+- 세계의 점유 복셀을 재료별 직육면체 집합으로 변환해 `ChBody.AddCollisionShape`에 등록할 수 있는 선택적 실행 경로 추가. 빈 셀은 비어 있고 재료별 마찰과 전체 질량·관성텐서를 사용한다. 추가·삭제·가공·분리된 강체는 재등록한다.
+- 현재 PyChrono가 설치되지 않은 CPU 환경에서 235/235 pytest, 50/50 고급 수치, 15/15 필수 작업 통과. **실제 PyChrono 네이티브 충돌은 아직 미검증**이며 원클릭 결과의 `native_voxel_chrono`를 확인해야 한다.
+- `uv run python scripts/run_validation.py` 실행. 상세 구현·한계: `docs/V17_IMPLEMENTATION.md`.
+

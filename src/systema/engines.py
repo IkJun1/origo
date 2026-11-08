@@ -8,6 +8,8 @@ from __future__ import annotations
 import importlib.util
 import numpy as np
 from .mechanics import Mechanics,Body
+from .materials import get_material
+from .native_collision import voxel_collision_boxes
 
 class MissingBackend(RuntimeError):pass
 
@@ -17,15 +19,18 @@ def backend_status():
             'newton_available':importlib.util.find_spec('newton') is not None,
             'cantera_available':importlib.util.find_spec('cantera') is not None}
 
-class ChronoSpheres:
-    """Optional PyChrono 10 sphere experiment. Builds own engine-owned contacts.
-    Rebuild if body topology changes. World and Chrono must not integrate the
-    same body in one step. Uses latest official ChBodyEasySphere API.
-    """
-    supports_voxels = False
-    supports_joints = False
+class ChronoCompoundBodies:
+    """Optional PyChrono rigid bodies: spheres and material-aware voxel-box unions.
 
-    def __init__(self,bodies,gravity=None,ground_z=0.):
+    World and Chrono never integrate the same body. Compound collision boxes
+    retain exact occupied voxels, but they are not arbitrary triangle meshes.
+    The native API must be validated on an installed Chrono workstation.
+    """
+    supports_voxels = True  # native compound boxes, exact voxel occupancy; NO general triangle mesh
+    supports_joints = False
+    max_voxel_boxes = 4096
+
+    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         self.c=c;self.system=c.ChSystemNSC()
@@ -34,12 +39,54 @@ class ChronoSpheres:
         self.mat=c.ChContactMaterialNSC()
         self.mat.SetFriction(.6)
         self.map={}
-        floor=c.ChBodyEasyBox(8192,8192,1,2000,self.mat)
+        self.geometry = geometry or {}
+        self.compound_box_counts={}
+        self.contact_materials={}
+        # Explicit collision=True: some Chrono versions default easy bodies
+        # to visual-only geometry.
+        try:
+            floor=c.ChBodyEasyBox(8192,8192,1,2000,False,True,self.mat)
+        except TypeError as exc:
+            raise MissingBackend('installed PyChrono lacks collision-enabled box constructor') from exc
+        if hasattr(floor, 'EnableCollision'):
+            floor.EnableCollision(True)
         floor.SetFixed(True)
         floor.SetPos(c.ChVector3d(4096,4096,ground_z-.5))
         self.system.Add(floor)
         for b in bodies:
-            cb=c.ChBodyEasySphere(b.radius,b.mass/b.volume,self.mat)
+            if b.id in self.geometry:
+                solid = self.geometry[b.id]
+                boxes = voxel_collision_boxes(solid, max_boxes=self.max_voxel_boxes)
+                # No fallback to a spherical proxy on invalid/missing PyChrono APIs.
+                try:
+                    cb = c.ChBody()
+                    cb.SetMass(float(b.mass))
+                    inertia = b.inertia_local
+                    if inertia is None:
+                        raise ValueError('voxel body requires shape-derived inertia tensor')
+                    cb.SetInertiaXX(c.ChVector3d(*np.diag(inertia).tolist()))
+                    cb.SetInertiaXY(c.ChVector3d(float(inertia[0,1]),float(inertia[0,2]),float(inertia[1,2])))
+                    for box in boxes:
+                        if box.material not in self.contact_materials:
+                            material = c.ChContactMaterialNSC()
+                            material.SetFriction(float(get_material(box.material).friction))
+                            self.contact_materials[box.material] = material
+                        shape = c.ChCollisionShapeBox(self.contact_materials[box.material], *box.size)
+                        frame = c.ChFramed(c.ChVector3d(*box.center), c.ChQuaterniond(1,0,0,0))
+                        cb.AddCollisionShape(shape, frame)
+                    cb.EnableCollision(True)
+                except AttributeError as exc:
+                    raise MissingBackend('installed PyChrono lacks compound collision box API') from exc
+                self.compound_box_counts[b.id] = len(boxes)
+            else:
+                # Make contact creation explicit rather than relying on the
+                # ChBodyEasySphere default (which differs among API versions).
+                try:
+                    cb=c.ChBodyEasySphere(b.radius,b.mass/b.volume,False,True,self.mat)
+                except TypeError as exc:
+                    raise MissingBackend('installed PyChrono lacks collision-enabled sphere constructor') from exc
+                if hasattr(cb, 'EnableCollision'):
+                    cb.EnableCollision(True)
             cb.SetPos(c.ChVector3d(*b.position.tolist()))
             cb.SetPosDt(c.ChVector3d(*b.velocity.tolist()))
             cb.SetFixed(bool(b.static))
@@ -80,6 +127,9 @@ class ChronoSpheres:
                           orientation=np.array([q.e0,q.e1,q.e2,q.e3]),
                           angular_velocity=np.array([w.x,w.y,w.z]))
         return out
+
+ChronoSpheres = ChronoCompoundBodies  # legacy compatibility alias
+
 
 class NewtonSpheres:
     """Optional Newton Physics 1.7+ XPBD sphere experiment.

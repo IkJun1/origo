@@ -159,3 +159,11 @@ User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 
 
 - Enabled World-level Chrono sphere-only integration (without double CPU stepping), revision-aware topology rebuild, force/torque and full rigid-state mirroring, fail-closed capability checks, isolated mock API regressions and an actual optional native World smoke probe.
 - Native contact point reports, arbitrary meshes, joints, the coupled simulation native clock and direct Chrono API verification are still outstanding; see `docs/V16_IMPLEMENTATION.md`.
+
+### v0.17 (2026-11-08) — 실제 네이티브 복셀 등록 코드
+
+- 사용자 Mac의 v0.16 ZIP: 229 pytest, 50 advanced numeric, 15 commands passed. 네이티브 4건은 모두 미설치로 건너뜀.
+- 원본 점유 복셀을 재료별 충돌 박스 집합으로 변환하는 결정론적 코드와 Chrono `ChBody` / collision shapes / 관성텐서 / 재료별 마찰 연결.
+- 원클릭 스크립트에 `native_voxel_chrono` 신규 검증 포함. CPU 테스트 235개 통과, 실제 PyChrono는 별도 PC 검증 필요.
+- 네이티브 접촉 callback/관절은 계속 미구현. 상세: `docs/V17_IMPLEMENTATION.md`.
+

@@ -104,3 +104,8 @@ remains `uv run python scripts/run_validation.py` and reports are retained in
 ## v0.16 native World probe
 
 The full validation profile additionally checks `native_world_chrono` using `scripts/smoke_native_world.py`. This performs a real `World.advance()` through PyChrono if `pychrono` is installed in the active environment, otherwise is explicitly `skipped`. A mock-based unit test is **not** a substitute for this native smoke test.
+
+## v0.17 native voxel collision validation
+
+`uv run python scripts/run_validation.py` automatically includes `native_voxel_chrono` in the full profile. When PyChrono is installed in the interpreter used by `uv run`, this checks real compound-voxel collision with a ground plane, rebuild after a geometry edit, and fragment re-registration. Otherwise it is **skipped**, not passed. The suite now contains **five** optional native jobs in the full profile (Chrono, Newton, Cantera, native World Chrono, native voxel Chrono). Native test failures include logs in `verification_results/*.zip`.
+

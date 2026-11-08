@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import numpy as np
 from .engine_sync import GeometrySync
-from .engines import ChronoSpheres, MissingBackend
+from .engines import ChronoCompoundBodies, MissingBackend
 from .units import positive
 
 
@@ -36,9 +36,9 @@ class NativeMechanicsRuntime:
     """
     def __init__(self, world, factory=None):
         self._default_chrono = factory is None
-        self.factory = factory or (lambda w: ChronoSpheres(
+        self.factory = factory or (lambda w: ChronoCompoundBodies(
             w.mechanics.bodies.values(), gravity=w.mechanics.gravity,
-            ground_z=w.mechanics.ground_z))
+            ground_z=w.mechanics.ground_z, geometry=w.geometry))
         self.backend = None
         self.sync = GeometrySync()
         self.last_pose = None
@@ -66,8 +66,6 @@ class NativeMechanicsRuntime:
         environment = _environment_fingerprint(world)
         changed_pose = self.last_pose is not None and self.last_pose != _pose_fingerprint(world)
         changed_environment = self.last_environment is not None and self.last_environment != environment
-        if self._default_chrono and world.geometry:
-            raise MissingBackend('Chrono sphere backend cannot register voxel solids; refusing proxy')
         if self._default_chrono and world.mechanics.joints:
             raise MissingBackend('Chrono sphere backend does not implement World distance joints')
         changes = self.sync.prepare(world)

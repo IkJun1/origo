@@ -153,3 +153,10 @@
 - v0.15 PC 검증 ZIP: pytest 216/216, 수치 검증 11/11 + 50/50, 실행 작업 15/15 통과. Native Chrono/Newton/Cantera 미설치.
 - `World.advance`에서 선택적 Chrono sphere 주 적분기로 전환 가능, 외력·토크·회전 상태·추가·삭제 시 재생성 계약 구현. 상태 검증과 fail-closed 지원 범위 검사.
 - **완료 아님:** 실제 Chrono 실행 미검증, 임의 복셀/복합재/관절/접촉 이벤트와 `CoupledSimulator` 네이티브 결합 미지원, 임의 메시/가공 후 collider 동적 재등록 미구현. 상세 `docs/V16_IMPLEMENTATION.md`.
+
+## v0.17 (2026-11-08) — native compound voxel collision (부분 구현)
+
+- `World`의 선택적 Chrono 실행 경로가 구형 물체뿐 아니라 재료별 점유 복셀을 **정확한 합집합인 박스 충돌체**로 등록할 수 있음. 질량/관성텐서/마찰/형상 변경 후 재등록 경로 추가.
+- 로컬 mock 계약/CPU 테스트 235개, 고급 수치 50개 통과. 사용자가 제공한 v0.16 Mac ZIP에서는 229 pytest 및 15개 실행 통과; 실제 PyChrono는 미설치로 미검증.
+- **최종 완료 판정 변경 없음:** 실제 PyChrono 접촉 성공, 수치적 정확성, 네이티브 접촉 이벤트·관절, 범용 삼각 메시와 고성능 대규모 파괴는 아직 미구현 또는 미검증. `docs/V17_IMPLEMENTATION.md` 참조.
+

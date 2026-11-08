@@ -171,8 +171,10 @@ def test_native_registration_rejects_world_edit_during_transaction():
     assert w.mechanics_backend=='cpu'
 
 
-def test_default_chrono_rejects_voxel_even_if_native_package_unavailable():
+def test_default_chrono_requires_package_for_voxel(monkeypatch):
     w=World();w.add_body(Body('cube',[3,3,3],material='wood'),VoxelSolid.block([.2,.2,.2],.1,'wood'))
-    with pytest.raises(MissingBackend,match='cannot register voxel'):
+    import sys
+    monkeypatch.setitem(sys.modules,'pychrono',None)
+    with pytest.raises(MissingBackend,match='PyChrono'):
         w.use_native_mechanics('chrono')
     assert w.mechanics_backend=='cpu'
