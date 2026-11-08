@@ -61,6 +61,9 @@ def capture_stage_metrics(sim):
             layer.total_mass_kg,'total mobile sediment')
         metrics['suspended_sediment_kg']=_finite_number(
             layer.suspended_mass_kg,'suspended sediment')
+    if world.terrain is not None and world.terrain.snowpack is not None:
+        metrics['snow_water_equivalent_m3']=_finite_number(
+            world.terrain.snowpack.total_water_m3,'snow water equivalent')
     if sim.local_plants is not None:
         metrics['plant_plus_atmospheric_carbon_kg']=_finite_number(
             sim.local_plants.total_carbon_kg,'plant carbon')

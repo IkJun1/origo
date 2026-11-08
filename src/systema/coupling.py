@@ -33,6 +33,7 @@ from .plant_colliders import (PlantColliderLink, build_plant_solid,
                               DRY_BIOMASS_CARBON_FRACTION)
 from .climate_boundary import RegionalClimateBoundary
 from .sediment import TerrainSedimentLayer
+from .snowpack import Snowpack2D
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
 from .acoustic_sources import AcousticSourceLink
@@ -97,6 +98,8 @@ class CouplingDiagnostics:
     terrain_excavated_mass_kg:float=0.
     terrain_placed_mass_kg:float=0.
     terrain_excavation_work_j:float=0.
+    snow_accumulated_m3:float=0.
+    snow_melted_m3:float=0.
     plant_carbon_assimilated_kg:float=0.
     plant_water_transpired_m3:float=0.
     atmosphere_rain_m3:float=0.
@@ -415,7 +418,9 @@ class CoupledSimulator:
 
     def _refresh_mobile_terrain(self):
         """Keep water, local roots and existing static stem colliders in one world."""
-        if self.world.terrain is None or self.world.terrain.sediment_layer is None:
+        if (self.world.terrain is None or
+            (self.world.terrain.sediment_layer is None
+             and self.world.terrain.snowpack is None)):
             return
         if self.water is None:
             raise RuntimeError('mobile terrain lost its water field')
@@ -529,6 +534,30 @@ class CoupledSimulator:
         self.diagnostics.terrain_placed_mass_kg+=mass
         self._refresh_mobile_terrain()
         return mass
+
+    def register_snowpack(self, *, initial_swe_depth_m=0.,
+                          snow_density_kg_m3=300.,
+                          melt_rate_m_s_k=2e-7):
+        """Register winter snow as an additional finite water owner.
+
+        Initial SWE is part of the initial inventory. Every later snowfall
+        draws from the finite atmospheric reservoir of HydrologicCycle.
+        """
+        if (self.world.terrain is None or self.water is None
+            or self.soil_water is None or self.hydrologic_cycle is None):
+            raise RuntimeError('snowpack needs terrain and finite water cycle')
+        if self.world._native_runtime is not None:
+            raise RuntimeError('native terrain cannot synchronize changing snow')
+        if self.world.terrain.snowpack is not None:
+            raise ValueError('snowpack already registered')
+        snow=Snowpack2D.uniform(
+            self.water.depth.shape,self.water_origin_xy,self.water.dx,
+            initial_swe_depth_m=initial_swe_depth_m,
+            snow_density_kg_m3=snow_density_kg_m3,
+            melt_rate_m_s_k=melt_rate_m_s_k)
+        self.world.terrain.snowpack=snow
+        self._refresh_mobile_terrain()
+        return snow
 
     def register_terrain_soil(self, *, depth_m=1., porosity=.35, saturation=.3,
                               infiltration_m_s=2e-6,
@@ -1759,9 +1788,17 @@ class CoupledSimulator:
         if self.hydrologic_cycle is not None:
             if self.soil_water is None:
                 raise RuntimeError('hydrologic cycle missing soil owner')
-            report=self.hydrologic_cycle.exchange(self.water,self.soil_water,dt)
+            snow=(self.world.terrain.snowpack
+                  if self.world.terrain is not None else None)
+            report=self.hydrologic_cycle.exchange(
+                self.water,self.soil_water,dt,snowpack=snow,
+                ambient_k=self.ambient_k if snow is not None else None)
             self.diagnostics.atmosphere_rain_m3+=report['rain_m3']
             self.diagnostics.surface_evaporation_m3+=report['evaporation_m3']
+            self.diagnostics.snow_accumulated_m3+=report['snowfall_m3']
+            self.diagnostics.snow_melted_m3+=report['melt_m3']
+            if snow is not None:
+                self._refresh_mobile_terrain()
         sediment=(self.world.terrain.sediment_layer
                   if self.world.terrain is not None else None)
         prior_water=self.water.depth.copy() if sediment is not None else None
@@ -1981,7 +2018,9 @@ class CoupledSimulator:
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
-        if x.world.terrain is not None and x.world.terrain.sediment_layer is not None:
+        if (x.world.terrain is not None and
+            (x.world.terrain.sediment_layer is not None or
+             x.world.terrain.snowpack is not None)):
             if x.water is None:
                 raise ValueError('mobile sediment snapshot has no surface-water owner')
             layer=x.world.terrain.sediment_layer

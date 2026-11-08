@@ -113,8 +113,9 @@ class World:
             return
         if backend != 'chrono':
             raise ValueError('supported mechanics backends: cpu, chrono')
-        if self.terrain is not None and self.terrain.sediment_layer is not None:
-            raise RuntimeError('dynamic sediment requires CPU collision terrain; native terrain cannot update')
+        if (self.terrain is not None and
+            (self.terrain.sediment_layer is not None or self.terrain.snowpack is not None)):
+            raise RuntimeError('dynamic sediment/snow requires CPU terrain; native collision cache cannot update')
         from .native_runtime import NativeMechanicsRuntime
         self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
 
@@ -129,8 +130,9 @@ class World:
         return self.terrain
 
     def disable_terrain(self):
-        if self.terrain is not None and self.terrain.sediment_layer is not None:
-            raise RuntimeError('cannot drop terrain while sediment material owns its surface')
+        if (self.terrain is not None and
+            (self.terrain.sediment_layer is not None or self.terrain.snowpack is not None)):
+            raise RuntimeError('cannot drop terrain while sediment/snow owns its surface')
         if self._native_runtime is not None:
             raise RuntimeError('native terrain disabling must be explicit')
         self.terrain=None

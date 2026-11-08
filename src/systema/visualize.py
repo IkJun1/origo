@@ -50,6 +50,10 @@ def build_terrain_visual_mesh(terrain,focus,radius,*,resolution_m=1.):
     soil=np.array([*get_material('soil').rgb,255],dtype=np.uint8)
     stone=np.array([*get_material('granite').rgb,255],dtype=np.uint8)
     colors=np.where(np.repeat(slope>.38,2)[:,None],stone,soil)
+    if terrain.snowpack is not None:
+        snow_depth=terrain.snowpack.height_many(x,y)
+        snow_face=(snow_depth[:-1,:-1]>.003).reshape(-1)
+        colors[np.repeat(snow_face,2)]=np.array([*get_material('snow').rgb,255],dtype=np.uint8)
     mesh.visual.face_colors=colors
     return mesh
 

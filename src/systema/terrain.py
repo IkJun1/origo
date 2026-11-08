@@ -37,6 +37,7 @@ class TerrainHeightfield:
         self.amplitude_m=float(amplitude_m)
         self.base_height_m=float(base_height_m)
         self.sediment_layer=None  # authoritative finite mobile surface stock
+        self.snowpack=None  # authoritative finite snow-water-equivalent stock
 
     def _node(self, octave, x, y):
         payload=f'{self.seed}:{octave}:{x}:{y}'.encode()
@@ -79,10 +80,17 @@ class TerrainHeightfield:
             sediment,dsx,dsy=self.sediment_layer.displacement_gradient(x,y)
             height+=float(sediment)
             gradx+=float(dsx);grady+=float(dsy)
+        snow_depth=0.
+        if self.snowpack is not None:
+            depth,gx,gy=self.snowpack.displacement_gradient(x,y)
+            snow_depth=float(depth)
+            height+=snow_depth
+            gradx+=float(gx);grady+=float(gy)
         slope=math.hypot(gradx,grady)
         length=math.sqrt(1.+slope*slope)
         normal=(-gradx/length,-grady/length,1./length)
-        material='granite' if slope>.38 else 'soil'
+        material=('snow' if snow_depth>.003 else
+                  ('granite' if slope>.38 else 'soil'))
         return TerrainSample(float(height),normal,float(slope),material)
 
     def height(self,x_m,y_m):
@@ -122,6 +130,8 @@ class TerrainHeightfield:
             out+=scale*weight*(low+(high-low)*sy)
         if self.sediment_layer is not None:
             out+=self.sediment_layer.height_many(xx,yy)
+        if self.snowpack is not None:
+            out+=self.snowpack.height_many(xx,yy)
         return out
 
     def grid(self, origin_xy, shape, dx):
@@ -147,14 +157,20 @@ class TerrainHeightfield:
                     base_height_m=self.base_height_m)
         if self.sediment_layer is not None:
             record['sediment_layer']=self.sediment_layer.to_dict()
+        if self.snowpack is not None:
+            record['snowpack']=self.snowpack.to_dict()
         return record
 
     @classmethod
     def from_dict(cls,data):
         record=dict(data)
         sediment=record.pop('sediment_layer',None)
+        snow=record.pop('snowpack',None)
         obj=cls(**record)
         if sediment is not None:
             from .sediment import TerrainSedimentLayer
             obj.sediment_layer=TerrainSedimentLayer.from_dict(sediment)
+        if snow is not None:
+            from .snowpack import Snowpack2D
+            obj.snowpack=Snowpack2D.from_dict(snow)
         return obj

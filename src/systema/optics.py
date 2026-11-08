@@ -150,6 +150,9 @@ class Camera:
                     np.hypot(grad_x,grad_y)[:,None]>.38,
                     np.array([125,125,135],dtype=np.uint8),
                     np.array([94,116,73],dtype=np.uint8))
+                if terrain.snowpack is not None:
+                    snow=terrain.snowpack.height_many(hx,hy)>.003
+                    image[hits[snow]]=get_material('snow').rgb
                 active[hits]=False
             others=ids[~crossing]
             prev_t[others]=t

@@ -23,7 +23,8 @@ def closed_budgets(sim):
     """Only compare inventories belonging to an explicitly closed model."""
     budgets={}
     if sim.water is not None and sim.soil_water is not None:
-        budgets['water_m3']=sim.soil_water.total_water_m3(sim.water)
+        snow=(sim.world.terrain.snowpack if sim.world.terrain is not None else None)
+        budgets['water_m3']=sim.soil_water.total_water_m3(sim.water,snowpack=snow)
     if sim.local_plants is not None:
         budgets['carbon_kg']=sim.local_plants.total_carbon_kg
     if sim.world.terrain is not None and sim.world.terrain.sediment_layer is not None:

@@ -32,7 +32,7 @@ class HydrologicCycle:
                     'total_rain_m3','total_evaporation_m3'):
             setattr(self,key,_nonnegative(getattr(self,key),key))
 
-    def exchange(self, surface, soil, dt_s):
+    def exchange(self, surface, soil, dt_s, *, snowpack=None, ambient_k=None):
         """Redistribute water without inventing precipitation or evaporation.
 
         The atmospheric reservoir is finite. Rainfall is uniform across the
@@ -49,10 +49,21 @@ class HydrologicCycle:
         if not math.isfinite(requested):
             raise ValueError('rain forcing overflow')
         rain=min(requested,soil.atmospheric_water_m3)
-        rain_per_cell=rain/cells/area
+        snowfall=0.
+        melted=0.
+        snow_stage=None
+        if snowpack is not None:
+            if (snowpack.swe_m3.shape!=surface.depth.shape
+                or not math.isclose(snowpack.dx,surface.dx,rel_tol=1e-12)):
+                raise ValueError('snowpack and surface water grids are incompatible')
+            snow_stage,liquid_m3,snowfall,melted=snowpack.preview(
+                rain,ambient_k,dt)
+            additional_water=liquid_m3/area
+        else:
+            additional_water=rain/cells/area
         evap_req=self.evaporation_rate_m_s*dt
         # Evaluate the entire transaction from staged copies.
-        staged_surface=surface.depth+rain_per_cell
+        staged_surface=surface.depth+additional_water
         evaporated=np.minimum(staged_surface,evap_req)*area
         total_evap=float(evaporated.sum())
         new_depth=staged_surface-evaporated/area
@@ -62,9 +73,14 @@ class HydrologicCycle:
             raise FloatingPointError('nonfinite water cycle transaction')
         surface.depth=new_depth
         soil.atmospheric_water_m3=new_atm
+        if snowpack is not None:
+            snowpack.swe_m3=snow_stage
+            snowpack.total_snowfall_m3+=snowfall
+            snowpack.total_melt_m3+=melted
         self.total_rain_m3+=rain
         self.total_evaporation_m3+=total_evap
-        return dict(rain_m3=rain,evaporation_m3=total_evap)
+        return dict(rain_m3=rain,evaporation_m3=total_evap,
+                    snowfall_m3=snowfall,melt_m3=melted)
 
     def to_dict(self):
         return dict(rainfall_rate_m_s=self.rainfall_rate_m_s,

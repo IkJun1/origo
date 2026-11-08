@@ -71,9 +71,10 @@ class SoilWaterGrid:
     def capacity_fraction(self):
         return np.clip(self.water_m3/self.capacity_m3,0,1)
 
-    def total_water_m3(self, surface):
+    def total_water_m3(self, surface, *, snowpack=None):
         self._check_surface(surface)
-        return self.stored_water_m3+surface.volume_m3+self.atmospheric_water_m3
+        extra=0. if snowpack is None else snowpack.total_water_m3
+        return self.stored_water_m3+surface.volume_m3+self.atmospheric_water_m3+extra
 
     def _check_surface(self, surface):
         if (surface is None or surface.depth.shape!=self.water_m3.shape
