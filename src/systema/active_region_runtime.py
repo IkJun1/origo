@@ -32,6 +32,8 @@ class ActiveRegionFieldWorld:
             raise ValueError('expected World as authoritative clock/physics owner')
         if world._native_runtime is not None:
             raise ValueError('native mechanics state is not snapshot-capable in this runtime')
+        if world._topology_guards or world._geometry_edit_guards:
+            raise ValueError('World contains live external ownership guards that cannot be snapshotted')
         if (not isinstance(surface_tiles, Mapping) or
             not isinstance(soil_tiles, Mapping) or
             not isinstance(heat_tiles, Mapping) or
@@ -53,6 +55,8 @@ class ActiveRegionFieldWorld:
         """
         if self.world._native_runtime is not None:
             raise RuntimeError('native engine internals cannot be cloned atomically')
+        if self.world._topology_guards or self.world._geometry_edit_guards:
+            raise RuntimeError('live external ownership guards cannot be cloned atomically')
         candidate=type(self).from_dict(self.to_dict())
         report=exchange_active_region_fields(
             candidate.surface_tiles,candidate.soil_tiles,candidate.heat_tiles,
