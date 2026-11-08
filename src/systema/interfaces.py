@@ -30,7 +30,9 @@ class BodyPort:
         rgb=camera.render(self.world.mechanics.bodies.values(),self.world.mechanics.ground_z,
                           terrain=self.world.terrain,geometry=self.world.geometry)
         times=self.world.time+np.arange(round(audio_duration*audio_sample_rate))/audio_sample_rate
-        aud=self.world.acoustics.pressure_at(body.position,times,list(self.world.mechanics.bodies.values()))
+        aud=self.world.acoustics.pressure_at(
+            body.position,times,list(self.world.mechanics.bodies.values()),
+            geometry=self.world.geometry)
         impulses=np.array([c.impulse for c in self.world.mechanics.last_contacts if c.a==self.id or c.b==self.id],dtype=float)
         # Don't return object ids, materials, geometry, true world state, or other hidden labels.
         return SensoryFrame(self.world.time,rgb,aud,impulses,body.temperature)

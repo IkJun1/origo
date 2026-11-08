@@ -145,6 +145,7 @@ def main():
             ('regional_climate', [sys.executable, 'scripts/smoke_regional_climate.py'], 180),
             ('soil_transport', [sys.executable, 'scripts/smoke_soil_transport.py'], 180),
             ('living_world_stress', [sys.executable, 'scripts/benchmark_living_world.py', '--steps', '300'], 180),
+            ('voxel_audio', [sys.executable, 'scripts/smoke_voxel_audio.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:
