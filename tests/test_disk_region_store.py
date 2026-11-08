@@ -320,3 +320,63 @@ def test_garbage_collector_rejects_invalid_mode_and_preserves_unknown_files(tmp_
     report=live.garbage_collect(dry_run=False)
     assert report['removed_blob_count']==0
     assert extra.read_text()=='retain'
+
+
+
+def test_stale_reader_must_reload_before_hydrating_old_blob_generation(tmp_path):
+    first,_=disk_and_reference(tmp_path)
+    stale=DiskBackedRegionWorld.load(first.root)
+    first.advance(.025)
+    with pytest.raises(RuntimeError,match='stale world manifest generation'):
+        stale.materialized_snapshot()
+    fresh=DiskBackedRegionWorld.load(first.root)
+    assert fresh.materialized_snapshot()==first.materialized_snapshot()
+
+
+def test_manifest_and_blob_reader_uses_shared_lock_against_gc(tmp_path):
+    import threading
+
+    store,_=disk_and_reference(tmp_path)
+    acquired=threading.Event()
+    release=threading.Event()
+    started=threading.Event()
+    done=threading.Event()
+    failures=[]
+
+    def blocking_writer():
+        try:
+            with store._exclusive_writer():
+                acquired.set()
+                if not release.wait(5.):
+                    raise AssertionError('exclusive writer was not released')
+        except Exception as exc:
+            failures.append(exc)
+
+    def competing_reader():
+        try:
+            started.set()
+            opened=DiskBackedRegionWorld.load(store.root)
+            assert opened.materialized_snapshot()==store.materialized_snapshot()
+        except Exception as exc:
+            failures.append(exc)
+        finally:
+            done.set()
+
+    writer=threading.Thread(target=blocking_writer,daemon=True)
+    reader=threading.Thread(target=competing_reader,daemon=True)
+    writer.start()
+    try:
+        assert acquired.wait(5.)
+        reader.start()
+        assert started.wait(5.)
+        # Reader must remain blocked while writer is holding the exclusive
+        # lock, so no mixed manifest+blob checkpoint can be observed.
+        assert not done.wait(.15)
+    finally:
+        release.set()
+        writer.join(timeout=5.)
+        if reader.is_alive():
+            reader.join(timeout=5.)
+    assert not writer.is_alive() and not reader.is_alive()
+    assert done.is_set()
+    assert not failures
