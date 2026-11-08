@@ -37,6 +37,7 @@
 - [x] **부분 구현·검증:** 물·열 3종 소유자 동시 후보 실행/총량 감사 및 해석해 시간 수렴 검사 — `tests/test_active_region_fields.py`
 - [x] **부분 구현·검증:** 실제 World 절대 시계와 결합한 활성 지역 물·열/강체 계산, 재시작 및 전역 후보 폐기 — `tests/test_active_region_runtime.py`
 - [x] **부분 구현·검증:** 3D 열장 간 공통 면 전도, 에너지 보존, CFL 및 롤백 — `tests/test_heat_boundary_transport.py`
+- [x] **부분 구현·검증:** 독립 기체종 `GasSpeciesField3D` 사이 실제 몰수의 인접 3D 경계 확산 및 원자적 보존 — `tests/test_gas_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
 
@@ -116,6 +117,7 @@
 
 **F04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 기체종 유한체적 이류/확산과 반응 생성물 방출 — `tests/test_gas_transport.py`
+- [x] **부분 구현·검증:** 활성 청크 사이 3D O₂·CO₂ 등 종별/원소별 보존 경계 확산, 수치 CFL·시간 수렴 — `tests/test_gas_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 토사·용질·기체/열의 실제 강결합과 경계 거래
 
 
@@ -264,6 +266,13 @@
 - 추가: `active_region_fields.py`에서 세 도메인 공통 트랜잭션; `scripts/validate_region_boundaries.py`로 해석해/시간 수렴/물·열 보존 및 지표수 중력 위치에너지 확인.
 - 신규: `active_region_runtime.py`의 CPU World 단일 시계·지역 필드 전체 후보/저장/복원. `scripts/smoke_active_region_runtime.py`에서 실제 3D 지형·낙하 강체와 2개 활성 지역의 통합 실행.
 - 한계: 독립적으로 생성된 ACTIVE 타일 입력을 수용하며, World 전역의 자동 휴면/재활성화·장기 청크 사건/수두·3D 자유수면/화학 열 강결합까지 완료한 것은 아님. **최종 48개 승인은 계속 미완료.**
+
+## 진행 기록 — 2026-11-08 W04/F04 기체종 경계
+
+- `gas_boundary_transport.py`: 인접 청크의 3D GasSpeciesField3D 셀 사이 실제 O₂·CO₂ 등의 몰수 이동, 종별/원소별 총량 검사, 해상도/CFL 검사.
+- `tests/test_gas_boundary_transport.py`: 종별 물량/원소 보존, 3D 공유면 주소, 120 스텝 및 동일 상태 재시작.
+- `scripts/validate_region_boundaries.py`: 수동 확산의 2-저장소 해석해 비교 및 시간 간격 세분화 검증.
+- **주요 제한:** 기존 물·열·화학 반응 공간장과 기체 엔탈피·압력/유동이 완전히 강결합되지 않았다. 최종 W04/F04 승인은 여전히 미완료.
 
 ## 10개 통합 실험의 상태
 
