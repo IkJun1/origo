@@ -48,7 +48,9 @@ class PrototypeTimeline:
             'local-force':{'id','force_n_local'},
             'grip':{'actor_id','command'},
             'engrave':{'id','energy_j','tool'},
-            'sound':{'frequency'}}
+            'sound':{'frequency'},
+            'drive':{'move','seconds','jump'},
+            'interact':{'target_id','direction'}}
         if action not in allowed or not set(payload).issubset(allowed[action]):
             raise ValueError('unknown action or extra command fields')
         required={
@@ -57,7 +59,9 @@ class PrototypeTimeline:
             'local-force':{'id','force_n_local'},
             'grip':{'actor_id','command'},
             'engrave':{'id','energy_j'},
-            'sound':set()}
+            'sound':set(),
+            'drive':{'move','seconds','jump'},
+            'interact':{'target_id','direction'}}
         if not required[action].issubset(payload):
             raise ValueError('missing mandatory action fields')
         w=sim.world
@@ -68,6 +72,12 @@ class PrototypeTimeline:
             # Every substep is auditable and closed budgets are checked.
             return sim.transactional_advance(dt,dt=min(.02,dt),
                                              max_steps=100,trace_entries=96)
+        if action=='drive':
+            from .explorer import drive_explorer
+            return drive_explorer(sim,payload)
+        if action=='interact':
+            from .explorer import push_nearby
+            return push_nearby(sim,payload)
         if action=='goal':
             sim.set_physical_animal_goal(payload['animal_id'],payload['target_xy'])
         elif action=='force':
