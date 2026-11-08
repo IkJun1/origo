@@ -18,6 +18,7 @@ from .active_region_fields import exchange_active_region_fields
 from .ecohydrology import SoilWaterGrid
 from .field_solvers import HeatField3D
 from .fluids import SurfaceWater
+from .gas_transport import GasSpeciesField3D
 from .world import World
 
 
@@ -27,7 +28,8 @@ class ActiveRegionFieldWorld:
     def __init__(self, world: World,
                  surface_tiles: Mapping[tuple[int, int], SurfaceWater],
                  soil_tiles: Mapping[tuple[int, int], SoilWaterGrid],
-                 heat_tiles: Mapping[tuple[int, int], HeatField3D]):
+                 heat_tiles: Mapping[tuple[int, int], HeatField3D],
+                 gas_tiles: Mapping[tuple[int, int], GasSpeciesField3D] | None = None):
         if not isinstance(world, World):
             raise ValueError('expected World as authoritative clock/physics owner')
         if world._native_runtime is not None:
@@ -44,6 +46,10 @@ class ActiveRegionFieldWorld:
         self.surface_tiles=dict(surface_tiles)
         self.soil_tiles=dict(soil_tiles)
         self.heat_tiles=dict(heat_tiles)
+        if gas_tiles is not None and (not isinstance(gas_tiles, Mapping) or
+                                      set(gas_tiles) != set(surface_tiles)):
+            raise ValueError('gas tiles must share the exact active region keys')
+        self.gas_tiles=None if gas_tiles is None else dict(gas_tiles)
 
     def advance(self, seconds: float, *, physics_step: float = 1./120.) -> dict:
         """Step active region fields and World under ONE all-or-nothing commit.
@@ -60,7 +66,7 @@ class ActiveRegionFieldWorld:
         candidate=type(self).from_dict(self.to_dict())
         report=exchange_active_region_fields(
             candidate.surface_tiles,candidate.soil_tiles,candidate.heat_tiles,
-            duration_s=seconds)
+            duration_s=seconds,gas_grids=candidate.gas_tiles)
         before=self.world.time
         candidate.world.advance(seconds,physics_step=physics_step)
         # One commit after both domain exchange and CPU mechanics succeeded.
@@ -68,6 +74,7 @@ class ActiveRegionFieldWorld:
         self.surface_tiles=candidate.surface_tiles
         self.soil_tiles=candidate.soil_tiles
         self.heat_tiles=candidate.heat_tiles
+        self.gas_tiles=candidate.gas_tiles
         return dict(world_time_before_s=before,
                     world_time_after_s=self.world.time,
                     boundary=report)
@@ -82,17 +89,21 @@ class ActiveRegionFieldWorld:
                              terrain=s.terrain.tolist(),
                              dx=s.dx,flow_coeff=s.flow_coeff),
                 soil=self.soil_tiles[(x,y)].to_dict(),
-                heat=self.heat_tiles[(x,y)].to_dict()))
-        return dict(version=1,world=self.world.to_dict(),active_tiles=tiles)
+                heat=self.heat_tiles[(x,y)].to_dict(),
+                **({} if self.gas_tiles is None else
+                   {'gas':self.gas_tiles[(x,y)].to_dict()})))
+        return dict(version=1 if self.gas_tiles is None else 2,
+                    world=self.world.to_dict(),active_tiles=tiles)
 
     @classmethod
     def from_dict(cls, record: dict) -> ActiveRegionFieldWorld:
-        if not isinstance(record,dict) or record.get('version')!=1:
+        if not isinstance(record,dict) or record.get('version') not in (1,2):
             raise ValueError('unsupported active-region snapshot version')
         world=World.from_dict(record['world'])
         surface={}
         soil={}
         heat={}
+        gas={}
         for tile in record['active_tiles']:
             key=(tile['x'],tile['y'])
             if key in surface:
@@ -101,7 +112,10 @@ class ActiveRegionFieldWorld:
             surface[key]=SurfaceWater(s['depth'],s['terrain'],s['dx'],s['flow_coeff'])
             soil[key]=SoilWaterGrid.from_dict(tile['soil'])
             heat[key]=HeatField3D.from_dict(tile['heat'])
-        return cls(world,surface,soil,heat)
+            if record['version']==2:
+                gas[key]=GasSpeciesField3D.from_dict(tile['gas'])
+        return cls(world,surface,soil,heat,
+                   None if record['version']==1 else gas)
 
     def save(self, path: str | Path) -> str:
         target=Path(path)
