@@ -81,7 +81,7 @@ def test_chemical_reference_and_thermal_inventory_restart_consistency():
     sim=build_chemistry_system()
     sim.step(.02)
     copied=copy.deepcopy(sim.to_dict())
-    assert copied['version']==10
+    assert copied['version']==11
     assert copied['reference_energy_enabled'] is True
     resumed=CoupledSimulator.from_dict(copied)
     assert resumed.tracked_reactive_thermochemical_energy_j()==pytest.approx(
@@ -95,7 +95,7 @@ def test_chemical_reference_and_thermal_inventory_restart_consistency():
         legacy.pop(new,None)
     old=CoupledSimulator.from_dict(legacy)
     assert not old.reference_energy_enabled and old.phase_water=={}
-    assert old.to_dict()['version']==10
+    assert old.to_dict()['version']==11
 
 
 def test_water_fusion_plateau_and_energy_conservation():

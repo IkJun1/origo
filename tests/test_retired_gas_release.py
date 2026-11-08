@@ -89,7 +89,7 @@ def test_retired_gas_partial_release_across_cells_and_restart():
     sim.release_retired_gas('fuel',(1,1,1),species='CO2',fraction=.3)
     check_inventory(original,sim)
     snap=copy.deepcopy(sim.to_dict())
-    assert snap['version']==10
+    assert snap['version']==11
     assert snap['retired_reactive_energy']['fuel']['temperature_k']>0
     resumed=CoupledSimulator.from_dict(snap)
     for obj in (sim,resumed):

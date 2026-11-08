@@ -69,7 +69,7 @@ def test_depleted_snapshot_restart_and_legacy_loading():
     sim = make_depleting_sim()
     sim.step(.01)
     saved = copy.deepcopy(sim.to_dict())
-    assert saved['version'] == 10
+    assert saved['version'] == 11
     assert saved['retired_reactive_energy']['fuel']['phase_water_ids'] == ['ice']
     restored = CoupledSimulator.from_dict(saved)
     assert restored.tracked_reactive_thermochemical_energy_j() == pytest.approx(
