@@ -267,7 +267,9 @@ class World:
         original_pos=b.position.copy()
         original_velocity=b.velocity.copy()
         original_omega=b.angular_velocity.copy()
-        removed=solid.removed_volume_ball(local_center,radius,energy_j,get_material(tool_material).hardness)
+        removed=solid.removed_volume_ball(
+            local_center,radius,energy_j,get_material(tool_material).hardness,
+            on_empty=(lambda: self._check_topology_change(entity)))
         removed_materials=dict(solid.last_removed_material_masses)
         if removed>0:
             if solid.mass<=0:

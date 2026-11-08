@@ -169,7 +169,7 @@ class VoxelSolid:
             result.append(self._component(mask, effective))
         return result
 
-    def removed_volume_ball(self, center, radius, energy_j, tool_hardness):
+    def removed_volume_ball(self, center, radius, energy_j, tool_hardness, *, on_empty=None):
         """Remove material by a local work budget and material-specific resistance.
 
         Each removed cell consumes volume/(specific_wear * hardness_ratio) J.
@@ -198,6 +198,10 @@ class VoxelSolid:
             selected.append(i)
         if not selected:
             return 0.
+        # External thermal/chemical owners must be approved before the
+        # final occupied cell is removed. Callback runs before ANY mutation.
+        if len(selected)==len(ijk) and on_empty is not None:
+            on_empty()
         selected = np.asarray(selected, dtype=int)
         self.cells[tuple(ijk[selected].T)] = False
         removed_raw = float(raw_masses[selected].sum())
