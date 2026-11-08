@@ -51,7 +51,8 @@ class ActiveRegionFieldWorld:
             raise ValueError('gas tiles must share the exact active region keys')
         self.gas_tiles=None if gas_tiles is None else dict(gas_tiles)
 
-    def advance(self, seconds: float, *, physics_step: float = 1./120.) -> dict:
+    def advance(self, seconds: float, *, physics_step: float = 1./120.,
+                local_transport: bool = False) -> dict:
         """Step active region fields and World under ONE all-or-nothing commit.
 
         Caller must not advance this World instance independently between
@@ -63,10 +64,24 @@ class ActiveRegionFieldWorld:
             raise RuntimeError('native engine internals cannot be cloned atomically')
         if self.world._topology_guards or self.world._geometry_edit_guards:
             raise RuntimeError('live external ownership guards cannot be cloned atomically')
+        if type(local_transport) is not bool:
+            raise ValueError('local transport switch must be boolean')
         candidate=type(self).from_dict(self.to_dict())
+        first_local=second_local=None
+        if local_transport and seconds>0:
+            from .local_region_fields import integrate_local_region_fields
+            first_local=integrate_local_region_fields(
+                candidate.surface_tiles,candidate.soil_tiles,
+                candidate.heat_tiles,duration_s=seconds/2.,
+                gas=candidate.gas_tiles)
         report=exchange_active_region_fields(
             candidate.surface_tiles,candidate.soil_tiles,candidate.heat_tiles,
             duration_s=seconds,gas_grids=candidate.gas_tiles)
+        if local_transport and seconds>0:
+            second_local=integrate_local_region_fields(
+                candidate.surface_tiles,candidate.soil_tiles,
+                candidate.heat_tiles,duration_s=seconds/2.,
+                gas=candidate.gas_tiles)
         before=self.world.time
         candidate.world.advance(seconds,physics_step=physics_step)
         # One commit after both domain exchange and CPU mechanics succeeded.
@@ -75,9 +90,13 @@ class ActiveRegionFieldWorld:
         self.soil_tiles=candidate.soil_tiles
         self.heat_tiles=candidate.heat_tiles
         self.gas_tiles=candidate.gas_tiles
-        return dict(world_time_before_s=before,
+        result=dict(world_time_before_s=before,
                     world_time_after_s=self.world.time,
                     boundary=report)
+        if local_transport:
+            result['local_half_steps']=(first_local,second_local)
+            result['operator_split']='local-half / region-face / local-half'
+        return result
 
     def to_dict(self) -> dict:
         tiles=[]
