@@ -72,6 +72,38 @@ def signature(snapshot):
     return hashlib.sha256(content).hexdigest()
 
 
+def zero_face_culling_reference() -> dict:
+    """Controlled flat, zero-gradient reference, not terrain-calibrated LOD."""
+    full=make()
+    for key in full.surface_tiles:
+        full.surface_tiles[key].terrain[:]=0.
+        full.surface_tiles[key].depth[:]=.3
+        full.soil_tiles[key].water_m3[:]=.45
+        full.heat_tiles[key].temperature[:]=300.
+        full.gas_tiles[key].concentrations['O2'][:]=.22
+        full.gas_tiles[key].concentrations['CO2'][:]=.03
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(full.to_dict()))
+    for key in sorted(full.surface_tiles):
+        if key != (0,0):
+            pager.transition(key,'UNLOADED')
+    skipped=[]
+    for tick in range(30):
+        full.advance(.025)
+        result=pager.advance(.025,cull_zero_flux=True)
+        skipped.append(result['residency']['zero_flux_culled_tiles'])
+        if pager.materialized_snapshot()!=full.to_dict():
+            raise AssertionError(f'zero-face cull diverged at tick {tick}')
+    if min(skipped)!=11:
+        raise AssertionError('all eleven provably closed regions should remain paged')
+    return dict(flat_controlled_reference=True,
+                exact_state_parity=True,
+                simulated_ticks=len(skipped),
+                archived_tiles_without_boundary_integration=min(skipped),
+                cold_resident_arrays_only=True,
+                limitation='culling proves zero inter-region face flux only; no local climate or internal PDE LOD')
+
+
 def main():
     full=make()
     pager=PagedRegionFieldWorld(
@@ -101,8 +133,10 @@ def main():
     assert restored.advance(.025)==pager.advance(.025)
     assert restored.to_dict()==pager.to_dict()
     assert pager.materialized_snapshot()!=full.to_dict()  # resumed one further step
+    culling=zero_face_culling_reference()
     result=dict(
-        experiment='W02 lossless residency only; all inactive physics still computed',
+        experiment='W02 lossless residency and optional proven zero-face culling',
+        quiescent_zero_face_reference=culling,
         world_regions=12,region_size_m=REGION_SIZE,
         surface_cells_per_region=4,field_3d_cells_per_region=8,
         simulated_time_s=pager.runtime.world.time,
