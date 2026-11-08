@@ -168,6 +168,8 @@ def main():
             ('gripper_observer', [sys.executable, 'scripts/smoke_gripper_observer.py'], 180),
             ('grasp_momentum', [sys.executable, 'scripts/smoke_grasp_momentum.py'], 180),
             ('gripper_tactile', [sys.executable, 'scripts/smoke_gripper_tactile.py'], 180),
+            ('cooperative_grip', [sys.executable, '-m', 'systema', 'cooperative-grip-demo',
+                                  '--steps', '30'], 180),
             ('voxel_audio', [sys.executable, 'scripts/smoke_voxel_audio.py'], 180),
             ('sediment_terrain', [sys.executable, 'scripts/smoke_sediment_terrain.py'], 180),
             ('soil_excavation', [sys.executable, 'scripts/smoke_soil_excavation.py'], 180),

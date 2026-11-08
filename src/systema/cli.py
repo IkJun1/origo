@@ -40,6 +40,10 @@ def main(argv=None):
     living_gripper.add_argument('--out',default='output/living_gripper.json')
     living_gripper.add_argument('--steps',type=int,default=20)
     living_gripper.add_argument('--dt',type=float,default=.015)
+    cooperative=sub.add_parser('cooperative-grip-demo',
+        help='two isolated process agents manipulate one real shared 3D object')
+    cooperative.add_argument('--steps',type=int,default=30)
+    cooperative.add_argument('--dt',type=float,default=.01)
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -126,6 +130,10 @@ def main(argv=None):
     elif args.cmd=='living-gripper-demo':
         from .living_gripper_demo import run_living_gripper
         print(json.dumps(run_living_gripper(args.out,steps=args.steps,dt=args.dt),
+                         indent=2))
+    elif args.cmd=='cooperative-grip-demo':
+        from .cooperative_gripper import run_cooperative_grip
+        print(json.dumps(run_cooperative_grip(steps=args.steps,dt=args.dt),
                          indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
