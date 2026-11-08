@@ -15,6 +15,9 @@ multirate physics solver or native engine checkpoint.
 from __future__ import annotations
 
 import base64
+import fcntl
+import stat
+from contextlib import contextmanager
 import binascii
 import hashlib
 import json
@@ -160,8 +163,68 @@ class DiskBackedRegionWorld:
                 temporary.unlink(missing_ok=True)
         return digest
 
+    @contextmanager
+    def _exclusive_writer(self):
+        """Cross-process advisory lock: Linux/POSIX filesystem contract.
+
+        Only writers using this API are protected. The lock is *not* a
+        substitute for checking a stale in-memory checkpoint generation.
+        """
+        if self.root.is_symlink():
+            raise ValueError('world root may not be a symbolic link')
+        self.root.mkdir(parents=True, exist_ok=True)
+        fd=os.open(
+            self.root/'world.lock',
+            os.O_RDWR | os.O_CREAT | getattr(os,'O_NOFOLLOW',0), 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError('world lock is not a regular file')
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _verify_manifest_generation(self):
+        """Fail closed if any other process committed since our last load."""
+        current=self.manifest_path
+        expected=self.manifest.get('manifest_sha256')
+        if current.is_symlink():
+            raise ValueError('symbolic link world manifest is forbidden')
+        if not current.exists():
+            if expected is not None:
+                raise RuntimeError('world manifest disappeared; reload required')
+            return
+        if expected is None:
+            raise FileExistsError('disk-backed World manifest already exists')
+        if not current.is_file() or current.stat().st_size>MAX_MANIFEST_BYTES:
+            raise ValueError('invalid current world manifest file')
+        try:
+            document=json.loads(current.read_text(encoding='utf-8'))
+            if not isinstance(document,dict):
+                raise ValueError('invalid current world manifest')
+            observed=document.get('manifest_sha256')
+            if not _is_digest(observed):
+                raise ValueError('invalid current world manifest revision')
+            body={k:v for k,v in document.items() if k!='manifest_sha256'}
+            if _checksum(_canonical(body))!=observed:
+                raise ValueError('current world manifest checksum invalid')
+        except (json.JSONDecodeError, UnicodeDecodeError,
+                TypeError, OverflowError) as exc:
+            raise ValueError('invalid current world manifest') from exc
+        if observed!=expected:
+            raise RuntimeError('stale world manifest generation; reload before writing')
+
     def _commit(self, paged: PagedRegionFieldWorld):
-        """Write new blob generation, then atomically replace ONE manifest."""
+        """Serialize exactly one validated, current generation at a time."""
+        with self._exclusive_writer():
+            self._verify_manifest_generation()
+            self._commit_under_lock(paged)
+
+    def _commit_under_lock(self, paged: PagedRegionFieldWorld):
+        """Write immutable blobs first and replace the manifest last."""
         if not isinstance(paged,PagedRegionFieldWorld):
             raise ValueError('paged world required')
         document=paged.to_dict()
