@@ -117,3 +117,20 @@ def test_bad_field_shape_rejects_without_partially_advancing_world():
     with pytest.raises(ValueError,match='mismatch'):
         runtime.advance(.1)
     assert runtime.to_dict()==prior
+
+
+def test_runtime_refuses_world_with_unsnapshotable_external_ownership_guards():
+    runtime=make()
+    original=runtime.to_dict()
+    runtime.world._topology_guards.append(lambda entity: None)
+    with pytest.raises(RuntimeError,match='ownership guards'):
+        runtime.advance(.1)
+    assert runtime.to_dict()==original
+    runtime.world._topology_guards.clear()
+    runtime.world._geometry_edit_guards.append(lambda entity: None)
+    with pytest.raises(RuntimeError,match='ownership guards'):
+        runtime.advance(.1)
+    assert runtime.to_dict()==original
+    with pytest.raises(ValueError,match='ownership guards'):
+        ActiveRegionFieldWorld(runtime.world,runtime.surface_tiles,
+                               runtime.soil_tiles,runtime.heat_tiles)
