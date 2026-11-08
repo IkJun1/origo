@@ -86,11 +86,18 @@ def validate_action(message: dict) -> dict:
     elif protocol==3 and type(protocol) is int:
         if set(message)!={"protocol","kind","force_n_local","force_point_local_m","sound"}:
             raise AgentProtocolError("unexpected version-3 action fields")
+    elif protocol==4 and type(protocol) is int:
+        if set(message)!={"protocol","kind","force_n_local","force_point_local_m","sound","grip"}:
+            raise AgentProtocolError("unexpected version-4 action fields")
+        if message["grip"] not in ("close","hold","open"):
+            raise AgentProtocolError("grip must be close, hold, or open")
+        if message["force_point_local_m"] is not None:
+            raise AgentProtocolError("version-4 body gripper forces use COM, not arbitrary surface points")
     else:
         raise AgentProtocolError("unsupported protocol")
     if message["kind"]!="action":
         raise AgentProtocolError("unsupported action")
-    force_key="force_n_local" if protocol==3 else "force_n"
+    force_key="force_n_local" if protocol in (3,4) else "force_n"
     force = message[force_key]
     if not isinstance(force, list) or len(force) != 3:
         raise AgentProtocolError(f"{force_key} must be a 3-vector")
@@ -107,19 +114,26 @@ def validate_action(message: dict) -> dict:
             "duration_s": _finite_float(sound["duration_s"], "duration_s", 0.001, 10),
         }
     action={force_key:force,"sound":sound}
-    if protocol in (2,3):
+    if protocol in (2,3,4):
         local=message["force_point_local_m"]
         if local is not None:
             if not isinstance(local,list) or len(local)!=3:
                 raise AgentProtocolError("force_point_local_m must be a 3-vector or null")
             local=[_finite_float(x,"local contact point",-4,4) for x in local]
         action["force_point_local_m"]=local
+    if protocol==4:
+        action["grip"]=message["grip"]
     return action
 
 
 def apply_action(port: BodyPort, action: dict) -> None:
     """Validate before mutating world; malformed actions cannot partially apply."""
     validated = validate_action(action)
+    if "grip" in validated:
+        # This executes a physically limited target-free surface search.
+        # V4 guarantees a COM-only motor, so surface-point errors cannot
+        # mutate a successfully established grasp after validation.
+        port.command_gripper(validated["grip"])
     if "force_n_local" in validated:
         port.apply_local_force(validated["force_n_local"],
                                validated["force_point_local_m"])
@@ -214,7 +228,8 @@ class AgentProcess:
 def observe_and_act(port: BodyPort, camera: Camera, agent: AgentProcess, **observe_options) -> dict:
     """Host-only bridge: observe via B, then apply bounded action to A."""
     action = agent.act(port.observe(camera, **observe_options))
-    version=(3 if "force_n_local" in action else
+    version=(4 if "grip" in action else
+             3 if "force_n_local" in action else
              2 if "force_point_local_m" in action else PROTOCOL_VERSION)
     apply_action(port, {"protocol":version, "kind":"action", **action})
     return action

@@ -25,6 +25,14 @@ class BodyPort:
         f=np.asarray(force_xyz,dtype=float)
         if f.shape!=(3,) or not np.isfinite(f).all():raise ValueError('invalid force vector')
         b.force+=f
+    def command_gripper(self,command):
+        """Sensor-safe abstract gripper: host chooses nearest actual surface.
+
+        No target ID, world pose or object material is returned to System C.
+        """
+        from .gripper import command_gripper
+        return command_gripper(self.world,self.id,command)
+
     def apply_local_force(self,force_local_n,point_local_m=None):
         """Apply a body-frame actuator force with world torque transformation.
 

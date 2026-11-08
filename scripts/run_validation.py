@@ -161,6 +161,7 @@ def main():
             ('prototype_timeline', [sys.executable, '-m', 'systema', 'timeline-demo',
                                     '--out', 'output/validation_prototype_timeline.json'], 180),
             ('physical_grasp', [sys.executable, 'scripts/smoke_physical_grasp.py'], 180),
+            ('embodied_gripper', [sys.executable, 'scripts/smoke_gripper.py'], 180),
             ('voxel_audio', [sys.executable, 'scripts/smoke_voxel_audio.py'], 180),
             ('sediment_terrain', [sys.executable, 'scripts/smoke_sediment_terrain.py'], 180),
             ('soil_excavation', [sys.executable, 'scripts/smoke_soil_excavation.py'], 180),

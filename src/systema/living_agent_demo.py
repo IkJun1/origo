@@ -52,7 +52,8 @@ def run_agent_probe(out,*,seed=42,steps=8,dt=.02,agent_script=None):
                                include_proprioception=True)
             # The zero-agent sees only the PROTOCOL's data, not world truth.
             action=agent.act(frame)
-            version=(3 if 'force_n_local' in action else
+            version=(4 if 'grip' in action else
+                     3 if 'force_n_local' in action else
                      2 if 'force_point_local_m' in action else 1)
             apply_action(port,{'protocol':version,'kind':'action',**action})
             actions.append(action)
@@ -65,7 +66,8 @@ def run_agent_probe(out,*,seed=42,steps=8,dt=.02,agent_script=None):
     result=dict(kind='living_agent_probe',
                 steps=steps,physical_time_s=sim.world.time,
                 seed=seed,
-                process_protocol=(3 if all('force_n_local' in a for a in actions)
+                process_protocol=(4 if all('grip' in a for a in actions)
+                                  else 3 if all('force_n_local' in a for a in actions)
                                   else 1),
                 zero_action_baseline=all(
                     not any(a.get('force_n_local',a.get('force_n',[])))
