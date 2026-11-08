@@ -21,11 +21,15 @@ from systema.field_solvers import HeatField3D
 from systema.fluids import SurfaceWater
 from systema.gas_transport import GasSpeciesField3D
 from systema.region_residency import PagedRegionFieldWorld
+from systema.mechanics import Body
+from systema.world import REGION_SIZE
 from systema.world import World
 
 
 def make():
     world=World(2052)
+    world.add_body(Body('boundary-probe',(REGION_SIZE-.4,1.,20.),
+                        (3.,0.,0.)))
     surface={}
     soil={}
     heat={}
@@ -52,7 +56,7 @@ def run():
     reference=make()
     pager=PagedRegionFieldWorld(
         ActiveRegionFieldWorld.from_dict(reference.to_dict()))
-    for key,mode in (((0,1),'DORMANT'),((1,1),'UNLOADED'),
+    for key,mode in (((0,1),'DORMANT'),((1,0),'UNLOADED'),
                      ((2,1),'UNLOADED')):
         pager.transition(key,mode)
     with tempfile.TemporaryDirectory(prefix='systema-disk-') as tmp:
@@ -70,6 +74,10 @@ def run():
                 store=DiskBackedRegionWorld.load(root)
                 if store.materialized_snapshot()!=reference.to_dict():
                     raise AssertionError('disk checkpoint reload diverged')
+        actor_promoted_to_active=(store.region_modes[(1,0)]=='ACTIVE' and
+            store.materialized_snapshot()['world']['mechanics']['bodies'][0]['position'][0]>REGION_SIZE)
+        if not actor_promoted_to_active:
+            raise AssertionError('moving CPU body did not awaken its disk tile')
         stale_rejected=False
         try:
             old_writer.advance(.025)
@@ -116,6 +124,7 @@ def run():
             gc_reclaimed_bytes=garbage['orphan_bytes'],
             stale_writer_rejected=stale_rejected,
             one_region_query_matches_full_state=partial_read_verified,
+            crossing_body_region_promoted=actor_promoted_to_active,
             all_resident_state_parity=True,
             restart_identical=True,
             limitation='all tile physics materialized during each step; not multirate or peak RAM bound',
