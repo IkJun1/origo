@@ -127,6 +127,7 @@ def main():
             ('retired_gas_demo', [sys.executable, '-m', 'systema', 'retired-gas-demo', '--out', 'output/validation_retired_gas'], 240),
             ('composite_demo', [sys.executable, '-m', 'systema', 'composite-demo', '--out', 'output/validation_composite'], 240),
             ('terrain_world', [sys.executable, 'scripts/smoke_terrain_world.py'], 180),
+            ('active_region_runtime', [sys.executable, 'scripts/smoke_active_region_runtime.py'], 180),
             ('ecohydrology', [sys.executable, 'scripts/smoke_ecohydrology.py'], 180),
             ('thermal_topology', [sys.executable, 'scripts/smoke_thermal_topology.py'], 180),
             ('stage_diagnostics', [sys.executable, 'scripts/smoke_stage_diagnostics.py'], 180),
