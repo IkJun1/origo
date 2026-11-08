@@ -78,6 +78,19 @@ def run():
         if not stale_rejected:
             raise AssertionError('stale writer was permitted to overwrite the world')
         before_gc=DiskBackedRegionWorld.load(root).materialized_snapshot()
+        # Confirm disk-backed single-tile inspection reconstructs exactly the
+        # corresponding owner, while not hydrating the entire physical World.
+        by_key={(row['x'],row['y']):row for row in before_gc['active_tiles']}
+        partial_read_verified=True
+        for key in sorted(store.region_modes):
+            row=store.read_region(key)
+            expected={name:by_key[key].get(name)
+                      for name in ('surface','soil','heat','gas')}
+            if row['fields']!=expected or row['world_time_s']!=store.world_time_s:
+                partial_read_verified=False
+                break
+        if not partial_read_verified:
+            raise AssertionError('single-region storage query diverged from World')
         garbage=store.garbage_collect(dry_run=True)
         if garbage['orphan_blob_count']<1:
             raise AssertionError('expected some old unreferenced compressed generations')
@@ -102,6 +115,7 @@ def run():
             retained_blob_bytes=blob_bytes,
             gc_reclaimed_bytes=garbage['orphan_bytes'],
             stale_writer_rejected=stale_rejected,
+            one_region_query_matches_full_state=partial_read_verified,
             all_resident_state_parity=True,
             restart_identical=True,
             limitation='all tile physics materialized during each step; not multirate or peak RAM bound',
