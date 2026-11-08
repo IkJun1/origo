@@ -16,6 +16,7 @@ from .scene import create_demo
 from .optics import Camera
 from .vec import v3
 from .observer_scene import observer_scene
+from .explorer import ensure_explorer
 from .observer_page import PAGE as OBSERVER_PAGE
 
 UI=OBSERVER_PAGE
@@ -31,6 +32,8 @@ class ObserverServer:
         self.sim=(create_living_prototype() if scene=='living' else
                   create_nature_showcase() if scene=='nature' else
                   make_living_gripper_world() if scene=='living-gripper' else create_demo())
+        if scene=='nature':
+            ensure_explorer(self.sim)
         self.cam=(prototype_camera(self.sim,width=240,height=160)
                   if scene in ('living','living-gripper','nature') else
                   Camera((64,59,3.2),(64.2,64.5,.65),width=320,height=220))
@@ -58,7 +61,10 @@ class ObserverServer:
                         return self.response(200,buf.getvalue(),'image/png')
                     if self.path=='/api/scene3d':
                         with outer.lock:
-                            frame=observer_scene(outer.sim)
+                            frame=observer_scene(outer.sim,
+                                grid_size=49 if outer.scene=='nature' else 41,
+                                extent_m=58. if outer.scene=='nature' else 14.,
+                                showcase=(outer.scene=='nature'))
                         return self.response(200,json.dumps(frame,allow_nan=False).encode())
                     if self.path=='/api/state':
                         with outer.lock:
@@ -132,7 +138,7 @@ class ObserverServer:
                         if outer.timeline is not None and self.path in (
                             '/api/step','/api/force','/api/engrave',
                             '/api/goal','/api/sound','/api/grip',
-                            '/api/local-force'):
+                            '/api/local-force','/api/drive','/api/interact'):
                             action=self.path.removeprefix('/api/')
                             receipt=outer.timeline.apply(action,data)
                             outer.sim=outer.timeline.sim
