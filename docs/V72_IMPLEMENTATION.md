@@ -37,3 +37,14 @@ transactionally. A zero transfer from an unseeded source is well-defined.
 
 Locally: 16 focused tests passed, plus 200 randomized 4x4 closed-grid checks.
 Repository-wide GitHub CI must pass before considering integration complete.
+## World integration
+
+`World.schedule_region_diffusion(...)` now takes the same explicit SI
+parameters, reconciles previously scheduled regional transfers to the
+current world calendar day on a **candidate ledger**, and plans the new
+step atomically before replacing the ledger's internal fields. It retains
+the existing ledger object identity. A rejected future due transfer,
+unstable step or malformed input leaves the full World snapshot unchanged.
+World-level tests cover day-by-day transport, failure rollback,
+serialization/replay and observer visit order. This is an explicit opt-in
+operation and does not modify hydrology, ecology or thermal owners.
