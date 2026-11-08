@@ -74,10 +74,17 @@ def run():
                 store=DiskBackedRegionWorld.load(root)
                 if store.materialized_snapshot()!=reference.to_dict():
                     raise AssertionError('disk checkpoint reload diverged')
+        completed=store.materialized_snapshot()
         actor_promoted_to_active=(store.region_modes[(1,0)]=='ACTIVE' and
-            store.materialized_snapshot()['world']['mechanics']['bodies'][0]['position'][0]>REGION_SIZE)
-        if not actor_promoted_to_active:
-            raise AssertionError('moving CPU body did not awaken its disk tile')
+            completed['world']['mechanics']['bodies'][0]['position'][0]>REGION_SIZE)
+        logged_crossings=[event for event in completed['world']['log']
+                          if event.get('type')=='body_region_transition']
+        crossing_journal_correct=(len(logged_crossings)==1 and
+            logged_crossings[0]['body_id']=='boundary-probe' and
+            logged_crossings[0]['from_region']==[0,0] and
+            logged_crossings[0]['to_region']==[1,0])
+        if not actor_promoted_to_active or not crossing_journal_correct:
+            raise AssertionError('CPU body destination / region event journal is incorrect')
         stale_rejected=False
         try:
             old_writer.advance(.025)
@@ -125,6 +132,7 @@ def run():
             stale_writer_rejected=stale_rejected,
             one_region_query_matches_full_state=partial_read_verified,
             crossing_body_region_promoted=actor_promoted_to_active,
+            substep_bracketed_crossing_event_persisted=crossing_journal_correct,
             all_resident_state_parity=True,
             restart_identical=True,
             limitation='all tile physics materialized during each step; not multirate or peak RAM bound',
