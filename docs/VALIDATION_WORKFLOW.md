@@ -6,13 +6,13 @@ From the repository root, run:
 python scripts/run_validation.py
 ```
 
-The script executes the project's available Python tests, numeric checks, scenarios, agent process demo, advanced demo, and optional native backend smoke checks. Each command has a timeout. Missing optional backends are marked `skipped`, not failed. It creates `verification_results_YYYYMMDDTHHMMSSZ.zip` in the repository root containing:
+The script executes the project's available Python tests, numeric checks, scenarios, agent process demo, advanced demo, and optional native backend smoke checks. Each command has a timeout. Missing optional backends are marked `skipped`, not failed. By default, it creates `verification_results/verification_results_YYYYMMDDTHHMMSSZ.zip` under the repository root. The `verification_results/` directory is created automatically and excluded from Git by `.gitignore`. The ZIP contains:
 
 - `summary.json`: machine-readable pass/fail/timeout/skipped and duration per test
 - `environment.json`: Python, platform, CPU count, dependency versions, git commit
 - `logs/*.log`: per-command stdout and stderr, including errors
 
-Upload the generated ZIP in the conversation. The script uses only the Python standard library itself; project tests still need their normal dependencies.
+Upload the generated ZIP from `verification_results/` in the conversation. Previous ZIP files are retained there for comparison. You can override the destination with `--output path/to/result.zip`. Existing ZIP files saved directly in the repository root are not moved automatically. The script uses only the Python standard library itself; project tests still need their normal dependencies.
 
 For a short run:
 
