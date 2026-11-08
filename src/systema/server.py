@@ -28,12 +28,12 @@ button:hover{background:#397265}pre{overflow:auto;background:#122023;padding:12p
 <button onclick="post('/api/step',{seconds:.2})">물리 0.2초</button>
 <button onclick="post('/api/step',{seconds:2})">물리 2초</button>
 <button onclick="post('/api/force',{id:'stone',force:[0,120,120]})">돌에 힘 가하기</button>
-<button onclick="post('/api/engrave',{id:'wood',energy_j:1000000,tool:'flint'})">목재 표면 가공</button>
+<button onclick="post('/api/engrave',{id:'wood',energy_j:100000000,tool:'flint'})">목재 표면 가공</button>
 <button onclick="post('/api/sound',{frequency:440})">소리 발생</button>
 <h3>생태계 조작 (living 장면)</h3>
 <button onclick="post('/api/goal',{animal_id:'deer_1',target_xy:[65.5,62.5]})">사슴을 풀 근처로 이동</button>
 <button onclick="post('/api/goal',{animal_id:'deer_1',target_xy:[68,67]})">사슴을 언덕으로 이동</button>
-<button onclick="post('/api/engrave',{id:'log',energy_j:10000000,tool:'flint'})">통나무 가공</button>
+<button onclick="post('/api/engrave',{id:'log',energy_j:100000000,tool:'flint'})">통나무 가공</button>
 <h3>실험 재현</h3>
 <button onclick="post('/api/checkpoint',{})">현재 상태 저장</button>
 <button onclick="post('/api/restore',{})">저장 지점 복원</button>
@@ -190,8 +190,9 @@ class ObserverServer:
                             # Choose the exact local +Y occupied surface rather
                             # than inventing a contact point outside the solid.
                             bounds=solid.positions()
-                            center=bounds[np.argmax(bounds[:,1])]
-                            outer.sim.world.engrave(object_id,center,.09,work,
+                            from .tool_work_prototype import workpiece_face_point
+                            center=workpiece_face_point(solid)
+                            outer.sim.world.engrave(object_id,center,.095,work,
                                                     data.get('tool','flint'))
                         elif self.path=='/api/sound':
                             frequency=float(data.get('frequency',440))

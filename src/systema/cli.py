@@ -28,6 +28,11 @@ def main(argv=None):
     living_agent.add_argument('--dt',type=float,default=.02)
     living_agent.add_argument('--agent-script',default=None,
         help='external agent subprocess script, defaults to zero-action baseline')
+    tool_demo=sub.add_parser('tool-demo',
+        help='carve a real voxel workpiece and audit material+RGB+audio+checkpoint')
+    tool_demo.add_argument('--out',default='output/tool_work')
+    tool_demo.add_argument('--steps',type=int,default=8)
+    tool_demo.add_argument('--work-j',type=float,default=1e8)
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -92,6 +97,10 @@ def main(argv=None):
         from .living_agent_demo import run_agent_probe
         print(json.dumps(run_agent_probe(args.out,steps=args.steps,dt=args.dt,
                                          agent_script=args.agent_script),indent=2))
+    elif args.cmd=='tool-demo':
+        from .tool_work_prototype import run_tool_work
+        print(json.dumps(run_tool_work(args.out,steps=args.steps,
+                                       work_j=args.work_j),indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()
