@@ -25,6 +25,10 @@ import zlib
 from collections.abc import Mapping
 from pathlib import Path
 
+import numpy as np
+
+from .units import G
+
 from .active_region_runtime import ActiveRegionFieldWorld
 from .ecohydrology import SoilWaterGrid
 from .field_solvers import HeatField3D
@@ -189,6 +193,117 @@ class PagedRegionFieldWorld:
         else:
             self.modes[key] = state
 
+    def _peek_owners(self, key):
+        """Read one archived tile temporarily; do not install it as an owner."""
+        if key not in self.archives:
+            return (self.runtime.surface_tiles[key],
+                    self.runtime.soil_tiles[key],
+                    self.runtime.heat_tiles[key],
+                    None if self.runtime.gas_tiles is None
+                    else self.runtime.gas_tiles[key])
+        record=_read_archive(self.archives[key],self.runtime.world.time)
+        s=record['surface']
+        surface=SurfaceWater(s['depth'],s['terrain'],s['dx'],s['flow_coeff'])
+        soil=SoilWaterGrid.from_dict(record['soil'])
+        heat=HeatField3D.from_dict(record['heat'])
+        gas=(None if record['gas'] is None
+             else GasSpeciesField3D.from_dict(record['gas']))
+        return (surface,soil,heat,gas)
+
+    def _closed_inventory(self):
+        """Audit every resident *and archived* field, never only active tiles."""
+        water=[]
+        sensible=[]
+        gas_moles={}
+        for key in sorted(self.modes):
+            surface,soil,heat,gas=self._peek_owners(key)
+            water.append(surface.volume_m3+soil.stored_water_m3+
+                         soil.atmospheric_water_m3)
+            sensible.append(heat.energy_j)
+            if gas is not None:
+                for species in gas.concentrations:
+                    gas_moles.setdefault(species,[]).append(gas.total_moles(species))
+        return dict(water_m3=math.fsum(water),heat_j=math.fsum(sensible),
+                    gas_moles={k:math.fsum(v) for k,v in sorted(gas_moles.items())})
+
+    def _zero_face_candidates(self, seconds):
+        """Find archived tiles whose physical boundary flux cannot be omitted.
+
+        Strict equality is conservative: uncertain faces are always simulated.
+        No false 'zero' from absent species, gravity-head variations, varying
+        pore capacities, variable thermal capacity or non-matching 3D grids.
+        Local-in-tile PDE transport is NOT implemented in this runtime.
+        """
+        if (isinstance(seconds,bool) or not isinstance(seconds,(int,float)) or
+            not math.isfinite(seconds) or seconds < 0):
+            return set(self.archives)
+        first=None
+        # Verify uniform global geometry and a conservative stability bound.
+        # When any face can be unstable EVEN at equal concentrations, decline
+        # culling so the original full solver executes its native CFL rejection.
+        for key in sorted(self.modes):
+            s,w,h,g=self._peek_owners(key)
+            signature=(s.depth.shape,float(s.dx),h.temperature.shape,
+                       float(h.dx),None if g is None else g.shape)
+            if first is None:
+                first=signature
+            if signature != first or w.water_m3.shape != s.depth.shape:
+                return set(self.archives)
+            dx=s.dx
+            if (2.*w.hydraulic_diffusivity_m2_s*seconds/dx**2 > .9 or
+                (g is not None and 2.*g.diffusion_m2_s*seconds/dx**2 > .9) or
+                2.*float(np.max(h.conductivity))*dx*seconds /
+                float(np.min(h.capacity)) > .95):
+                return set(self.archives)
+
+        required=set()
+        for a in sorted(self.modes):
+            for b,axis in (((a[0]+1,a[1]),0),((a[0],a[1]+1),1)):
+                if b not in self.modes or not (a in self.archives or b in self.archives):
+                    continue
+                sa,wa,ha,ga=self._peek_owners(a)
+                sb,wb,hb,gb=self._peek_owners(b)
+                shape=sa.depth.shape
+                hshape=ha.temperature.shape
+                if axis==0:
+                    ia=(shape[0]-1,slice(None))
+                    ib=(0,slice(None))
+                    ja=(hshape[0]-1,slice(None),slice(None))
+                    jb=(0,slice(None),slice(None))
+                else:
+                    ia=(slice(None),shape[1]-1)
+                    ib=(slice(None),0)
+                    ja=(slice(None),hshape[1]-1,slice(None))
+                    jb=(slice(None),0,slice(None))
+                # Each model uses an explicit function of its own initial
+                # face gradient. If ALL are *exactly* zero, its face flux is
+                # provably zero for this specific time step.
+                no_flux=(
+                    np.array_equal(
+                        sa.terrain[ia]+sa.depth[ia],
+                        sb.terrain[ib]+sb.depth[ib]) and
+                    np.array_equal(
+                        wa.water_m3[ia]/wa.capacity_m3[ia],
+                        wb.water_m3[ib]/wb.capacity_m3[ib]) and
+                    np.array_equal(ha.temperature[ja],hb.temperature[jb])
+                )
+                if no_flux and (ga is not None or gb is not None):
+                    if ga is None or gb is None:
+                        no_flux=False
+                    else:
+                        names=set(ga.concentrations)|set(gb.concentrations)
+                        for name in names:
+                            va=ga.concentrations.get(name)
+                            vb=gb.concentrations.get(name)
+                            ca=np.zeros_like(ha.temperature[ja]) if va is None else va[ja]
+                            cb=np.zeros_like(hb.temperature[jb]) if vb is None else vb[jb]
+                            if not np.array_equal(ca,cb):
+                                no_flux=False
+                                break
+                if not no_flux:
+                    required.update(k for k in (a,b) if k in self.archives)
+        return required
+
     def _materialize_all(self):
         for key in sorted(self.archives):
             self._wake(key, 'ACTIVE')
@@ -199,26 +314,59 @@ class PagedRegionFieldWorld:
         candidate._materialize_all()
         return candidate.runtime.to_dict()
 
-    def advance(self, seconds: float, *, physics_step: float = 1./120.) -> dict:
-        """Materialize/integrate/rearchive every owner in ONE atomic step.
+    def advance(self, seconds: float, *, physics_step: float = 1./120.,
+                cull_zero_flux: bool = False) -> dict:
+        """Atomically integrate all potentially changing regional inventories.
 
-        Paging saves resident-array memory at rest, not peak stepping memory.
-        No inactive region is silently frozen or omitted from flux stencils.
+        By default materialize every archived tile and reproduce the original
+        all-resident reference. With cull_zero_flux=True only, omit an archived
+        tile for THIS step when every modeled neighboring face has exactly
+        zero initial flux. We conservatively refuse culling if the global
+        stability preflight is uncertain. Culling does not approximate physics.
+        The cold-array memory saving is real; peak step memory can still grow.
         """
+        if type(cull_zero_flux) is not bool:
+            raise ValueError('zero-face culling option must be bool')
         candidate = type(self).from_dict(self.to_dict())
         desired_modes = dict(candidate.modes)
-        candidate._materialize_all()
+        before = candidate._closed_inventory()
+        if cull_zero_flux:
+            needs = candidate._zero_face_candidates(seconds)
+            for key in sorted(needs):
+                candidate._wake(key, 'ACTIVE')
+            culled = len(candidate.archives)
+        else:
+            candidate._materialize_all()
+            culled = 0
         report = candidate.runtime.advance(seconds, physics_step=physics_step)
         for key in sorted(desired_modes):
             if desired_modes[key] in PAGED:
-                candidate._park(key, desired_modes[key])
+                if key in candidate.archives:
+                    # Proven zero exchanges: the *physical* record is
+                    # unchanged; only its authoritative snapshot epoch moves.
+                    candidate.archives[key]['epoch_s']=candidate.runtime.world.time
+                else:
+                    candidate._park(key, desired_modes[key])
             else:
                 candidate.modes[key] = desired_modes[key]
         candidate._validate()
+        after = candidate._closed_inventory()
+        if (not math.isclose(before['water_m3'],after['water_m3'],
+                             rel_tol=2e-12,abs_tol=1e-11) or
+            not math.isclose(before['heat_j'],after['heat_j'],
+                             rel_tol=2e-12,abs_tol=1e-9) or
+            before['gas_moles'].keys()!=after['gas_moles'].keys() or
+            any(not math.isclose(before['gas_moles'][name],
+                                 after['gas_moles'][name],
+                                 rel_tol=2e-12,abs_tol=1e-11)
+                for name in before['gas_moles'])):
+            raise ArithmeticError('paged global closed boundary budget failed')
         self.runtime = candidate.runtime
         self.modes = candidate.modes
         self.archives = candidate.archives
-        return dict(**report, residency={
+        return dict(**report, global_closed_budget_before=before,
+                    global_closed_budget_after=after,
+                    residency={
             'active': sum(v == 'ACTIVE' for v in self.modes.values()),
             'background': sum(v == 'BACKGROUND' for v in self.modes.values()),
             'dormant': sum(v == 'DORMANT' for v in self.modes.values()),
@@ -226,7 +374,11 @@ class PagedRegionFieldWorld:
             'paged_raw_tile_bytes': sum(x['raw_bytes'] for x in self.archives.values()),
             'paged_compressed_bytes': sum(
                 len(x['payload_b64']) * 3 // 4 for x in self.archives.values()),
-            'physics_mode': 'all-region-exact-step-reference'
+            'zero_flux_culled_tiles': culled,
+            'boundary_report_scope': 'materialized-region-subset' if culled else
+                                     'all-regions',
+            'physics_mode': ('proven-zero-face-flux-culling' if cull_zero_flux
+                             else 'all-region-exact-step-reference')
         })
 
     def to_dict(self):
