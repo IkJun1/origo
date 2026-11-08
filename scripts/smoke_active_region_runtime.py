@@ -16,6 +16,7 @@ from systema.active_region_runtime import ActiveRegionFieldWorld
 from systema.ecohydrology import SoilWaterGrid
 from systema.field_solvers import HeatField3D
 from systema.fluids import SurfaceWater
+from systema.gas_transport import GasSpeciesField3D
 from systema.mechanics import Body
 from systema.world import World, REGION_SIZE
 
@@ -29,6 +30,7 @@ def demo(output: Path) -> dict:
     surface={}
     soil={}
     heat={}
+    gas={}
     for key, xy in origin.items():
         bed=world.terrain.grid(xy,(2,2),dx)
         depth=np.full((2,2),.5 if key==(0,0) else .1)
@@ -42,7 +44,10 @@ def demo(output: Path) -> dict:
         heat[key]=HeatField3D(
             make(303. if key==(0,0) else 283.),
             make(1000.),make(1000.),make(1.),dx)
-    runtime=ActiveRegionFieldWorld(world,surface,soil,heat)
+        gas[key]=GasSpeciesField3D(
+            shape,dx,diffusion_m2_s=1e-3,
+            concentrations={'O2':make(.4 if key==(0,0) else .1)})
+    runtime=ActiveRegionFieldWorld(world,surface,soil,heat,gas)
     old_z=float(runtime.world.mechanics.bodies['falling-probe'].position[2])
     initial_time=runtime.world.time
     report=runtime.advance(.2,physics_step=.01)
@@ -50,6 +55,10 @@ def demo(output: Path) -> dict:
     if not new_z<old_z or not math.isclose(report['world_time_after_s'],initial_time+.2):
         raise AssertionError('CPU World dynamics/time not advanced in boundary batch')
     boundary=report['boundary']
+    if boundary['gas']['transported_moles']['O2']<=0.:
+        raise AssertionError('real gas field owner did not exchange O2 at shared face')
+    if boundary['gas']['moles_before']!=boundary['gas']['moles_after']:
+        raise AssertionError('cross-region gas molar inventory not conserved')
     if (not math.isclose(boundary['total_water_before_m3'],
                          boundary['total_water_after_m3'],rel_tol=2e-12) or
         not math.isclose(boundary['total_heat_before_j'],
@@ -79,6 +88,7 @@ def demo(output: Path) -> dict:
         final_world_time_s=runtime.world.time,
         combined_water_m3=boundary['total_water_after_m3'],
         combined_heat_j=boundary['total_heat_after_j'],
+        combined_oxygen_mol=boundary['gas']['moles_after']['O2'],
         boundary_report=boundary,
         exact_resume=True,
         output_snapshot=str(output),
