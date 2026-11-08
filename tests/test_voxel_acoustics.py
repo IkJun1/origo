@@ -53,12 +53,12 @@ def test_bodyport_audio_uses_collider_geometry_in_world():
     w=World()
     w.mechanics.ground_z=-100.
     solid=VoxelSolid.block((.1,.1,1.),.1,'wood')
-    w.add_body(Body('stem',(.35,0,1),material='wood'),solid)
-    w.add_body(Body('emitter',(0,-3,1),radius=.1))
-    w.add_body(Body('receiver',(0,3,1),radius=.1))
-    w.emit((0,-3,1),250.,2.,.2)
+    w.add_body(Body('stem',(64.35,64,1),material='wood'),solid)
+    w.add_body(Body('emitter',(64,61,1),radius=.1))
+    w.add_body(Body('receiver',(64,67,1),radius=.1))
+    w.emit((64,61,1),250.,2.,.2)
     p=BodyPort(w,'receiver')
-    camera=Camera((0,2,2),(0,0,1),width=8,height=6)
+    camera=Camera((64,66,2),(64,64,1),width=8,height=6)
     actual=p.observe(camera,audio_duration=.04,audio_sample_rate=8000).audio_pressure_pa
     old=w.acoustics.pressure_at(w.mechanics.bodies['receiver'].position,
                              w.time+np.arange(320)/8000,
