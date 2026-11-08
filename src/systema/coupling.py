@@ -29,6 +29,7 @@ from .transaction import TransactionFailure, closed_budgets, check_closed_budget
 from .water_cycle import HydrologicCycle
 from .animal_physics import PhysicalAnimalState, SPECIES_BODY
 from .grazing import GrazingLink
+from .maxwell import PeriodicMaxwell3D
 from .biophysics import Organism
 from .mechanics import Body
 from .ecology import Animal
@@ -116,6 +117,7 @@ class CoupledSimulator:
         # global reduced-order region and lumped-object solvers.
         self.heat_fields:dict[str,HeatField3D]={}
         self.electro_fields:dict[str,ElectrostaticField3D]={}
+        self.maxwell_fields:dict[str,PeriodicMaxwell3D]={}
         self.fluid_fields:dict[str,IncompressibleMAC3D]={}
         self.heat_field_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
         self.reactive_objects:dict[str,ReactiveObject]={}
@@ -546,6 +548,24 @@ class CoupledSimulator:
             b.mass=parcel.condensed.mass_kg
         self.thermal[body_id].mass=b.mass
         self.reactive_objects[body_id]=parcel
+
+    def register_maxwell(self, field_id, field):
+        """Register source-free periodic electromagnetic subdomain."""
+        if not isinstance(field_id,str) or not field_id:
+            raise ValueError('invalid Maxwell field id')
+        if not isinstance(field,PeriodicMaxwell3D):
+            raise TypeError('expected a PeriodicMaxwell3D field')
+        if field_id in self.maxwell_fields:
+            raise ValueError('duplicate Maxwell field')
+        self.maxwell_fields[field_id]=field
+        return field
+
+    def _maxwell_step(self,dt):
+        # Ensure all field CFLs can be met before mutating the first owner.
+        for f in self.maxwell_fields.values():
+            f.required_substeps(dt)
+        for f in self.maxwell_fields.values():
+            f.step(dt)
 
     def register_gas_field(self, fluid_id, diffusion_m2_s=1e-5):
         """Attach a closed-domain gas species inventory to a local MAC flow.
@@ -1521,11 +1541,17 @@ class CoupledSimulator:
             self._run_stage('native_preflight',native.synchronize,self.world)
             if not getattr(native.backend,'contact_reporting_available',False):
                 raise RuntimeError('native contact observer is unavailable; coupled step rejected before field mutation')
+        # Physical light speed requires nanosecond-scale EM substeps at metre
+        # resolution. Reject impossible windows BEFORE modifying other owners.
+        for field in self.maxwell_fields.values():
+            field.required_substeps(dt)
         self._run_stage('circuit',self._circuit_step,dt)
         self._run_stage('water_soil_plants',self._water_step,dt)
         self._run_stage('thermal_first',self._thermal_step,dt*.5)
         self._run_stage('phase_first',self._phase_water_step,dt*.5)
         self._run_stage('fields',self._field_step,dt)
+        if self.maxwell_fields:
+            self._run_stage('maxwell',self._maxwell_step,dt)
         self._run_stage('chemistry',self._chemical_step,dt)
         self._run_stage('gas_transport',self._gas_transport_step,dt)
         self._run_stage('gas_heat',self._gas_heat_step,dt)
@@ -1571,6 +1597,7 @@ class CoupledSimulator:
             diagnostics=vars(self.diagnostics),ambient_k=self.ambient_k,
             heat_fields={k:v.to_dict() for k,v in self.heat_fields.items()},
             electro_fields={k:v.to_dict() for k,v in self.electro_fields.items()},
+            maxwell_fields={k:v.to_dict() for k,v in self.maxwell_fields.items()},
             fluid_fields={k:v.to_dict() for k,v in self.fluid_fields.items()},
             heat_field_links=[[b,f,list(cell),g] for b,f,cell,g in self.heat_field_links],
             reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()},
@@ -1635,6 +1662,7 @@ class CoupledSimulator:
         x.ambient_k=d.get('ambient_k',293.15)
         x.heat_fields={k:HeatField3D.from_dict(v) for k,v in d.get('heat_fields',{}).items()}
         x.electro_fields={k:ElectrostaticField3D.from_dict(v) for k,v in d.get('electro_fields',{}).items()}
+        x.maxwell_fields={k:PeriodicMaxwell3D.from_dict(v) for k,v in d.get('maxwell_fields',{}).items()}
         x.fluid_fields={k:IncompressibleMAC3D.from_dict(v) for k,v in d.get('fluid_fields',{}).items()}
         x.heat_field_links=[(b,f,tuple(cell),g) for b,f,cell,g in d.get('heat_field_links',[])]
         x.reactive_objects={k:ReactiveObject.from_dict(v) for k,v in d.get('reactive_objects',{}).items()}

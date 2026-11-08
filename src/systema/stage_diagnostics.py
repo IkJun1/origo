@@ -58,6 +58,9 @@ def capture_stage_metrics(sim):
     if sim.local_plants is not None:
         metrics['plant_plus_atmospheric_carbon_kg']=_finite_number(
             sim.local_plants.total_carbon_kg,'plant carbon')
+    if sim.maxwell_fields:
+        metrics['maxwell_energy_j']=_finite_number(
+            sum(f.energy_j for f in sim.maxwell_fields.values()),'Maxwell energy')
     if sim.physical_animals:
         metrics['animal_stored_energy_j']=_finite_number(
             sum(state.organism.stored_energy_j for state in sim.physical_animals.values()),
