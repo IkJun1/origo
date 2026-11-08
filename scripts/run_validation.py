@@ -77,7 +77,7 @@ def main():
     parser.add_argument('--skip-native', action='store_true', help='Skip optional native backend smoke tests')
     args = parser.parse_args()
     stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    output = (args.output or ROOT / f'verification_results_{stamp}.zip').resolve()
+    output = (args.output or ROOT / 'verification_results' / f'verification_results_{stamp}.zip').resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env['PYTHONPATH'] = str(ROOT / 'src') + os.pathsep + env.get('PYTHONPATH', '')
