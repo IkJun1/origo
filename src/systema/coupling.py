@@ -19,6 +19,7 @@ from .gas_transport import GasSpeciesField3D
 from .voxel_contacts import rotation_matrix, voxel_displaced_volume
 from .surface_coupling import SurfaceExchangeLink, exposed_face_area_by_cell, release_fraction
 from .mixture_thermal import MixtureThermalLink, MOLAR_CV_J_MOL_K, mixture_capacity_density, transport_mixture_heat
+from .reactive_sensible import ReactiveSensibleLink, parcel_capacity_j_k, transfer_gas_sensible
 
 @dataclass
 class CouplingDiagnostics:
@@ -40,6 +41,9 @@ class CouplingDiagnostics:
     max_buoyancy_vertical_velocity_m_s:float=0.
     mixture_thermal_substeps:int=0
     species_exchange_sensible_enthalpy_j:float=0.
+    reactive_sensible_into_grid_j:float=0.
+    reactive_sensible_from_grid_j:float=0.
+    reactive_sensible_energy_residual_j:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -76,6 +80,7 @@ class CoupledSimulator:
         self.gas_heat_links:list[tuple[str,str]]=[]  # MAC flow id, aligned constant-capacity heat field id
         self.thermal_buoyancy_links:list[tuple[str,str,float,float]]=[]
         self.mixture_thermal_links:list[MixtureThermalLink]=[]
+        self.reactive_sensible_links:list[ReactiveSensibleLink]=[]
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -313,6 +318,117 @@ class CoupledSimulator:
             raise ValueError('duplicate buoyancy flow link')
         self.thermal_buoyancy_links.append((flow_id,heat_field_id,reference,beta))
 
+    def link_reactive_sensible_energy(self, body_id, flow_id):
+        """Opt-in matched parcel/grid sensible-energy ownership for surface chemistry.
+
+        Requires an existing surface exchange and composition-aware mixture heat
+        link. Only the *tracked* parcel condensed matter and gas species and the
+        selected MAC heat field are covered. No chemical formation/latent energy.
+        """
+        surface = next((s for s in self.surface_exchange_links if s.body_id == body_id), None)
+        mixture = next((m for m in self.mixture_thermal_links if m.flow_id == flow_id), None)
+        if surface is None or mixture is None or surface.flow_id != flow_id or surface.heat_field_id != mixture.heat_field_id:
+            raise ValueError('reactive sensible link requires matching surface, gas, and mixture heat field')
+        if body_id not in self.reactive_objects or body_id not in self.thermal:
+            raise ValueError('reactive sensible link requires live parcel and thermal node')
+        if any(s.body_id == body_id for s in self.reactive_sensible_links):
+            raise ValueError('duplicate reactive sensible energy link')
+        if any(s.flow_id == flow_id and s.heat_field_id != mixture.heat_field_id for s in self.reactive_sensible_links):
+            raise ValueError('conflicting reactive sensible field')
+        parcel_capacity_j_k(self.reactive_objects[body_id], self.thermal[body_id].heat_capacity, mixture)
+        link = ReactiveSensibleLink(body_id,flow_id,mixture.heat_field_id)
+        self.reactive_sensible_links.append(link)
+        return link
+
+    def _linked_reactive_sensible_step(self, body_id, surface_link, areas, dt, mixture_link):
+        """Closed sensible-energy transfer during one chemical reaction step."""
+        parcel = self.reactive_objects[body_id]
+        node = self.thermal[body_id]
+        gas = self.gas_fields[surface_link.flow_id]
+        heat = self.heat_fields[mixture_link.heat_field_id]
+        # Fail before any withdrawal when external code has changed gas
+        # concentrations without synchronizing the composition-aware heat grid.
+        expected = mixture_capacity_density(gas,mixture_link)
+        if not np.allclose(heat.density*heat.cp,expected,atol=1e-9,rtol=1e-9):
+            raise ValueError('linked gas/heat capacity is out of sync')
+        grid_before = heat.energy_j
+        own_before = parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link)*node.temp_k
+        own_energy = own_before
+        taken = []
+        in_j = out_j = 0.
+        # Withdraw O2 from each currently exposed surface cell, carrying its
+        # actual local sensible energy into the thermally equilibrated parcel.
+        for cell, area in areas.items():
+            if surface_link.oxygen_flux_mol_m2_s == 0:
+                continue
+            amount, joules = transfer_gas_sensible(gas,heat,mixture_link,'O2',cell,
+                -surface_link.oxygen_flux_mol_m2_s*area*dt)
+            if amount:
+                take = -amount
+                taken.append((cell,take))
+                parcel.gas.moles['O2'] = parcel.gas.moles.get('O2',0.)+take
+                own_energy -= joules
+                in_j -= joules
+                self.diagnostics.oxygen_uptake_mol += take
+                self.diagnostics.surface_oxygen_uptake_mol += take
+        # Thermalize gas drawn from the grid with the lumped body before reaction.
+        node.temp_k = own_energy / parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link)
+        if not math.isfinite(node.temp_k) or node.temp_k <= 0:
+            raise FloatingPointError('invalid equilibrated reactive temperature')
+        events = parcel.step(node.temp_k,dt,self.reactor)
+        heat_source = sum(e.energy_j for e in events)
+        self.diagnostics.chemical_events += len(events)
+        self.diagnostics.reaction_heat_j += heat_source
+        to_grid_heat = heat_source * surface_link.heat_fraction if areas else 0.
+        own_energy += heat_source - to_grid_heat
+        node.temp_k = own_energy / parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link)
+        if not math.isfinite(node.temp_k) or node.temp_k <= 0:
+            raise FloatingPointError('invalid reacted parcel temperature')
+        if to_grid_heat:
+            total_area = sum(areas.values())
+            for cell,area in areas.items():
+                heat.add_cell_heat_j(cell,to_grid_heat*area/total_area)
+            self.diagnostics.reaction_heat_to_field_j += to_grid_heat
+        # Return unused O2 with the parcel's post-reaction temperature; this
+        # can transfer sensible heat between the gas and the body without
+        # creating or destroying it.
+        if taken:
+            total = sum(amount for _,amount in taken)
+            returned = min(total,parcel.gas.moles.get('O2',0.))
+            for cell,amount in taken:
+                quantity = returned * amount / total
+                if quantity:
+                    moved,joules = transfer_gas_sensible(gas,heat,mixture_link,'O2',cell,
+                                                         quantity,source_temperature_k=node.temp_k)
+                    own_energy -= joules
+                    out_j += joules
+            parcel.gas.moles['O2'] = max(0.,parcel.gas.moles.get('O2',0.)-returned)
+            self.diagnostics.oxygen_consumed_from_field_mol += total - returned
+        if areas:
+            total_area = sum(areas.values())
+            fraction = release_fraction(surface_link.release_rate_per_s,dt)
+            for species in surface_link.product_species:
+                amount = parcel.gas.moles.get(species,0.) * fraction
+                if amount <= 0:
+                    continue
+                for cell,area in areas.items():
+                    moved,joules = transfer_gas_sensible(gas,heat,mixture_link,species,cell,
+                        amount*area/total_area,source_temperature_k=node.temp_k)
+                    own_energy -= joules
+                    out_j += joules
+                parcel.gas.moles[species] = max(0.,parcel.gas.moles[species]-amount)
+                self.diagnostics.gas_moles_released += amount
+        final_capacity = parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link)
+        node.temp_k = own_energy / final_capacity
+        if not math.isfinite(node.temp_k) or node.temp_k <= 0:
+            raise FloatingPointError('reactive parcel energy transfer depleted all sensible energy')
+        residual = (final_capacity*node.temp_k + heat.energy_j) - (
+            own_before + grid_before + heat_source)
+        self.diagnostics.reactive_sensible_from_grid_j += in_j
+        self.diagnostics.reactive_sensible_into_grid_j += out_j
+        self.diagnostics.reactive_sensible_energy_residual_j += residual
+        return events
+
     def _buoyancy_step(self, dt):
         for flow_id, heat_id, reference, beta in self.thermal_buoyancy_links:
             vertical_speed = self.fluid_fields[flow_id].apply_boussinesq_buoyancy(
@@ -432,6 +548,23 @@ class CoupledSimulator:
         if remainder:
             self.thermal[body_id].add_energy(remainder)
 
+    def tracked_reactive_sensible_energy_j(self):
+        """Sensible energy of opt-in reactive parcels and linked MAC heat fields.
+
+        Each grid is counted once even when multiple bodies share it. This is a
+        *subsystem* total; chemical formation energy, unlinked matter and
+        exchanges with the ambient/other subsystems are not included.
+        """
+        total = 0.
+        grids = set()
+        for link in self.reactive_sensible_links:
+            node=self.thermal[link.body_id]
+            mixture=next(m for m in self.mixture_thermal_links if m.flow_id==link.flow_id)
+            total += parcel_capacity_j_k(self.reactive_objects[link.body_id],node.heat_capacity,mixture)*node.temp_k
+            grids.add(link.heat_field_id)
+        total += sum(self.heat_fields[heat_id].energy_j for heat_id in grids)
+        return total
+
     def tracked_reactive_mass_kg(self):
         """Inventory in reactive parcels plus their spatially released gas.
 
@@ -517,25 +650,31 @@ class CoupledSimulator:
             surface_areas = self._surface_areas(key, surface_link) if surface_link is not None else {}
             if surface_areas:
                 self.diagnostics.surface_exposed_area_m2 += sum(surface_areas.values())
-            surface_withdrawals = (self._take_surface_oxygen(key, surface_link, surface_areas, dt)
-                                   if surface_link is not None else [])
-            withdrawal=self._take_oxygen(key,dt)
-            events=parcel.step(t.temp_k,dt,self.reactor)
-            self._return_unused_oxygen(key,withdrawal)
-            if surface_link is not None:
-                self._return_surface_oxygen(key, surface_link, surface_withdrawals)
-            q=sum(e.energy_j for e in events)
-            self.diagnostics.chemical_events+=len(events)
-            self.diagnostics.reaction_heat_j+=q
-            if q:
-                if surface_link is None:
-                    self._apply_reaction_heat(key,q)
-                else:
-                    self._apply_surface_heat(key, surface_link, surface_areas, q)
-            if surface_link is None:
-                self._release_gas(key)
+            energy_link = next((link for link in self.reactive_sensible_links if link.body_id == key),None)
+            if energy_link is not None:
+                mixture_link = next(link for link in self.mixture_thermal_links
+                                    if link.flow_id == energy_link.flow_id)
+                self._linked_reactive_sensible_step(key,surface_link,surface_areas,dt,mixture_link)
             else:
-                self._release_surface_gas(key, surface_link, surface_areas, dt)
+                surface_withdrawals = (self._take_surface_oxygen(key, surface_link, surface_areas, dt)
+                                       if surface_link is not None else [])
+                withdrawal=self._take_oxygen(key,dt)
+                events=parcel.step(t.temp_k,dt,self.reactor)
+                self._return_unused_oxygen(key,withdrawal)
+                if surface_link is not None:
+                    self._return_surface_oxygen(key, surface_link, surface_withdrawals)
+                q=sum(e.energy_j for e in events)
+                self.diagnostics.chemical_events+=len(events)
+                self.diagnostics.reaction_heat_j+=q
+                if q:
+                    if surface_link is None:
+                        self._apply_reaction_heat(key,q)
+                    else:
+                        self._apply_surface_heat(key, surface_link, surface_areas, q)
+                if surface_link is None:
+                    self._release_gas(key)
+                else:
+                    self._release_surface_gas(key, surface_link, surface_areas, dt)
             b=self.world.mechanics.bodies[key]
             if key in self.world.geometry:
                 solid=self.world.geometry[key]
@@ -561,6 +700,7 @@ class CoupledSimulator:
                 self.reaction_heat_links=[link for link in self.reaction_heat_links if link[0]!=key]
                 self.gas_source_links=[link for link in self.gas_source_links if link[0]!=key]
                 self.surface_exchange_links=[link for link in self.surface_exchange_links if link.body_id!=key]
+                self.reactive_sensible_links=[link for link in self.reactive_sensible_links if link.body_id!=key]
         for key,m in list(self.world.mixture.items()):
             if key not in self.thermal:continue
             t=self.thermal[key]
@@ -645,7 +785,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=6,world=self.world.to_dict(),
+        return dict(version=7,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -668,11 +808,12 @@ class CoupledSimulator:
             surface_exchange_links=[link.to_dict() for link in self.surface_exchange_links],
             gas_heat_links=[list(link) for link in self.gas_heat_links],
             thermal_buoyancy_links=[list(link) for link in self.thermal_buoyancy_links],
-            mixture_thermal_links=[link.to_dict() for link in self.mixture_thermal_links])
+            mixture_thermal_links=[link.to_dict() for link in self.mixture_thermal_links],
+            reactive_sensible_links=[link.to_dict() for link in self.reactive_sensible_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4,5,6):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5,6,7):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -714,6 +855,10 @@ class CoupledSimulator:
             x.link_thermal_buoyancy(flow,heat,reference,beta)
         for link in d.get('mixture_thermal_links',[]):
             x.link_mixture_thermal_transport(**link)
+        for link in d.get('reactive_sensible_links',[]):
+            x.link_reactive_sensible_energy(link['body_id'],link['flow_id'])
+            if x.reactive_sensible_links[-1].heat_field_id != link['heat_field_id']:
+                raise ValueError('reactive sensible snapshot heat field mismatch')
         return x
     def save(self,path):
         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)

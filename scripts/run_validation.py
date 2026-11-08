@@ -120,6 +120,7 @@ def main():
             ('shape_demo', [sys.executable, '-m', 'systema', 'shape-demo', '--out', 'output/validation_shape'], 240),
             ('surface_demo', [sys.executable, '-m', 'systema', 'surface-demo', '--out', 'output/validation_surface'], 240),
             ('mixture_demo', [sys.executable, '-m', 'systema', 'mixture-demo', '--out', 'output/validation_mixture'], 240),
+            ('reactive_energy_demo', [sys.executable, '-m', 'systema', 'reactive-energy-demo', '--out', 'output/validation_reactive_energy'], 240),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

@@ -249,4 +249,12 @@ mt.step(.01)
 verify('mixture_source_sensible_enthalpy_accounting_error_j',
     abs(mt.diagnostics.species_exchange_sensible_enthalpy_j-.003*25.2*tc),1e-8)
 
-print(json.dumps(dict(version='0.10',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.11: paired reactive body/mixture field sensible-energy transfer.
+from systema.reactive_energy_demo import run as reactive_energy_demo
+transfer_report=reactive_energy_demo('output/validation_reactive_energy_numeric')
+verify('reactive_sensible_total_energy_residual_j',abs(transfer_report['energy_residual_j']),1e-7)
+verify('reactive_sensible_incremental_energy_residual_j',abs(transfer_report['reported_incremental_residual_j']),1e-7)
+verify('reactive_sensible_element_conservation_error_mol',transfer_report['maximum_element_error_mol'],1e-10)
+assert transfer_report['co2_released_mol']>0 and transfer_report['chemical_source_j']>0
+
+print(json.dumps(dict(version='0.11',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

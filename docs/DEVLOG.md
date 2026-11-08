@@ -116,3 +116,8 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 - v0.9 macOS ARM64 검증 ZIP: 150 pytest, 27 advanced, 9 execution commands passed, 3 native optional skipped.
 - Added closed-box molar-cv species/energy joint FV transport, effective cell capacity sync, explicit boundary sensible enthalpy diagnostic, coupled snapshot v6, mixture-demo and regression/invariant checks.
 - High-fidelity formation enthalpy, owner-paired mass/enthalpy transfer, pressure/density feedback, real temperature-dependent species thermodynamics remain future work.
+
+
+### v0.11 (2026-11-08) — reactive parcel/grid sensible-energy ownership
+
+User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 command passes, native extras absent. Added opt-in paired energy transfer across moving voxel surface O₂ uptake/return and reaction-product release, parcel reduced thermal capacity including gas inventory, chemical source separation and global-to-linked-subsystem energy diagnostics; snapshot v7, new demo and regressions. Includes `docs/V11_IMPLEMENTATION.md`. This is not total-world energy conservation.

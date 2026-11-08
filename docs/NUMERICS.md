@@ -118,3 +118,8 @@ The chemical reaction itself follows the previous simplified temperature-trigger
 ### v0.10 정적 몰 열용량 기반 감열 수송
 
 세포별 `C = C_carrier + Σ_i c_i cᵥ,i` [J/(m³·K)], `E = C T` [J/m³]. 불투과 경계·비압축 속도장에서 배경 캐리어 `C_carrier T`, 각 종 농도 `c_i`, 각 종 감열 `c_i cᵥ,i T`를 **동일한 면 유량**으로 상류 이류하고, 종별 농도와 감열에 동일한 6-이웃 Fick 확산 플럭스를 적용한다. 새 `E`와 `C`에서 `T = E/C`를 재계산한다. 고정 물질/에너지량에 대한 닫힌 격자 보존을 테스트한다. 외부 가스 질량 유입은 별도 에너지 거래(명시적 진단)이며 전역 에너지 보존으로 취급하지 않는다. 형성/잠열, 열역학 상태방정식과 압축성은 지원하지 않는다.
+
+
+## v0.11 reactive sensible-energy ownership
+
+Opt-in mixture/surface chemistry: for each transferred species, `Δn` mol with constant `cv` and source temperature `T_src`, the recipient receives `ΔU = Δn cv T_src` and the sender loses the same energy; gas-cell temperature is recomputed from the updated inventory-weighted sensible heat capacity. Reduced lumped parcel heat capacity `C = m_condensed c_solid + Σn_s cv_s`. Reaction energy `Q_chem` is an explicit source, not separately calibrated formation enthalpy. In a closed/thermally isolated test, `U_parcel,end + U_grid,end - U_parcel,start - U_grid,start - ΣQ_chem ≈ 0`. Ambient convection/radiation and external work/flux must be added separately for a full-world law.

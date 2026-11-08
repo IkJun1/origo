@@ -205,3 +205,11 @@ uv run python scripts/run_validation.py
 - `CoupledSimulator` 스냅샷 v6 및 기존 v1~v5 읽기 지원. 새 예제 명령: `uv run python -m systema mixture-demo`.
 - 전체 자동 PC 검증: `uv run python scripts/run_validation.py` (검증 ZIP은 `verification_results/`에 생성).
 - **물리적 한계:** 고정 `cv` 감열만 검증. 실제 압축성, 온도 의존 열용량, 형성/잠열, 반응 물체와 자동 양방향 에너지 소유권, 밀도/압력 유동 피드백은 미구현. 자세한 내용은 `docs/V10_IMPLEMENTATION.md`.
+
+
+## v0.11: 반응 기체 경계의 감열에너지 동반 거래 (2026-11-08)
+
+- 이전 `link_surface_exchange` + `link_mixture_thermal_transport` 연결에 `link_reactive_sensible_energy(body_id, flow_id)`를 추가하면 물체에서 기체로 이동한 산소/생성물의 **몰수와 감열에너지를 양쪽 소유자 사이에서 쌍으로 이전**한다.
+- 산소 인출/반환, 생성물 배출, 화학 반응열 분배 후 반응 물체와 공간 열장 사이의 축약 감열 보존 잔차를 계산한다.
+- 새 명령: `uv run python -m systema reactive-energy-demo`. 기본 전체 검증: `uv run python scripts/run_validation.py`. 결과 ZIP은 `verification_results/`에 생성한다.
+- **전역 에너지 보존 또는 현실 연소 CFD 완료 아님.** 고체·기체 내부 즉시 열평형, 상수 열용량과 지정 반응열을 사용하는 선택적 축약 모드이며 형성 엔탈피, 잠열, 압력일, 압축성 유동은 미구현. `docs/V11_IMPLEMENTATION.md` 참고.

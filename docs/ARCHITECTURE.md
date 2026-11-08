@@ -140,3 +140,8 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 ### v0.10 종별 감열 에너지 결합
 
 `mixture_thermal.py`는 `GasSpeciesField3D`의 종별 몰 농도와 `HeatField3D`의 온도/용량, MAC 속도장을 합쳐 **선택적으로** 작동한다. `CoupledSimulator`는 기존 단순 기체 이류 및 일정 용량 열 이류 대신 통합 이류/확산을 **한 번만** 수행한다. `heat.cp`는 혼합 기체 농도에 따라 갱신된다. 외부 질량 유입/유출에 의한 감열 변동은 `species_exchange_sensible_enthalpy_j`로 명시적으로 드러내며, 전체 원장의 에너지 거래로 아직 연결되지 않는다. 스냅샷은 v6이며 이전 버전을 읽는다.
+
+
+## v0.11 optional thermal ownership contract
+
+`reactive_sensible.py` adds paired source/sink transfers between `ReactiveObject` (single-temperature condensed+gas parcel) and the registered `GasSpeciesField3D`/`HeatField3D`. Caller MUST link the same MAC flow via `link_surface_exchange`, `link_mixture_thermal_transport`, then opt in via `link_reactive_sensible_energy`. Gas/heat capacity synchronization is a precondition for all transactions; out-of-band gas mutation without matching heat transaction is rejected before reaction. The distinct chemical formation/latent-energy account and strong energy/momentum feedback remain future architecture requirements.

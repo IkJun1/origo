@@ -161,3 +161,8 @@ v0.9 isolated CPU local tests: **150/150 pytest**, **27/27 advanced numerical ch
 - 3D 혼합 기체 데모: 닫힌계 종별 총 질량 오차 `0 kg`, 감열 총에너지 오차 `0 J`, 외부 CO₂ 유입 시 감열 장부 차이 `~8.5e-14 J`. **해당 수치는 작은 기준 격자·이산식 내부 보존 확인이지 현실 정확도 검증이 아님**.
 - `--no-project`는 격리 실행 환경의 사전 설치 패키지를 사용하기 위한 선택. 사용자 PC 기본 실행 명령은 `uv run python scripts/run_validation.py`.
 - 사용자 macOS에서의 **v0.10 재검증은 아직 수행하지 않았음**. 전문가용 네이티브 엔진도 이 격리 환경에서는 검증하지 않았음.
+
+
+## 2026-11-08 PC validation v0.10 and v0.11 isolated CPU verification
+
+User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab4038e9b2eb701bced852` (macOS arm64): **161 passed/0 skipped pytest; 11/11 basic, 31/31 advanced numeric, 10/10 commands; native Chrono/Newton/Cantera skipped (not installed)**. No reported failure. v0.11 local verification: **169 pytest passing**, **34/34 advanced numeric**, **11/11 executed validation commands**; new reactive energy demo total-energy-source residual ~1.8e-9 J and element residual ~2.8e-14 mol. No native engine run or external physical-accuracy validation performed in v0.11 local environment.
