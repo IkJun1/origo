@@ -26,6 +26,7 @@ from .phase_exchange import exchange_phase_water
 from .ecohydrology import SoilWaterGrid, IndividualPlant, PlantPopulation
 from .stage_diagnostics import CouplingStageError, capture_stage_metrics
 from .transaction import TransactionFailure, closed_budgets, check_closed_budgets
+from .water_cycle import HydrologicCycle
 
 @dataclass(frozen=True)
 class RetiredReactiveEnergy:
@@ -79,6 +80,8 @@ class CouplingDiagnostics:
     soil_infiltrated_m3:float=0.
     plant_carbon_assimilated_kg:float=0.
     plant_water_transpired_m3:float=0.
+    atmosphere_rain_m3:float=0.
+    surface_evaporation_m3:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -93,6 +96,7 @@ class CoupledSimulator:
         self.water:SurfaceWater|None=None
         self.soil_water:SoilWaterGrid|None=None
         self.local_plants:PlantPopulation|None=None
+        self.hydrologic_cycle:HydrologicCycle|None=None
         self.circuit:DCCircuit|None=None
         self.circuit_heat_map:dict[int,str]={}
         self.water_origin_xy=(0.,0.)
@@ -347,6 +351,26 @@ class CoupledSimulator:
                                    saturation=saturation,infiltration_m_s=infiltration_m_s)
         self.soil_water=soil
         return soil
+
+    def register_hydrologic_cycle(self, *, rainfall_rate_m_s=0.,
+                                  evaporation_rate_m_s=0.,
+                                  initial_atmospheric_water_m3=0.):
+        """Finite regional atmospheric water reservoir and explicit transfers.
+
+        Water added to the atmospheric owner is part of the INITIAL budget;
+        after enabling the model, rain never draws water from an infinite bath.
+        """
+        if self.water is None or self.soil_water is None:
+            raise RuntimeError('surface and soil water owners must be registered first')
+        if self.hydrologic_cycle is not None:
+            raise ValueError('hydrologic cycle already registered')
+        cycle=HydrologicCycle(rainfall_rate_m_s,evaporation_rate_m_s)
+        initial=float(initial_atmospheric_water_m3)
+        if not math.isfinite(initial) or initial<0:
+            raise ValueError('initial atmospheric water must be finite and nonnegative')
+        self.soil_water.atmospheric_water_m3+=initial
+        self.hydrologic_cycle=cycle
+        return cycle
 
     def register_local_plants(self, atmospheric_carbon_kg=100.):
         """Separate finite-carbon individual ecology; no aggregate biomass duplication."""
@@ -1270,6 +1294,12 @@ class CoupledSimulator:
             # geometry/bulk-mass update until phase transport is implemented.
     def _water_step(self,dt):
         if self.water is None:return
+        if self.hydrologic_cycle is not None:
+            if self.soil_water is None:
+                raise RuntimeError('hydrologic cycle missing soil owner')
+            report=self.hydrologic_cycle.exchange(self.water,self.soil_water,dt)
+            self.diagnostics.atmosphere_rain_m3+=report['rain_m3']
+            self.diagnostics.surface_evaporation_m3+=report['evaporation_m3']
         self.water.step(dt)
         if self.soil_water is not None:
             amount=self.soil_water.infiltrate(self.water,dt)
@@ -1372,6 +1402,7 @@ class CoupledSimulator:
     def to_dict(self):
         return dict(version=11,world=self.world.to_dict(),
                     soil_water=None if self.soil_water is None else self.soil_water.to_dict(),
+                    hydrologic_cycle=None if self.hydrologic_cycle is None else self.hydrologic_cycle.to_dict(),
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
@@ -1410,11 +1441,15 @@ class CoupledSimulator:
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
         x.water_origin_xy=tuple(d.get('water_origin_xy',(0,0)))
+        if d.get('hydrologic_cycle') is not None:
+            x.hydrologic_cycle=HydrologicCycle.from_dict(d['hydrologic_cycle'])
         if d.get('soil_water') is not None:
             x.soil_water=SoilWaterGrid.from_dict(d['soil_water'])
             x.soil_water._check_surface(x.water)
             if x.world.terrain is None:
                 raise ValueError('soil water requires a persisted terrain')
+        if x.hydrologic_cycle is not None and (x.soil_water is None or x.water is None):
+            raise ValueError('hydrologic cycle snapshot missing owned water reservoirs')
         if d.get('local_plants') is not None:
             if x.soil_water is None:
                 raise ValueError('plant owner requires soil water')
