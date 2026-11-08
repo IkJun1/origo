@@ -29,6 +29,7 @@
 - [x] **부분 구현·검증:** 3D 관찰자 위치 기반 청크 모드 정책·강체 위치 보호·이동 순서 독립 — `tests/test_region_residency.py`
 - [x] **부분 구현·검증:** UNLOADED 실제 디스크 SHA-256 불변 블롭·원자적 매니페스트·동시 작성자 세대 충돌 방지·안전한 미참조 블롭 회수 — `tests/test_disk_region_store.py`
 - [x] **부분 구현·검증:** 개별 청크를 전역 NumPy 배열 전체 복원 없이 읽는 일관된 단일 청크 조회와 파일 잠금 — `tests/test_disk_region_store.py`
+- [x] **부분 구현·검증:** 실제 CPU 강체가 있는 청크의 휴면·언로드 차단 및 경계 통과 후 목적지 청크 자동 활성화 — `tests/test_region_residency.py`
 - [ ] **최종 게이트 미충족:** 물리적으로 교정된 진짜 다중률 LOD·비활성 지역 장기 진화·전체 스텝의 out-of-core 계산 및 최대 메모리/시간 상한
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -308,6 +309,13 @@
 - `scripts/validate_disk_region_store.py`: 6청크 물·열·O₂/CO₂ 실험에서 전체 메모리 월드와 단계별 상태 비교, stale writer 거부, 블롭 회수량 및 단일 지역 조회 기록.
 - `docs/V80_DISK_REGION_STORAGE.md`: 파일시스템 보장과 제한사항 기록.
 - **제약:** 파일 상태의 cold paging은 개선됐으나 연산 중 모든 청크를 필요한 물리 스텝에 다시 읽으므로, 계산 최대 메모리·진정한 multirate LOD의 완료 증거는 아니다. 최종 W02/I01/I04 게이트 승인은 계속 보류.
+
+## 진행 기록 — 2026-11-09 v0.81 이동하는 강체의 청크 책임
+
+- `region_residency.py`: World CPU 강체가 차지하는 청크를 현재/다음 물리 시간에 확인하여 수동 언로드를 거부하고, 이동이 일어난 목적지 청크를 원자적 후보에서 ACTIVE로 승격한다.
+- `tests/test_region_residency.py`: 강체가 실제 128m 경계를 넘어 압축 타일에 도착하는 재현 실험, 레거시 압축 상태에서의 강체 복구, 계산 생략 건수 정확성 및 전체 메모리 월드 동일성.
+- `scripts/validate_disk_region_store.py`: 디스크 상태의 물·열·기체와 강체 이동을 하나의 월드 시계 아래 비교하고 목적지 청크가 ACTIVE가 되는지 확인.
+- **한계:** System A의 독립 동물 및 네이티브 엔진의 비직렬화 객체까지 포함한 범용 객체 소유권 이전과 물리적 LOD는 여전히 미완성이다.
 
 ## 10개 통합 실험의 상태
 
