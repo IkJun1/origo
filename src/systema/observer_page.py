@@ -173,6 +173,86 @@ function deer(body){var c=local(body.position),r=body.radius,coat=[.48,.33,.20],
 function groundHeight(x,y){if(!latest)return 0;var t=latest.terrain,ix=Math.round((x-t.origin[0])/t.pitch_m),iy=Math.round((y-t.origin[1])/t.pitch_m);
  ix=Math.max(0,Math.min(t.heights_m.length-1,ix));iy=Math.max(0,Math.min(t.heights_m[0].length-1,iy));return t.heights_m[ix][iy];}
 function rand(k){var x=Math.sin((k+1)*127.1+(latest.seed%1009)*19.19)*43758.5453;return x-Math.floor(x);}
+// Scenic mountains, forest, cave and river are VISUAL PROXIES ONLY.
+// The underlying terrain heightfield and registered World bodies stay true.
+function drawLandscape(){
+ if(!latest||!latest.landscape)return;
+ var scenery=latest.landscape;
+ for(var peak of scenery.mountains){
+  var center=local([peak.x,peak.y,groundHeight(peak.x,peak.y)]);
+  var N=20,outer=peak.radius_m,half=outer*.53;
+  var summit=[center[0]-outer*.12,center[1]+outer*.08,
+              center[2]+peak.height_m];
+  var ridge=[center[0]+outer*.14,center[1]-outer*.09,
+             center[2]+peak.height_m*.62];
+  for(var k=0;k<N;k++){
+   var theta=k*2*Math.PI/N,next=(k+1)*2*Math.PI/N;
+   var p=[center[0]+Math.cos(theta)*outer,
+          center[1]+Math.sin(theta)*outer,
+          groundHeight(peak.x+Math.cos(theta)*outer,
+                       peak.y+Math.sin(theta)*outer)];
+   var q=[center[0]+Math.cos(next)*outer,
+          center[1]+Math.sin(next)*outer,
+          groundHeight(peak.x+Math.cos(next)*outer,
+                       peak.y+Math.sin(next)*outer)];
+   var col=k%5===0?[.36,.36,.33]:k%3===0?[.29,.35,.31]:[.35,.39,.33];
+   triangle(p,q,ridge,col,false);
+   triangle(p,ridge,summit,k%4===0?[.47,.49,.45]:col,false);
+  }
+ }
+ for(var tree of scenery.forest){
+  var pos=local(tree.position),height=3.5*tree.scale,
+      colors=[[.19,.36,.25],[.17,.30,.23],[.25,.40,.22]],
+      green=colors[tree.tone%3];
+  rod(pos,[pos[0],pos[1],pos[2]+height*.66],.13*tree.scale,[.36,.27,.18]);
+  cone([pos[0],pos[1],pos[2]+height*.38],
+       height*.70,1.18*tree.scale,green);
+  cone([pos[0],pos[1],pos[2]+height*.70],
+       height*.43,.83*tree.scale,
+       [Math.min(.65,green[0]+.045),green[1]+.065,green[2]+.02]);
+ }
+ for(var stone of scenery.boulders){
+  var pos=local(stone.position),size=.4*stone.scale;
+  sphere([pos[0],pos[1],pos[2]+size*.35],
+         [size*1.1,size*.85,size*.55],[.43,.46,.43]);
+ }
+ var cave=scenery.cave,p=local(cave.position);
+ // A dark facade, NOT a navigable carved volume or tunnel collider.
+ var width=cave.opening_width_m,high=cave.opening_height_m,ns=15;
+ var behind=[p[0],p[1]-.07,p[2]+high*.20];
+ for(var c=0;c<ns;c++){
+  var a=Math.PI*c/ns,b=Math.PI*(c+1)/ns;
+  var e1=[p[0]+Math.cos(a)*width*.5,p[1],p[2]+Math.sin(a)*high];
+  var e2=[p[0]+Math.cos(b)*width*.5,p[1],p[2]+Math.sin(b)*high];
+  triangle(behind,e1,e2,[.035,.055,.061],false);
+  rod(e1,e2,.19,[.43,.42,.37]);
+ }
+ var river=scenery.river.centerline;
+ for(var r=0;r<river.length-1;r++){
+  var u=river[r],v=river[r+1],dir=norm([v[0]-u[0],v[1]-u[1],0]);
+  var perpendicular=[-dir[1],dir[0],0],w=scenery.river.width_m/2;
+  var p1=local(u),p2=local(v);
+  p1[2]+=.07;p2[2]+=.07;
+  var a=add(p1,mul(perpendicular,w)),b=sub(p1,mul(perpendicular,w));
+  var c=sub(p2,mul(perpendicular,w)),d=add(p2,mul(perpendicular,w));
+  triangle(a,b,c,[.14,.43,.55],true);triangle(a,c,d,[.14,.43,.55],true);
+ }
+}
+function explorerSilhouette(body){
+ var foot=local(body.position),r=body.radius_m;
+ var z=foot[2]-r;
+ var dark=[.16,.32,.29],linen=[.63,.70,.58],skin=[.82,.64,.49];
+ // Physical collider is a sphere; this stylized humanoid is render-only.
+ sphere([foot[0],foot[1],z+1.70],[.20,.20,.21],skin);
+ rod([foot[0],foot[1],z+.82],[foot[0],foot[1],z+1.46],.24,linen);
+ for(var i of [-1,1]){
+  rod([foot[0]+i*.13,foot[1],z+.85],
+      [foot[0]+i*.17,foot[1],z+.08],.10,dark);
+  rod([foot[0]+i*.26,foot[1],z+1.35],
+      [foot[0]+i*.35,foot[1],z+.79],.085,skin);
+ }
+}
+
 function build(){
  if(!latest)return;
  vertexData=[];waterData=[];
@@ -183,6 +263,7 @@ function build(){
  var col=steep>.28?[.34,.37,.31]:[.24+(i%4)*.008,.37+(j%4)*.007,.22];
  triangle(a,b,c,col,false);triangle(a,c,d,col,false);
  }
+ drawLandscape();
  // A few blades are a *visual texture*, not new biological bodies.
  for(var k=0;k<75;k++){var gx=51+rand(k*2)*26,gy=51+rand(k*2+1)*26,gz=groundHeight(gx,gy),a=local([gx,gy,gz]);
  for(var blade=0;blade<2;blade++){var offset=.10*blade,height=.14+rand(k+blade*343)*.15;
@@ -198,6 +279,7 @@ function build(){
  for(var b of latest.bodies){
  var loc=local(b.position),col=rgb(b.color);
  if(b.kind==="animal"){deer(b);continue;}
+ if(b.id==="explorer_avatar"){explorerSilhouette(b);continue;}
  if(b.mesh){
  var verts=b.mesh.vertices,tri=b.mesh.triangles,colors=b.mesh.triangle_colors;
  for(var z=0;z<tri.length;z++){var row=tri[z];triangle(
