@@ -21,6 +21,11 @@ def main(argv=None):
     living.add_argument('--steps',type=int,default=30)
     living.add_argument('--dt',type=float,default=.02)
     living.add_argument('--export-glb',action='store_true')
+    living_agent=sub.add_parser('living-agent-demo',
+        help='connect a separate System C protocol agent to the real living 3D World')
+    living_agent.add_argument('--out',default='output/living_agent.json')
+    living_agent.add_argument('--steps',type=int,default=8)
+    living_agent.add_argument('--dt',type=float,default=.02)
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -81,6 +86,10 @@ def main(argv=None):
                                         dt=args.dt,export_mesh=args.export_glb)
         print(json.dumps({k:report[k] for k in ('kind','seed','steps','dt_s',
                            'water_error_m3','carbon_error_kg','files')},indent=2))
+    elif args.cmd=='living-agent-demo':
+        from .living_agent_demo import run_agent_probe
+        print(json.dumps(run_agent_probe(args.out,steps=args.steps,dt=args.dt),
+                         indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()

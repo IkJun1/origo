@@ -67,7 +67,13 @@ class BodyPort:
     def observe(self,camera:Camera,audio_duration=.05,audio_sample_rate=4000,
                 *,include_proprioception=False):
         body=self.world.mechanics.bodies[self.id]
-        rgb=camera.render(self.world.mechanics.bodies.values(),self.world.mechanics.ground_z,
+        # A camera physically *inside its own mount* must not render an
+        # imaginary opaque image of the enclosing body. Other bodies and
+        # voxel solids still occlude it according to the real World geometry.
+        bodies=self.world.mechanics.bodies.values()
+        if getattr(camera,'mount_body_id',None)==self.id:
+            bodies=[b for b in bodies if b.id!=self.id]
+        rgb=camera.render(bodies,self.world.mechanics.ground_z,
                           terrain=self.world.terrain,geometry=self.world.geometry)
         times=self.world.time+np.arange(round(audio_duration*audio_sample_rate))/audio_sample_rate
         aud=self.world.acoustics.pressure_at(
