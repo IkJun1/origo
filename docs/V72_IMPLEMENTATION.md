@@ -26,3 +26,14 @@ No global mass/energy closure, real-world calibration, or 48-gate completion
 is claimed. Future work must connect explicit physical source/sink ownership,
 terrain gradients/pressure, and cross-chunk interface dimensions before using
 it to model actual world hydrology.
+
+## Ledger conservation and robustness fixes
+
+The existing regional ledger previously accepted tiny floating-point overdraws
+under its tolerance but then credited the entire requested amount while clipping
+the source to zero: this minted inventory. It now credits only the actual debit.
+Seeding and receiving an inventory that would overflow to infinity reject
+transactionally. A zero transfer from an unseeded source is well-defined.
+
+Locally: 16 focused tests passed, plus 200 randomized 4x4 closed-grid checks.
+Repository-wide GitHub CI must pass before considering integration complete.
