@@ -32,7 +32,13 @@ class Body:
         self.velocity=np.array(self.velocity,dtype=float)
         self.angular_velocity=np.array(self.angular_velocity,dtype=float)
         self.orientation=np.array(self.orientation,dtype=float)
-        self.orientation/=np.linalg.norm(self.orientation)
+        norm=float(np.linalg.norm(self.orientation))
+        if self.orientation.shape!=(4,) or not np.isfinite(norm) or norm<=1e-12:
+            raise ValueError('orientation must be a finite nonzero quaternion')
+        # Preserve an already unit quaternion exactly on snapshot reload;
+        # unconditional re-normalization changed valid bits and broke replay.
+        if abs(norm-1.)>1e-12:
+            self.orientation/=norm
         self.force=np.array(self.force,dtype=float)
         self.torque=np.array(self.torque,dtype=float)
         if self.inertia_local is not None:

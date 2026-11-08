@@ -455,7 +455,7 @@ class CoupledSimulator:
 
     def _animal_force_step(self,dt):
         if self.physical_animals and self.world.mechanics_backend!='cpu':
-            raise RuntimeError('physical animal gait is not implemented in native mechanics')
+            raise RuntimeError('physical animal gait requires CPU mechanics; native not implemented')
         for state in self.physical_animals.values():
             state.apply_traction(self.world,dt)
 
@@ -1462,7 +1462,8 @@ class CoupledSimulator:
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
-            self._run_stage('animal_physiology',self._animal_state_step,dt,contacts)
+            if self.physical_animals:
+                self._run_stage('animal_physiology',self._animal_state_step,dt,contacts)
         # Native mode observes real contact geometry/forces only.  Do not
         # fabricate impact impulse, sound amplitude or mechanical wear.
         observed = self.world.native_contact_observations() if native is not None else ()
