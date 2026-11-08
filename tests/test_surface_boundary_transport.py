@@ -40,13 +40,16 @@ def test_equal_water_surface_height_is_equilibrium():
     assert (a.depth[0,0],b.depth[0,0])==( .6,1.)
 
 
-def test_donor_limited_flood_does_not_create_water():
-    a,b=tile(.4,bed=1.),tile(0.,bed=0.)
-    report=exchange({(0,0):a,(1,0):b},duration_s=100.)
+def test_donor_limited_steep_gradient_does_not_create_water():
+    # A very small water inventory on a high bed can drain completely
+    # without exceeding the bounded head CFL.
+    a,b=tile(.001,bed=100.),tile(0.,bed=0.)
+    report=exchange({(0,0):a,(1,0):b},duration_s=.001)
     assert report['donor_limited_faces'] == 1
     assert a.depth[0,0] == pytest.approx(0.,abs=1e-12)
-    assert b.depth[0,0] == pytest.approx(.4)
-    assert a.volume_m3+b.volume_m3 == pytest.approx(.4)
+    assert b.depth[0,0] == pytest.approx(.001)
+    assert a.volume_m3+b.volume_m3 == pytest.approx(.001)
+    assert report['unresolved_gravitational_dissipation_j'] >= 0.
 
 
 def test_shared_face_addresses_real_two_dimensional_border_cells():
@@ -136,3 +139,30 @@ def test_many_region_steps_keep_closed_volume_positive():
         assert sum(v.volume_m3 for v in grids.values()) == pytest.approx(volume, rel=2e-13)
         assert all(np.isfinite(v.depth).all() and (v.depth>=0.).all()
                    for v in grids.values())
+
+
+def test_oversized_step_is_rejected_rather_than_increasing_water_potential():
+    a,b=tile(1.),tile(.5)
+    before=(a.depth.copy(),b.depth.copy())
+    with pytest.raises(ValueError,match='CFL'):
+        exchange({(0,0):a,(1,0):b},duration_s=5.)
+    assert np.array_equal(a.depth,before[0])
+    assert np.array_equal(b.depth,before[1])
+
+
+def test_surface_gravitational_potential_decreases_on_closed_downhill_flow():
+    a,b=tile(1.),tile(.5)
+    r=exchange({(0,0):a,(1,0):b},duration_s=.5)
+    assert r['potential_after_j'] < r['potential_before_j']
+    assert r['unresolved_gravitational_dissipation_j']==pytest.approx(
+        r['potential_before_j']-r['potential_after_j'])
+    assert a.volume_m3+b.volume_m3 == pytest.approx(1.5)
+
+
+def test_invalid_density_does_not_touch_any_water_owner():
+    a,b=tile(1.),tile(0.)
+    old=a.depth.copy(),b.depth.copy()
+    for rho in (math.nan,math.inf,-1.,0.,True):
+        with pytest.raises(ValueError,match='density'):
+            exchange({(0,0):a,(1,0):b},duration_s=.1,density_kg_m3=rho)
+        assert np.array_equal(a.depth,old[0]) and np.array_equal(b.depth,old[1])
