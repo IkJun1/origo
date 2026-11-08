@@ -18,6 +18,8 @@ from .active_region_water import exchange_active_region_water
 from .ecohydrology import SoilWaterGrid
 from .field_solvers import HeatField3D
 from .fluids import SurfaceWater
+from .gas_transport import GasSpeciesField3D
+from .gas_boundary_transport import exchange_gas_region_boundaries
 from .heat_boundary_transport import exchange_heat_region_boundaries
 
 
@@ -26,6 +28,7 @@ def exchange_active_region_fields(
     soil_grids: Mapping[tuple[int, int], SoilWaterGrid],
     heat_grids: Mapping[tuple[int, int], HeatField3D],
     *, duration_s: float,
+    gas_grids: Mapping[tuple[int,int], GasSpeciesField3D] | None = None,
 ) -> dict:
     """Simultaneous *transaction* across three actual field owners.
 
@@ -41,12 +44,17 @@ def exchange_active_region_fields(
         raise ValueError('all active tile sets must have identical region ownership')
     if len(surface_grids)>4096:
         raise ValueError('too many active regions')
+    if gas_grids is not None and (not isinstance(gas_grids,Mapping) or
+                                  set(gas_grids)!=set(surface_grids)):
+        raise ValueError('gas fields must share the active region owner keys')
     seen_surface=set()
     seen_soil=set()
     seen_heat=set()
+    seen_gas=set()
     staged_surface={}
     staged_soil={}
     staged_heat={}
+    staged_gas={} if gas_grids is not None else None
     for key in surface_grids:
         surface=surface_grids[key]
         soil=soil_grids[key]
@@ -71,6 +79,17 @@ def exchange_active_region_fields(
             surface.flow_coeff)
         staged_soil[key]=SoilWaterGrid.from_dict(soil.to_dict())
         staged_heat[key]=HeatField3D.from_dict(heat.to_dict())
+        if gas_grids is not None:
+            gas=gas_grids[key]
+            if not isinstance(gas,GasSpeciesField3D):
+                raise ValueError('expected GasSpeciesField3D region owner')
+            if id(gas) in seen_gas:
+                raise ValueError('one gas owner cannot inhabit two active regions')
+            seen_gas.add(id(gas))
+            if (gas.shape!=heat.temperature.shape or
+                not math.isclose(gas.dx,heat.dx,rel_tol=1e-12,abs_tol=0.)):
+                raise ValueError('gas and heat spatial tile geometry mismatch')
+            staged_gas[key]=GasSpeciesField3D.from_dict(gas.to_dict())
 
     before_water=math.fsum(surface_grids[k].volume_m3+
                            soil_grids[k].stored_water_m3+
@@ -82,6 +101,9 @@ def exchange_active_region_fields(
         staged_surface,staged_soil,duration_s=duration_s)
     heat=exchange_heat_region_boundaries(
         staged_heat,duration_s=duration_s)
+    gas=None
+    if staged_gas is not None:
+        gas=exchange_gas_region_boundaries(staged_gas,duration_s=duration_s)
 
     after_water=math.fsum(staged_surface[k].volume_m3+
                           staged_soil[k].stored_water_m3+
@@ -99,8 +121,13 @@ def exchange_active_region_fields(
         surface_grids[key].depth=staged_surface[key].depth
         soil_grids[key].water_m3=staged_soil[key].water_m3
         heat_grids[key].temperature=staged_heat[key].temperature
-    return dict(water=water,heat=heat,
+        if staged_gas is not None:
+            gas_grids[key].concentrations=staged_gas[key].concentrations
+    result=dict(water=water,heat=heat,
                 total_water_before_m3=before_water,
                 total_water_after_m3=after_water,
                 total_heat_before_j=before_heat,
                 total_heat_after_j=after_heat)
+    if gas is not None:
+        result['gas']=gas
+    return result
