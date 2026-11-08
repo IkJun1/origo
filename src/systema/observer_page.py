@@ -81,6 +81,16 @@ details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;backgrou
 <button id="saveButton">상태 저장</button><button id="restoreButton">저장 복원</button>
 <button id="resetButton">월드 초기화</button><button id="showSensor">RGB 센서 확인</button>
 </div></div>
+<div class="section" id="gripperControls" style="display:none">
+<h2>실제 물리 그리퍼</h2>
+<div class="buttonGrid">
+<button id="closeGrip">근접 물체 잡기</button>
+<button id="pushGrip">몸 방향으로 밀기</button>
+<button id="openGrip">잡은 물체 놓기</button>
+<button id="verifyGrip">행동 재현 검사</button>
+</div>
+<p class="legend">실제 접점과 양방향 힘 전달을 사용합니다. 연결선은 물리 제약의 시각화이며 손가락을 뜻하지 않습니다.</p>
+</div>
 <details><summary>실험 진단 데이터 보기</summary><pre id="state">Loading...</pre></details>
 <div class="legend" style="margin-top:16px">이 화면은 관찰자 전용이며 물체 ID를 볼 수 있습니다. System B/C에 전달되는 감각 정보와 별개입니다. 물리 엔진의 높은 정확도를 보장하는 화면이 아닙니다.</div>
 </aside>
@@ -181,6 +191,13 @@ function build(){
  }else if(b.id!=="observer"){sphere(loc,[b.radius_m,b.radius_m,b.radius_m],col,b.quaternion_wxyz);}
  }
  for(var plant of latest.plants)canopy(plant);
+ for(var grip of (latest.grasps||[])){
+  var ga=local(grip.anchor_a_world_m),gb=local(grip.anchor_b_world_m);
+  sphere(ga,[.028,.028,.028],[.99,.81,.19]);
+  sphere(gb,[.028,.028,.028],[.91,.42,.18]);
+  if(Math.hypot(ga[0]-gb[0],ga[1]-gb[1],ga[2]-gb[2])>.001)
+   rod(ga,gb,.012,[.95,.66,.23]);
+ }
 }
 function compile(type,src){var sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
 function initGL(){
@@ -240,6 +257,7 @@ async function refreshScene(){
  $("waterVolume").textContent=latest.water?fmt(latest.water.volume_m3,2)+" m³":"—";
  $("temp").textContent=report.weather?fmt(report.weather.ambient_k-273.15,1)+" °C":"—";
  $("state").textContent=JSON.stringify(report,null,2);
+ $("gripperControls").style.display=report.scene==="living-gripper"?"block":"none";
  showEntities();lastUpdateWall=performance.now();$("error").textContent="";
  }catch(e){error(e);}finally{refreshing=false;}
 }
@@ -252,6 +270,10 @@ async function action(url,payload){stop();try{await post(url,payload);await refr
 $("stepButton").onclick=function(){action("/api/step",{seconds:.1});};
 $("moveDeer").onclick=function(){action("/api/goal",{animal_id:"deer_1",target_xy:[65.5,62.5]});};
 $("pushStone").onclick=function(){action("/api/force",{id:"stone",force:[0,120,120]});};
+$("closeGrip").onclick=function(){action("/api/grip",{actor_id:"actor_body",command:"close"});};
+$("pushGrip").onclick=function(){action("/api/local-force",{id:"actor_body",force_n_local:[0,75,0]});};
+$("openGrip").onclick=function(){action("/api/grip",{actor_id:"actor_body",command:"open"});};
+$("verifyGrip").onclick=function(){action("/api/replay",{});};
 $("saveButton").onclick=function(){action("/api/checkpoint",{});};
 $("restoreButton").onclick=function(){action("/api/restore",{});};
 $("resetButton").onclick=function(){action("/api/reset",{});};
