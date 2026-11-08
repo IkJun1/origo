@@ -177,6 +177,15 @@ class PagedRegionFieldWorld:
         del self.archives[key]
         self.modes[key] = new_state
 
+    def _occupied_body_regions(self) -> set[tuple[int,int]]:
+        """Find registered regions containing authoritative CPU rigid bodies."""
+        present=set()
+        for body in self.runtime.world.mechanics.bodies.values():
+            key=self.runtime.world.chunk_of(body.position)
+            if key in self.modes:
+                present.add(key)
+        return present
+
     def transition(self, key: tuple[int, int], state: str):
         """Transition one tile without changing its physical inventory/time."""
         key = _region(key)
@@ -184,6 +193,8 @@ class PagedRegionFieldWorld:
             raise ValueError('invalid region residency target')
         if key not in self.modes:
             raise ValueError('unknown region: creation requires actual field owners')
+        if state in PAGED and key in self._occupied_body_regions():
+            raise ValueError('an occupied physical body region must remain resident')
         current = self.modes[key]
         if current in RESIDENT and state in PAGED:
             self._park(key, state)
@@ -423,6 +434,13 @@ class PagedRegionFieldWorld:
         candidate = type(self).from_dict(self.to_dict())
         desired_modes = dict(candidate.modes)
         before = candidate._closed_inventory()
+        # CPU rigid bodies are active physical owners even if an old snapshot
+        # or explicit policy placed their field tile in compressed storage.
+        # Wake those tiles before optional zero-interface flux culling.
+        for key in sorted(candidate._occupied_body_regions()):
+            desired_modes[key]='ACTIVE'
+            if key in candidate.archives:
+                candidate._wake(key,'ACTIVE')
         if cull_zero_flux:
             needs = candidate._zero_face_candidates(seconds)
             for key in sorted(needs):
@@ -434,6 +452,13 @@ class PagedRegionFieldWorld:
         report = candidate.runtime.advance(
             seconds, physics_step=physics_step,
             local_transport=local_transport)
+        # A body may cross a 128 m region boundary *during* this physics
+        # step. The destination becomes resident before fields are repacked.
+        protected_after=candidate._occupied_body_regions()
+        for key in sorted(protected_after):
+            desired_modes[key]='ACTIVE'
+            if key in candidate.archives:
+                candidate._wake(key,'ACTIVE')
         for key in sorted(desired_modes):
             if desired_modes[key] in PAGED:
                 if key in candidate.archives:
@@ -445,6 +470,8 @@ class PagedRegionFieldWorld:
             else:
                 candidate.modes[key] = desired_modes[key]
         candidate._validate()
+        if cull_zero_flux:
+            culled=len(candidate.archives)
         after = candidate._closed_inventory()
         if (not math.isclose(before['water_m3'],after['water_m3'],
                              rel_tol=2e-12,abs_tol=1e-11) or
@@ -470,6 +497,7 @@ class PagedRegionFieldWorld:
             'paged_compressed_bytes': sum(
                 len(x['payload_b64']) * 3 // 4 for x in self.archives.values()),
             'zero_flux_culled_tiles': culled,
+            'body_protected_regions':[list(key) for key in sorted(protected_after)],
             'boundary_report_scope': 'materialized-region-subset' if culled else
                                      'all-regions',
             'physics_mode': ('all-region-local-and-boundary-reference'
