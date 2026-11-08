@@ -1,19 +1,9 @@
-# v0.70 — inspectable measured physics acceptance suite
+# v0.70 — Real World 3D observer with controllable simulation clock
 
-Run:
+The local loopback observer now offers an offline, dependency-free WebGL viewport. The 3D scene feed is sampled from the authoritative World terrain, actual sparse occupied-voxel surface triangles and per-face material colors, current six-degree-of-freedom rigid poses and the finite surface-water grid. Plant roots, authoritative individual plant carbon and animal rigid-body positions are read from existing simulation data. Recognizable tree canopies, grass and animal silhouettes are strictly **visual proxies**, not anatomy or additional physical/geological objects. The privileged scene3d response is never part of a System C observation.
 
-    uv run python -m systema physics-audit --out output/physics_audit.json
+Controls: play, pause, step 0.1 simulation seconds, discrete 0.25x/0.5x/1x/2x/4x/8x requested clock rates with faster/slower buttons, orbit/zoom camera, entity focus, environment goals, force and in-memory checkpoint operations. The app is intentionally initially paused. Browser playback explicitly issues bounded POST /api/tick calls. Nothing advances solely because server wall time passes; pause stops issuing further ticks, apart from an already committed in-flight atomic step. Real CPU computations may limit effective playback below the selected target speed. The displayed time is the actual integrated World.time, not an extrapolated front-end animation clock.
 
-This command runs independent small CPU simulations for off-axis
-nonspherical voxel rotation and angular momentum, body motor work through
-an actual spring grip, the energy lost by a real collision, and an
-ecological climate/plant/deer/water scene with closed water and carbon
-inventories plus exact checkpoint restore. By default it additionally
-runs TWO separate sensory-only agent processes carrying one real object.
-Each reported residual includes units, measured magnitude and the
-per-test acceptance threshold. Violations raise immediately. Pass
---no-agent to skip the subprocess portion.
+Each tick is evaluated through the existing copy-on-write PrototypeTimeline. To avoid unbounded log storage, when the bounded history approaches its configured limit the timeline opens a fresh replayable checkpoint window. Invalid/nonfinite/extra tick parameters are rejected before any state changes. GET /api/scene3d is a read-only, finite-resolution scene snapshot. Reference tests check source-state equality of terrain, voxel materials/meshes, water volume, unchanged state on rendering, explicit time advance and true pause semantics.
 
-These tests measure numerical self-consistency only. They DO NOT
-establish real-world model accuracy, fully correct fracture, human
-anatomy, chemical reactions or a mature ecosystem.
+Implementation intentionally does not include GPU acceleration for physics, real vegetation tissue, coherent animal anatomy, seasonal atmospheric visualization or scientifically calibrated photorealistic rendering. The original 48 strict System A gates remain outstanding.

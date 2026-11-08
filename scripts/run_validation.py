@@ -166,6 +166,7 @@ def main():
                                 '--out', 'output/validation_living_gripper.json',
                                 '--steps', '20'], 180),
             ('gripper_observer', [sys.executable, 'scripts/smoke_gripper_observer.py'], 180),
+            ('nature_observer', [sys.executable, 'scripts/smoke_nature_observer.py'], 180),
             ('grasp_momentum', [sys.executable, 'scripts/smoke_grasp_momentum.py'], 180),
             ('gyro_spin', [sys.executable, 'scripts/smoke_gyro_spin.py'], 180),
             ('grasp_energy', [sys.executable, 'scripts/smoke_grasp_energy.py'], 180),

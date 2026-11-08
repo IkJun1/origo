@@ -87,7 +87,7 @@ def test_visual_request_budgets_and_offline_interface():
     with pytest.raises(ValueError):observer_scene(sim,extent_m=float('nan'))
     assert sim.to_dict()==snap
     for name in ('id="world"','id="playButton"','id="pauseButton"',
-                 'id="speed"','id="stepButton"',
+                 'id="speed"','id="slowerButton"','id="fasterButton"','id="stepButton"',
                  '/api/tick','/api/scene3d','getContext("webgl"'):
         assert name in PAGE
     for speed in ('.25','.5','1','2','4','8'):
