@@ -21,7 +21,7 @@ from systema.mechanics import Body
 from systema.world import World, REGION_SIZE
 
 
-def demo(output: Path) -> dict:
+def demo(output: Path, *, local_transport: bool = False) -> dict:
     world=World(seed=704)
     world.enable_terrain(cell_m=32.,amplitude_m=3.,base_height_m=0.)
     world.add_body(Body('falling-probe',(20.,20.,10.)))
@@ -50,7 +50,7 @@ def demo(output: Path) -> dict:
     runtime=ActiveRegionFieldWorld(world,surface,soil,heat,gas)
     old_z=float(runtime.world.mechanics.bodies['falling-probe'].position[2])
     initial_time=runtime.world.time
-    report=runtime.advance(.2,physics_step=.01)
+    report=runtime.advance(.2,physics_step=.01,local_transport=local_transport)
     new_z=float(runtime.world.mechanics.bodies['falling-probe'].position[2])
     if not new_z<old_z or not math.isclose(report['world_time_after_s'],initial_time+.2):
         raise AssertionError('CPU World dynamics/time not advanced in boundary batch')
@@ -68,8 +68,8 @@ def demo(output: Path) -> dict:
     resumed=ActiveRegionFieldWorld.from_dict(snap)
     if resumed.to_dict()!=snap:
         raise AssertionError('checkpoint did not round-trip')
-    after_a=runtime.advance(.1)
-    after_b=resumed.advance(.1)
+    after_a=runtime.advance(.1,local_transport=local_transport)
+    after_b=resumed.advance(.1,local_transport=local_transport)
     if runtime.to_dict()!=resumed.to_dict() or after_a!=after_b:
         raise AssertionError('checkpoint continuation diverged')
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -83,6 +83,7 @@ def demo(output: Path) -> dict:
         region_count=len(surface),
         tile_dx_m=dx,
         first_step_s=.2,
+        local_internal_transport=local_transport,
         probe_initial_height_m=old_z,
         probe_first_step_height_m=new_z,
         final_world_time_s=runtime.world.time,
