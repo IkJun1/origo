@@ -141,3 +141,13 @@ Chrono 10, Newton, Cantera를 별도로 검증합니다. Actions의 성공은
 사용자 macOS ARM64의 SWIG 바인딩/경계나 대규모 계산·현실
 실험 정확도는 별개입니다. 실패한 작업의 로그 하단은
 Actions 콘솔에도 출력되고 전체 ZIP도 아티팩트에 보관됩니다.
+
+
+## v0.43–v0.52 신규 전 영역 스모크
+
+전체 프로필은 sediment_terrain, soil_excavation, snow_melt,
+proprioception, ballistic_ccd, contact_soil, transaction_batch,
+snow_thermal, voxel_dda, plant_shadow 작업을 실행합니다.
+CI 성공은 등록된 작은 테스트 범위에서의 실행·내부 보존을 뜻하며
+현실 실험 정확도·대규모 세계 장기 안정성 또는 모든 플랫폼
+일관성의 검증을 뜻하지 않습니다.
