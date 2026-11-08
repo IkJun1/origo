@@ -142,6 +142,7 @@ def main():
             ('voxel_vision', [sys.executable, 'scripts/smoke_voxel_vision.py'], 180),
             ('terrain_glb', [sys.executable, 'scripts/smoke_terrain_glb.py'], 180),
             ('plant_colliders', [sys.executable, 'scripts/smoke_plant_colliders.py'], 180),
+            ('regional_climate', [sys.executable, 'scripts/smoke_regional_climate.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

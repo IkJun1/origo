@@ -31,6 +31,7 @@ from .animal_physics import PhysicalAnimalState, SPECIES_BODY
 from .grazing import GrazingLink
 from .plant_colliders import (PlantColliderLink, build_plant_solid,
                               DRY_BIOMASS_CARBON_FRACTION)
+from .climate_boundary import RegionalClimateBoundary
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
 from .acoustic_sources import AcousticSourceLink
@@ -112,6 +113,8 @@ class CoupledSimulator:
         self.local_plants:PlantPopulation|None=None
         self.plant_colliders:dict[str,PlantColliderLink]={}
         self.hydrologic_cycle:HydrologicCycle|None=None
+        self.regional_climate:RegionalClimateBoundary|None=None
+        self.local_insolation=1.
         self.circuit:DCCircuit|None=None
         self.circuit_heat_map:dict[int,str]={}
         self.water_origin_xy=(0.,0.)
@@ -466,6 +469,31 @@ class CoupledSimulator:
                 current.effective_mass_kg=replacement.effective_mass_kg
                 current.revision+=1
                 self.world.refresh_body_geometry(link.body_id)
+
+    def bind_regional_climate(self,region_x,region_y,*,rainfall_scale=1.,
+                              insolation_scale=1.,temperature_offset_k=0.):
+        """Drive actual local water/plant fields from the deterministic World
+        region/day climate, without creating an infinite rainfall source.
+        """
+        if self.hydrologic_cycle is None or self.local_plants is None:
+            raise RuntimeError('regional climate requires finite water cycle and plants')
+        if self.regional_climate is not None:
+            raise ValueError('regional climate is already bound')
+        driver=RegionalClimateBoundary(region_x,region_y,rainfall_scale,
+                                       insolation_scale,temperature_offset_k)
+        driver.sample(self.world.seed,self.world.time)  # prevalidate
+        self.regional_climate=driver
+        return driver
+
+    def _regional_climate_step(self):
+        if self.regional_climate is None:
+            return
+        if self.hydrologic_cycle is None or self.local_plants is None:
+            raise RuntimeError('regional climate lost its finite forcing owners')
+        sample=self.regional_climate.sample(self.world.seed,self.world.time)
+        self.ambient_k=sample['ambient_k']
+        self.local_insolation=sample['insolation']
+        self.hydrologic_cycle.rainfall_rate_m_s=sample['rain_m_s']
 
     def register_local_plants(self, atmospheric_carbon_kg=100.):
         """Separate finite-carbon individual ecology; no aggregate biomass duplication."""
@@ -1586,7 +1614,8 @@ class CoupledSimulator:
             amount=self.soil_water.infiltrate(self.water,dt)
             self.diagnostics.soil_infiltrated_m3+=amount
             if self.local_plants is not None:
-                flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k)
+                flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k,
+                                            insolation=self.local_insolation)
                 self.diagnostics.plant_carbon_assimilated_kg+=flux['assimilated_kg']
                 self.diagnostics.plant_water_transpired_m3+=flux['transpired_m3']
                 self._sync_plant_colliders()
@@ -1693,6 +1722,8 @@ class CoupledSimulator:
             field.required_substeps(dt)
         for field in self.acoustic_wavefields.values():
             field.required_substeps(dt)
+        if self.regional_climate is not None:
+            self._run_stage('regional_climate',self._regional_climate_step)
         self._run_stage('circuit',self._circuit_step,dt)
         self._run_stage('water_soil_plants',self._water_step,dt)
         self._run_stage('thermal_first',self._thermal_step,dt*.5)
@@ -1735,6 +1766,8 @@ class CoupledSimulator:
         return dict(version=11,world=self.world.to_dict(),
                     soil_water=None if self.soil_water is None else self.soil_water.to_dict(),
                     hydrologic_cycle=None if self.hydrologic_cycle is None else self.hydrologic_cycle.to_dict(),
+                    regional_climate=None if self.regional_climate is None else self.regional_climate.to_dict(),
+                    local_insolation=self.local_insolation,
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
                     plant_colliders={key:link.to_dict() for key,link in self.plant_colliders.items()},
                     physical_animals={key:value.to_dict() for key,value in self.physical_animals.items()},
@@ -1827,6 +1860,13 @@ class CoupledSimulator:
         x.circuit_heat_map={int(k):v for k,v in d.get('circuit_heat_map',{}).items()}
         x.diagnostics=CouplingDiagnostics(**d.get('diagnostics',{}))
         x.ambient_k=d.get('ambient_k',293.15)
+        x.local_insolation=float(d.get('local_insolation',1.))
+        if not math.isfinite(x.local_insolation) or x.local_insolation<0:
+            raise ValueError('invalid local climate insolation')
+        if d.get('regional_climate') is not None:
+            if x.hydrologic_cycle is None or x.local_plants is None:
+                raise ValueError('regional climate snapshot requires finite water and plant owners')
+            x.regional_climate=RegionalClimateBoundary.from_dict(d['regional_climate'])
         x.heat_fields={k:HeatField3D.from_dict(v) for k,v in d.get('heat_fields',{}).items()}
         x.electro_fields={k:ElectrostaticField3D.from_dict(v) for k,v in d.get('electro_fields',{}).items()}
         x.maxwell_fields={k:PeriodicMaxwell3D.from_dict(v) for k,v in d.get('maxwell_fields',{}).items()}
