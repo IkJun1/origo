@@ -270,6 +270,30 @@ class World:
         if self.time!=0:raise ValueError('cannot seed region after world clock advances')
         self.regional_flux.seed(region,resource,quantity)
 
+    def schedule_region_diffusion(self, *, resource, volumes_m3, diffusivity_m2_s,
+                                  interface_area_m2, center_spacing_m, duration_s):
+        """Atomically plan physical passive diffusion on the current World day.
+
+        The referenced regional ledger is retained across successful commits;
+        pending transfers from earlier days are applied to a copy before new
+        fluxes are calculated. No world or ledger state is altered on failure.
+        Inventories here are intentionally separate from ecological stores.
+        """
+        from .region_transport import schedule_passive_diffusion
+        day=int(self.time//DAY)
+        candidate=RegionalFluxLedger.from_dict(self.regional_flux.to_dict())
+        candidate.catch_up(day)
+        planned=schedule_passive_diffusion(
+            candidate,resource=resource,volumes_m3=volumes_m3,
+            diffusivity_m2_s=diffusivity_m2_s,
+            interface_area_m2=interface_area_m2,
+            center_spacing_m=center_spacing_m,duration_s=duration_s)
+        self.regional_flux.balances=candidate.balances
+        self.regional_flux.pending=candidate.pending
+        self.regional_flux.current_day=candidate.current_day
+        self.regional_flux.applied_ids=candidate.applied_ids
+        return planned
+
     def schedule_region_transfer(self,source,target,resource,quantity,day,transfer_id):
         if day<int(self.time//DAY):raise ValueError('cannot schedule past regional transfer')
         return self.regional_flux.plan(source,target,resource,quantity,day,transfer_id)
