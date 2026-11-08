@@ -419,3 +419,30 @@ def test_posix_lock_serializes_an_actual_child_process(tmp_path):
         if child is not None and child.poll() is None:
             child.kill()
             child.communicate()
+
+
+
+def test_manifest_replace_failure_keeps_old_world_and_recoverable_orphans(tmp_path,monkeypatch):
+    import os
+    from pathlib import Path
+
+    store,reference=disk_and_reference(tmp_path)
+    old_manifest=store.manifest_path.read_bytes()
+    old_snapshot=store.materialized_snapshot()
+    original_replace=os.replace
+    def fail_only_manifest(src,dst):
+        if Path(dst)==store.manifest_path:
+            raise OSError('simulated power loss before manifest replace')
+        return original_replace(src,dst)
+    with monkeypatch.context() as patch:
+        patch.setattr(os,'replace',fail_only_manifest)
+        with pytest.raises(OSError,match='power loss'):
+            store.advance(.025)
+    assert store.manifest_path.read_bytes()==old_manifest
+    assert store.materialized_snapshot()==old_snapshot
+    recovered=DiskBackedRegionWorld.load(store.root)
+    assert recovered.materialized_snapshot()==reference.to_dict()
+    orphan=recovered.garbage_collect(dry_run=True)
+    assert orphan['orphan_blob_count']>=1
+    recovered.garbage_collect(dry_run=False)
+    assert DiskBackedRegionWorld.load(store.root).materialized_snapshot()==old_snapshot
