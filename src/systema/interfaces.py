@@ -28,7 +28,7 @@ class BodyPort:
     def observe(self,camera:Camera,audio_duration=.05,audio_sample_rate=4000):
         body=self.world.mechanics.bodies[self.id]
         rgb=camera.render(self.world.mechanics.bodies.values(),self.world.mechanics.ground_z,
-                          terrain=self.world.terrain)
+                          terrain=self.world.terrain,geometry=self.world.geometry)
         times=self.world.time+np.arange(round(audio_duration*audio_sample_rate))/audio_sample_rate
         aud=self.world.acoustics.pressure_at(body.position,times,list(self.world.mechanics.bodies.values()))
         impulses=np.array([c.impulse for c in self.world.mechanics.last_contacts if c.a==self.id or c.b==self.id],dtype=float)

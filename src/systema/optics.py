@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 from .vec import normalized,v3
 from .materials import get_material
+from .voxel_vision import cast_voxel_rays
 
 
 def refract(incident,normal,n1,n2):
@@ -39,7 +40,7 @@ class Camera:
         u=(2*(x+.5)/self.width-1)*scale*aspect
         v=(1-2*(y+.5)/self.height)*scale
         return normalized_grid(f+u[...,None]*right+v[...,None]*up)
-    def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1),*,terrain=None):
+    def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1),*,terrain=None,geometry=None):
         # A zero-relief world is an exact infinite plane: do not introduce
         # an artificial visibility horizon or ray-march error in this case.
         if (terrain is not None and terrain.amplitude_m==0. and
@@ -60,6 +61,16 @@ class Camera:
             ground=(tg>1e-6)&np.isfinite(tg)
             d[ground]=tg[ground];rgb[ground]=[94,116,73];normal[ground]=[0,0,1]
         for b in bodies:
+            solid=(geometry.get(b.id) if geometry is not None else None)
+            if solid is not None:
+                distances,normals,colors=cast_voxel_rays(origin,rays.reshape(-1,3),b,solid)
+                hit=distances.reshape(shape)<d
+                if hit.any():
+                    distance_map=distances.reshape(shape)
+                    d[hit]=distance_map[hit]
+                    normal[hit]=normals.reshape((*shape,3))[hit]
+                    rgb[hit]=colors.reshape((*shape,3))[hit]
+                continue
             center=np.asarray(b.position,dtype=float)
             oc=origin-center
             bc=np.sum(rays*oc,axis=-1)
@@ -144,8 +155,8 @@ class Camera:
             prev_t[others]=t
             prev_gap[others]=gap[~crossing]
 
-    def save(self,bodies,path,ground_z=0.,*,terrain=None):
-        Image.fromarray(self.render(bodies,ground_z,terrain=terrain)).save(path)
+    def save(self,bodies,path,ground_z=0.,*,terrain=None,geometry=None):
+        Image.fromarray(self.render(bodies,ground_z,terrain=terrain,geometry=geometry)).save(path)
         return path
 
 def abs_grid(a):return np.abs(a)
