@@ -282,7 +282,7 @@ function build(){
  for(var b of latest.bodies){
  var loc=local(b.position),col=rgb(b.color);
  if(b.kind==="animal"){deer(b);continue;}
- if(b.id==="explorer_avatar"){explorerSilhouette(b);continue;}
+ if(b.id==="explorer_avatar"){if(viewMode!=="character")explorerSilhouette(b);continue;}
  if(b.mesh){
  var verts=b.mesh.vertices,tri=b.mesh.triangles,colors=b.mesh.triangle_colors;
  for(var z=0;z<tri.length;z++){var row=tri[z];triangle(
@@ -400,7 +400,13 @@ function nudgeSpeed(direction){
 }
 $("slowerButton").addEventListener("click",function(){nudgeSpeed(-1);});
 $("fasterButton").addEventListener("click",function(){nudgeSpeed(1);});
-async function action(url,payload){stop();try{await post(url,payload);await refreshScene();}catch(e){error(e);}}
+async function action(url,payload){
+ try{
+  await command(url,payload);
+  await refreshScene();
+  $("error").textContent="";
+ }catch(e){error(e);}
+}
 $("stepButton").onclick=function(){action("/api/step",{seconds:.1});};
 $("moveDeer").onclick=function(){action("/api/goal",{animal_id:"deer_1",target_xy:[65.5,62.5]});};
 $("pushStone").onclick=function(){action("/api/force",{id:"stone",force:[0,120,120]});};
@@ -411,23 +417,187 @@ $("verifyGrip").onclick=function(){action("/api/replay",{});};
 $("saveButton").onclick=function(){action("/api/checkpoint",{});};
 $("restoreButton").onclick=function(){action("/api/restore",{});};
 $("resetButton").onclick=function(){action("/api/reset",{});};
-$("resetCamera").onclick=function(){pivot=[0,0,0];yaw=-.91;pitch=.58;distance=31;render();};
+$("resetCamera").onclick=function(){
+ yaw=-.91;pitch=viewMode==="character"?0:.58;distance=46;
+ pivot=[0,0,0];smoothHead=null;render();
+};
 $("showSensor").onclick=function(){fallback.style.display=fallback.style.display==="block"?"none":"block";$("camera").src="/api/camera?nonce="+Date.now();};
+
+// F switches from free observer to the actual explorer's first-person view.
+// The humanoid drawn while observing is a proxy for the spherical rigid body.
+function switchView(){
+ if(viewMode==="observer"){
+  if(!latest||!latest.explorer_id){
+   $("error").textContent="이 장면에는 조작 가능한 캐릭터가 없습니다. 기본 nature 장면을 사용하세요.";
+   return;
+  }
+  viewMode="character";pitch=0.;distance=5.6;smoothHead=null;
+  canvas.classList.add("character");
+  document.querySelector(".stage").classList.add("characterMode");
+  $("viewSwitch").textContent="F · 관찰자 시점";
+  $("viewSwitch").classList.add("active");
+  $("viewModeName").textContent="CHARACTER";
+  $("viewLabel").textContent="· 캐릭터 1인칭";
+  $("viewportHelp").textContent="클릭해 마우스 시선 고정 · Esc 해제";
+  $("playHint").textContent="WASD 캐릭터 이동 · 마우스 시선 · E 밀기 · Space 점프 · F 관찰자";
+  play();
+ }else{
+  viewMode="observer";pitch=.58;distance=46;smoothHead=null;
+  if(document.pointerLockElement===canvas&&document.exitPointerLock)document.exitPointerLock();
+  canvas.classList.remove("character");
+  document.querySelector(".stage").classList.remove("characterMode");
+  $("viewSwitch").textContent="F · 캐릭터 시점";
+  $("viewSwitch").classList.remove("active");
+  $("viewModeName").textContent="OBSERVER";
+  $("viewLabel").textContent="· 관찰자 모드";
+  $("viewportHelp").textContent="드래그: 자유 회전 · WASD: 시점 이동";
+  $("playHint").textContent="재생 중에도 물체를 조작할 수 있습니다. 관찰자 이동은 월드 시간을 변경하지 않습니다.";
+  Object.keys(pressed).forEach(function(k){pressed[k]=false;});
+ }
+ build();render();
+}
+$("viewSwitch").addEventListener("click",switchView);
+
+function movement(){
+ var forward=[-Math.cos(yaw),-Math.sin(yaw)];
+ var right=[-forward[1],forward[0]];
+ var x=(pressed["KeyW"]?1:0)-(pressed["KeyS"]?1:0);
+ var y=(pressed["KeyD"]?1:0)-(pressed["KeyA"]?1:0);
+ var direction=[forward[0]*x+right[0]*y,forward[1]*x+right[1]*y];
+ var length=Math.hypot(direction[0],direction[1]);
+ return length>1e-8?direction.map(function(v){return v/Math.max(1,length);}):[0,0];
+}
+function explorerBody(){
+ if(!latest||!latest.explorer_id)return null;
+ return latest.bodies.find(function(b){return b.id===latest.explorer_id;})||null;
+}
+function interact(){
+ if(viewMode!=="character")return;
+ var avatar=explorerBody();
+ if(!avatar){$("error").textContent="캐릭터 물리 상태를 불러올 수 없습니다.";return;}
+ var direction=[-Math.cos(yaw),-Math.sin(yaw)];
+ var candidates=latest.bodies.filter(function(b){
+  if(b.static||b.id===avatar.id||b.kind==="animal"||b.id==="observer")return false;
+  var dx=b.position[0]-avatar.position[0],dy=b.position[1]-avatar.position[1],
+      dz=b.position[2]-avatar.position[2],distance=Math.hypot(dx,dy,dz);
+  return distance<avatar.radius_m+b.radius_m+1.55 &&
+    distance>.001 &&
+    (dx*direction[0]+dy*direction[1])/Math.max(.001,Math.hypot(dx,dy))>.47;
+ }).sort(function(a,b){
+  return Math.hypot.apply(null,sub(a.position,avatar.position))-
+         Math.hypot.apply(null,sub(b.position,avatar.position));
+ });
+ if(!candidates.length){
+  $("error").textContent="밀 수 있는 물체가 정면 1.6m 안에 없습니다. 가까이 이동하세요.";
+  return;
+ }
+ action("/api/interact",{target_id:candidates[0].id,direction:direction});
+}
+// Browser shortcuts do not leak to forms or change the scientific time
+// without an explicit physical action. Releasing keys on blur prevents drift.
+window.addEventListener("keydown",function(e){
+ if(e.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+ if(["KeyW","KeyA","KeyS","KeyD","Space","KeyF","KeyE"].includes(e.code)){
+  e.preventDefault();
+ }
+ if(e.code==="KeyF"&&!e.repeat){switchView();return;}
+ if(e.code==="KeyE"&&!e.repeat){interact();return;}
+ if(e.code==="Space"&&!e.repeat&&viewMode==="character"){
+  jumpPending=true;
+ }
+ if(["KeyW","KeyA","KeyS","KeyD"].includes(e.code)){
+  pressed[e.code]=true;
+  if(viewMode==="character"&&paused)play();
+ }
+});
+window.addEventListener("keyup",function(e){pressed[e.code]=false;});
+window.addEventListener("blur",function(){
+ Object.keys(pressed).forEach(function(k){pressed[k]=false;});
+ jumpPending=false;
+});
 var dragging=false,start=[0,0];
-canvas.addEventListener("pointerdown",function(e){dragging=true;start=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener("pointerdown",function(e){
+ dragging=true;start=[e.clientX,e.clientY];
+ if(viewMode==="character"&&canvas.requestPointerLock){
+  canvas.requestPointerLock();
+ }else canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener("pointerup",function(){dragging=false;});
 canvas.addEventListener("pointercancel",function(){dragging=false;});
-canvas.addEventListener("pointermove",function(e){if(!dragging)return;var dx=e.clientX-start[0],dy=e.clientY-start[1];start=[e.clientX,e.clientY];
- yaw-=dx*.007;pitch=Math.min(1.45,Math.max(.12,pitch+dy*.006));render();});
-canvas.addEventListener("wheel",function(e){e.preventDefault();distance=Math.min(95,Math.max(2.3,distance*Math.exp(e.deltaY*.001)));render();},{passive:false});
-async function continuousTick(seconds){busy=true;$("progress").style.display="block";
- try{await post("/api/tick",{seconds:seconds});await refreshScene();}
- catch(e){error(e);}
- finally{busy=false;$("progress").style.display="none";lastActionWall=performance.now();}}
+function rotateFromPointer(dx,dy){
+ yaw-=dx*.0044;
+ pitch=Math.max(viewMode==="character"?-1.2:.07,
+                Math.min(viewMode==="character"?1.2:1.48,pitch+dy*.0044));
+}
+canvas.addEventListener("pointermove",function(e){
+ if(document.pointerLockElement===canvas||dragging){
+  var dx=document.pointerLockElement===canvas?e.movementX:e.clientX-start[0];
+  var dy=document.pointerLockElement===canvas?e.movementY:e.clientY-start[1];
+  rotateFromPointer(dx,dy);
+  start=[e.clientX,e.clientY];
+ }
+});
+document.addEventListener("pointerlockchange",function(){
+ if(document.pointerLockElement!==canvas)dragging=false;
+});
+canvas.addEventListener("wheel",function(e){
+ e.preventDefault();
+ if(viewMode==="observer")distance=Math.min(180,Math.max(4,distance*Math.exp(e.deltaY*.0009)));
+},{passive:false});
+async function continuousTick(seconds){
+ busy=true;$("progress").style.display="block";
+ try{
+  var move=movement();
+  if(viewMode==="character"&&latest&&latest.explorer_id){
+   // Drive and tick must not both step the World in the same frame.
+   // Including a zero-vector releases horizontal momentum smoothly.
+   await command("/api/drive",{seconds:Math.min(.08,Math.max(.01,seconds)),
+                             move:move,jump:jumpPending});
+   jumpPending=false;
+  }else{
+   await command("/api/tick",{seconds:seconds});
+  }
+  await refreshScene();
+ }catch(e){
+  error(e);
+  // A failed simulation tick is different from a failed user interaction.
+  // Do not retry an invalid physical step indefinitely.
+  paused=true;setStatus();
+ }finally{
+  busy=false;$("progress").style.display="none";lastActionWall=performance.now();
+ }
+}
+function updateCamera(now){
+ var dt=Math.min(.05,Math.max(0,(now-frameWall)/1000));
+ frameWall=now;
+ var avatar=explorerBody();
+ if(viewMode==="character"&&avatar){
+  var head=add(local(avatar.position),[0,0,1.17]);
+  if(!smoothHead)smoothHead=head.slice();
+  var smoothing=1-Math.exp(-dt*11);
+  for(var i=0;i<3;i++)smoothHead[i]+=(head[i]-smoothHead[i])*smoothing;
+ }else{
+  var move=movement();
+  var speed=14*dt;
+  pivot[0]=Math.min(55,Math.max(-55,pivot[0]+move[0]*speed));
+  pivot[1]=Math.min(55,Math.max(-55,pivot[1]+move[1]*speed));
+  if(selection&&latest){
+   var selected=latest.bodies.find(function(b){return b.id===selection;});
+   if(selected){
+    var actual=local(selected.position),alpha=1-Math.exp(-dt*7);
+    for(var i=0;i<3;i++)pivot[i]+=(actual[i]-pivot[i])*alpha;
+   }
+  }
+ }
+}
 function loop(now){
- if(!paused&&!busy&&!refreshing&&now-lastActionWall>160){
- var seconds=Math.min(1.0,Math.max(.00001,((now-lastActionWall)/1000)*Number($("speed").value)));
- lastActionWall=now;continuousTick(seconds);
+ updateCamera(now);
+ // Render at display cadence even though authenticated physics commits
+ // arrive at a slower rate: camera motion is no longer tied to HTTP latency.
+ render();
+ if(!paused&&!busy&&!refreshing&&now-lastActionWall>110){
+  var seconds=Math.min(.08,Math.max(.012,((now-lastActionWall)/1000)*Number($("speed").value)));
+  lastActionWall=now;continuousTick(seconds);
  }
  requestAnimationFrame(loop);
 }
