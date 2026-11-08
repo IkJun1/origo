@@ -35,6 +35,11 @@ def main(argv=None):
     tool_demo.add_argument('--work-j',type=float,default=1e8)
     timeline_demo=sub.add_parser('timeline-demo',help='replay audited physical interaction steps')
     timeline_demo.add_argument('--out',default='output/prototype_timeline.json')
+    living_gripper=sub.add_parser('living-gripper-demo',
+        help='run external gripper reflex in the finite full 3D ecosystem World')
+    living_gripper.add_argument('--out',default='output/living_gripper.json')
+    living_gripper.add_argument('--steps',type=int,default=20)
+    living_gripper.add_argument('--dt',type=float,default=.015)
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -118,6 +123,10 @@ def main(argv=None):
         path.write_text(json.dumps(timeline.export(include_initial=True),
                                    indent=2,allow_nan=False),encoding='utf-8')
         print(json.dumps(verified,indent=2))
+    elif args.cmd=='living-gripper-demo':
+        from .living_gripper_demo import run_living_gripper
+        print(json.dumps(run_living_gripper(args.out,steps=args.steps,dt=args.dt),
+                         indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()
