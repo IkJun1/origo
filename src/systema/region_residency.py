@@ -314,6 +314,81 @@ class PagedRegionFieldWorld:
                     required.update(k for k in (a,b) if k in self.archives)
         return required
 
+    def set_focus_residency(
+        self, observer_positions_m, *, active_radius_chunks=0,
+        background_radius_chunks=1, dormant_radius_chunks=3,
+        protect_physical_bodies=True,
+    ) -> dict:
+        """Atomically recompute storage modes around 3D observer positions.
+
+        Chebyshev chunk distances are on the shared 128m World grid. An
+        already-registered World rigid body always protects its region from
+        being paged (when that region has active field owners). This method
+        moves physical inventories without advancing World.time; no region
+        is implicitly created and no physics is skipped during advance().
+        """
+        if not isinstance(observer_positions_m,(tuple,list)) or not observer_positions_m:
+            raise ValueError('one or more 3D observer positions are required')
+        radii=(active_radius_chunks,background_radius_chunks,
+               dormant_radius_chunks)
+        if (any(type(r) is not int or not 0<=r<64 for r in radii)
+            or not radii[0]<=radii[1]<=radii[2]):
+            raise ValueError('invalid residency radius ordering/budget')
+        if type(protect_physical_bodies) is not bool:
+            raise ValueError('physical body protection must be bool')
+        centers=[]
+        for point in observer_positions_m:
+            if (not isinstance(point,(tuple,list,np.ndarray)) or len(point)!=3 or
+                any(not isinstance(n,(int,float,np.integer,np.floating)) or
+                    isinstance(n,(bool,np.bool_)) or not math.isfinite(float(n))
+                    for n in point)):
+                raise ValueError('observer coordinates must be finite 3D metres')
+            centers.append(self.runtime.world.chunk_of(point))
+        protected=set()
+        if protect_physical_bodies:
+            for body in self.runtime.world.mechanics.bodies.values():
+                region=self.runtime.world.chunk_of(body.position)
+                if region in self.modes:
+                    protected.add(region)
+        desired={}
+        for key in sorted(self.modes):
+            distance=min(max(abs(key[0]-cx),abs(key[1]-cy))
+                         for cx,cy in centers)
+            if key in protected or distance<=active_radius_chunks:
+                target='ACTIVE'
+            elif distance<=background_radius_chunks:
+                target='BACKGROUND'
+            elif distance<=dormant_radius_chunks:
+                target='DORMANT'
+            else:
+                target='UNLOADED'
+            desired[key]=target
+        if not any(v in RESIDENT for v in desired.values()):
+            raise ValueError('no registered field region within observer residency radii')
+        candidate=type(self).from_dict(self.to_dict())
+        # Wake new residents before archiving old ones so the last-resident
+        # safeguard never forces an unsafe transient empty runtime.
+        for key in sorted(desired):
+            if desired[key] in RESIDENT and candidate.modes[key] in PAGED:
+                candidate._wake(key,desired[key])
+        for key in sorted(desired):
+            if desired[key] in PAGED and candidate.modes[key] in RESIDENT:
+                candidate._park(key,desired[key])
+        for key in sorted(desired):
+            candidate.modes[key]=desired[key]
+        candidate._validate()
+        self.runtime=candidate.runtime
+        self.modes=candidate.modes
+        self.archives=candidate.archives
+        return dict(world_time_s=self.runtime.world.time,
+                    observer_region_centers=[list(p) for p in centers],
+                    protected_body_regions=[list(p) for p in sorted(protected)],
+                    active=sum(v=='ACTIVE' for v in desired.values()),
+                    background=sum(v=='BACKGROUND' for v in desired.values()),
+                    dormant=sum(v=='DORMANT' for v in desired.values()),
+                    unloaded=sum(v=='UNLOADED' for v in desired.values()),
+                    physical_state_changed=False)
+
     def _materialize_all(self):
         for key in sorted(self.archives):
             self._wake(key, 'ACTIVE')
