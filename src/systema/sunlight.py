@@ -45,7 +45,7 @@ def light_factors(world,plants,boundary,plant_colliders=()):
     direction=np.asarray(boundary.sun_direction_xyz,dtype=float)
     far=boundary.max_distance_m
     blocked_fraction=boundary.diffuse_fraction
-    linked=set(plant_colliders)
+    linked=dict(plant_colliders)
     result={}
     for name,plant in sorted(plants.items()):
         start=np.asarray(plant.position_m,dtype=float)+np.array([0,0,.15])
