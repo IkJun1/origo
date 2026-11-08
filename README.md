@@ -1,5 +1,7 @@
 # 인간시뮬레이션 — System A
 
+> **최종 개발/완료 기준(SA-1.0):** [`docs/SYSTEM_A_FINAL_ACCEPTANCE.md`](docs/SYSTEM_A_FINAL_ACCEPTANCE.md) — 12개 영역·48개 승인 게이트 + 10개 통합 시나리오. 완료 표시는 [`docs/SYSTEM_A_ACCEPTANCE_EVIDENCE.json`](docs/SYSTEM_A_ACCEPTANCE_EVIDENCE.json)에 검증 증거가 있을 때만 허용한다. `docs/MASTER_MILESTONES.md`와 `docs/STATUS.md`는 중간 개발 기록이며 이 고정 목표를 대체하지 않는다.
+
 > **통합 개발 산출물 v0.70 / 3D 자연환경 관찰과 재생·일시정지·배속을 지원하는 축약 다중물리 연구용 구현.**
 >
 > **중요:** 이 패키지는 8개 물리 분야의 일부 현상을 실제 계산하는 **연결된 CPU 레퍼런스**이며, 합의한 **현실 수준의 범용 3D 다중물리 세계가 완성되었다는 의미는 아닙니다.** `docs/STATUS.md`에 구현/검증/미구현을 구분했습니다. 아직 충족되지 않은 부분은 임의로 요구사항에서 제외하지 않았습니다.

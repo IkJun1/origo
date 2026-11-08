@@ -12,6 +12,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e '.[test,visualize]'
+      - run: python scripts/check_final_acceptance.py
       - run: python -m pytest -q
       - run: python scripts/validate_numeric.py
       - run: python scripts/validate_advanced_numeric.py
