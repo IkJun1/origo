@@ -423,7 +423,19 @@ class Mechanics:
                     b.force[:]=0;b.torque[:]=0;continue
                 b.velocity+=(self.gravity+b.force/b.mass)*h
                 b.position+=b.velocity*h
-                b.angular_velocity+=b.inv_inertia_world @ b.torque*h
+                # The world-frame Euler equation for a rotated nonspherical
+                # solid is I*omega_dot = torque - omega x (I*omega).
+                # Omitting the gyroscopic term creates angular momentum from
+                # nothing as an asymmetric voxel rotates in empty space.
+                # Spheres keep the old isotropic fast path.
+                if b.inertia_local is None:
+                    b.angular_velocity+=b.inv_inertia_world @ b.torque*h
+                else:
+                    inertia=b.inertia_world
+                    gyroscopic=np.cross(b.angular_velocity,
+                                       inertia@b.angular_velocity)
+                    b.angular_velocity+=np.linalg.solve(
+                        inertia,b.torque-gyroscopic)*h
                 # rotation quaternion qdot = 0.5 * [0, omega] * q
                 w,x,y,z=b.orientation;wx,wy,wz=b.angular_velocity
                 dq=.5*np.array([-wx*x-wy*y-wz*z,
