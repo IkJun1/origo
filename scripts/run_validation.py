@@ -171,6 +171,8 @@ def main():
             ('grasp_energy', [sys.executable, 'scripts/smoke_grasp_energy.py'], 180),
             ('motor_work', [sys.executable, 'scripts/smoke_motor_work.py'], 180),
             ('contact_energy', [sys.executable, 'scripts/smoke_contact_energy.py'], 180),
+            ('physics_audit', [sys.executable, '-m', 'systema', 'physics-audit',
+                               '--out', 'output/validation_physics_audit.json'], 180),
             ('gripper_tactile', [sys.executable, 'scripts/smoke_gripper_tactile.py'], 180),
             ('cooperative_grip', [sys.executable, '-m', 'systema', 'cooperative-grip-demo',
                                   '--steps', '30'], 180),
