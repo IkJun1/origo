@@ -38,12 +38,18 @@ def exchange_active_region_water(
 
     candidate_surface = {}
     candidate_soil = {}
+    seen_surface = set()
+    seen_soil = set()
     pitch = None
     for key in surface_grids:
         surface = surface_grids[key]
         soil = soil_grids[key]
         if not isinstance(surface, SurfaceWater) or not isinstance(soil, SoilWaterGrid):
             raise ValueError('wrong regional surface/soil owner type')
+        if id(surface) in seen_surface or id(soil) in seen_soil:
+            raise ValueError('a water owner cannot be assigned to multiple active regions')
+        seen_surface.add(id(surface))
+        seen_soil.add(id(soil))
         if soil.water_m3.shape != surface.depth.shape:
             raise ValueError('incompatible soil and surface-water grid shapes')
         candidate_surface[key] = SurfaceWater(
