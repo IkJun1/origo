@@ -1,0 +1,55 @@
+name: system-a-native-chrono
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'pyproject.toml'
+      - '.github/workflows/native-chrono.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrono-linux:
+    name: PyChrono 10.0 Linux smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native PyChrono in isolated micromamba environment
+        uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: system-a-chrono
+          create-args: >-
+            -c conda-forge
+            -c projectchrono
+            python=3.12
+            pychrono=10.0.0
+            pip
+          cache-downloads: true
+      - name: Install project for smoke tests
+        run: |
+          python -m pip install -e '.[test,visualize]'
+          python - <<'PY'
+          import sys
+          import pychrono
+          print('Python:', sys.version)
+          print('PyChrono:', pychrono.__file__)
+          PY
+      - name: Run complete project validation with actual PyChrono
+        run: python scripts/run_validation.py --profile full
+      - name: Preserve validation ZIP even on failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrono-linux-validation
+          path: verification_results/verification_results_*.zip
+          if-no-files-found: warn
+          retention-days: 14
