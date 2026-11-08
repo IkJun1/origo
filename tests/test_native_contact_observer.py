@@ -4,7 +4,7 @@ import sys
 import math
 import numpy as np
 import pytest
-from systema.native_contacts import NativeContactObservation,decode_contact
+from systema.native_contacts import NativeContactObservation,decode_contact,create_reporter
 from systema.world import World
 from systema.mechanics import Body
 from systema.coupling import CoupledSimulator
@@ -169,3 +169,41 @@ def test_coupled_advance_propagates_observe_only_mode(monkeypatch):
     assert sim.diagnostics.steps==2
     assert sim.diagnostics.mechanics_contacts==4
     assert world.time==pytest.approx(.04)
+
+
+def test_swig_reporter_saves_collector_failure_without_throwing_into_cpp():
+    api=contact_chrono()
+    def broken(*_):
+        raise LookupError('collector rejection')
+    reporter=create_reporter(api,broken)
+    # The SWIG bridge must see False, not an escaping Python exception.
+    assert reporter.OnReportContact('sample') is False
+    assert isinstance(reporter.callback_error,LookupError)
+    assert str(reporter.callback_error)=='collector rejection'
+    assert reporter.OnReportContact('another sample') is False
+
+
+def test_reporter_rethrows_original_failure_after_cpp_callback(monkeypatch):
+    world=make_world(monkeypatch)
+    container=world._native_runtime.backend.contact_container
+    container.bad_normal=True
+    original=container.ReportAllContacts
+    def assert_safe_bridge(reporter):
+        original(reporter)  # must return normally, even on malformed contact
+        assert isinstance(reporter.callback_error,ValueError)
+    container.ReportAllContacts=assert_safe_bridge
+    with pytest.raises(ValueError,match='nonfinite Chrono contact vector'):
+        world.step_mechanics(.01)
+    assert world._native_runtime.backend is None
+    assert world.native_contact_observations()==()
+
+
+def test_pychrono_cast_to_chbody_supports_proxy_contactables(monkeypatch):
+    world=make_world(monkeypatch)
+    backend=world._native_runtime.backend
+    backend.c.CastContactableToChBody=None  # newer API uses CastToChBody
+    backend.c.CastToChBody=lambda obj: obj.actual
+    class ContactableProxy:
+        def __init__(self,actual):self.actual=actual
+    assert backend._contact_body_id(ContactableProxy(backend.ground)) is None
+    assert backend._contact_body_id(ContactableProxy(backend.map['sphere']))=='sphere'

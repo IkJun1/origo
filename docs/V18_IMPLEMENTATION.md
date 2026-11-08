@@ -79,3 +79,30 @@ attempt to modify that package metadata.
 
 - Isolated CPU environment: **249/249 pytest**, basic numerical 11/11, advanced numerical 50/50; full validation **15/15 executed**; 7 optional native tasks skipped (including two newly added). ZIP generated with no runner failure.
 - The native code path is ready for Mac verification with the same one-command runner; real PyChrono callback and TSDA behavior is **not yet experimentally confirmed** for v0.18.
+
+
+## Apple Silicon native regression — 2026-11-08 (follow-up)
+
+User's full-profile validation archive `verification_results_20261108T043301Z.zip`
+was collected on macOS ARM64 with commit `a70f173ae7cdbbf1f4efcd5359c66654ebc2f0d3`.
+It reports **249/249 pytest passing**, **19/22 runner jobs passing**, and
+three crashed native jobs (`native_chrono`, `native_voxel_chrono`,
+`native_contact_chrono`; exit code -6). All three terminate from a
+`Swig::DirectorMethodException` in
+`ReportContactCallback.OnReportContact`. Native joints and World-only
+stepping pass. The archived log does not disclose the underlying Python
+exception, so a specific contact decoding/mapping failure cannot yet be
+established conclusively.
+
+Corrective change: the callback now captures any Python exception and
+returns `False` to SWIG, allowing Python to raise the original exception
+after `ReportAllContacts` returns. Also try the modern `CastToChBody`
+contactable downcast before the legacy `CastContactableToChBody`, with a
+named-body fallback for supported proxies. Added fake-binding regression
+tests for the protected exception boundary and the newer cast name.
+
+**Real PyChrono rerun required.** These changes prevent an ordinary
+collector exception from crossing SWIG and improve API compatibility;
+the Mac smoke jobs must run again to establish whether contact decoding
+now succeeds. Do not mark native contact support verified from unit
+tests alone. No change to the original 48 final acceptance criteria.

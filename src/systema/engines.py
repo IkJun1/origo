@@ -139,9 +139,19 @@ class ChronoCompoundBodies:
             raise RuntimeError('null Chrono contactable cannot be identified')
         # In SWIG the same native pointer may be wrapped in a fresh proxy.
         candidate=contactable
-        caster=getattr(self.c,'CastContactableToChBody',None)
-        if caster is not None:
-            candidate=caster(contactable)
+        # PyChrono exposes different downcast names across releases. SWIG
+        # contactable proxies may not themselves expose ChBody.GetName().
+        for cast_name in ('CastToChBody', 'CastContactableToChBody'):
+            caster=getattr(self.c,cast_name,None)
+            if not callable(caster):
+                continue
+            try:
+                casted=caster(contactable)
+            except (TypeError, ValueError):
+                continue  # Try the next API before rejecting the contact.
+            if casted is not None:
+                candidate=casted
+                break
         if candidate is None:
             raise RuntimeError('Chrono contactable is not a rigid body')
         for key, body in self.map.items():
@@ -149,9 +159,11 @@ class ChronoCompoundBodies:
                 return key
         if candidate is self.ground or candidate == self.ground:
             return None
-        if not hasattr(candidate,'GetName'):
-            raise RuntimeError('Chrono contactable cannot be mapped to World id')
-        name=str(candidate.GetName())
+        get_name=(getattr(candidate,'GetName',None) or
+                  getattr(candidate,'GetNameString',None))
+        if not callable(get_name):
+            raise RuntimeError('Chrono contactable cannot be mapped to World id; check PyChrono ChBody cast API')
+        name=str(get_name())
         if name=='__systema_ground__':return None
         if name not in self.map:
             raise RuntimeError('unknown Chrono contact body: '+name)
@@ -169,6 +181,10 @@ class ChronoCompoundBodies:
             raise RuntimeError('Chrono contact reporting vanished during step')
         before=len(buffer)
         self.contact_container.ReportAllContacts(reporter)
+        # Never let a collector error escape through a C++ SWIG director:
+        # the wrapper converts it to a process abort instead of a traceback.
+        if reporter.callback_error is not None:
+            raise reporter.callback_error
         if hasattr(self.contact_container,'GetNumContacts') and self.contact_container.GetNumContacts()>0 and before==len(buffer):
             raise RuntimeError('Chrono reports contacts, but callback returned none')
 

@@ -85,9 +85,19 @@ def create_reporter(chrono, collector):
     class Reporter(base):
         def __init__(self):
             super().__init__()
+            self.callback_error = None
 
         def OnReportContact(self, *args):
-            collector(*args)
+            # This is called by SWIG/C++. An escaping Python exception may
+            # terminate the entire process as Swig::DirectorMethodException.
+            # Stop scanning and re-raise on the Python side after returning.
+            if self.callback_error is not None:
+                return False
+            try:
+                collector(*args)
+            except BaseException as exc:
+                self.callback_error = exc
+                return False
             return True
 
     return Reporter()
