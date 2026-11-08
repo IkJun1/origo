@@ -122,6 +122,7 @@ class CoupledSimulator:
         self.reference_energy_enabled=False
         self.phase_water:dict[str,PhaseWater]={}
         self.phase_water_links:list[tuple[str,str,float]]=[]  # body, water-id, conductance
+        self._approved_thermal_split=None  # ephemeral single-owner topology permit
         self.world.register_topology_guard(self._guard_topology)
 
     def _guard_topology(self,body_id):
@@ -130,6 +131,8 @@ class CoupledSimulator:
         A World fracture removes the parent's physical ID; preserving conserved
         chemical/thermal state requires a separate transactional split protocol.
         """
+        if self._approved_thermal_split==body_id:
+            return  # explicit preflight and immediate child thermal ownership handoff
         coupled=(body_id in self.thermal or body_id in self.reactive_objects or
                  any(body_id in (a,b) for a,b,_ in self.thermal_edges) or
                  any(b==body_id for b,_,_,_ in self.heat_field_links) or
@@ -138,9 +141,82 @@ class CoupledSimulator:
                  any(b==body_id for b,*_ in self.reaction_heat_links) or
                  any(link.body_id==body_id for link in self.surface_exchange_links) or
                  any(link.body_id==body_id for link in self.reactive_sensible_links) or
-                 any(b==body_id for b,_,_ in self.phase_water_links))
+                 any(b==body_id for b,_,_ in self.phase_water_links) or
+                 body_id in self.circuit_heat_map.values())
         if coupled:
             raise RuntimeError('topology change would orphan coupled energy/material owner; explicit transfer required')
+
+    def _preflight_thermal_partition(self, body_id):
+        """Allow only isolated thermal nodes, never orphan other state owners.
+
+        World may split a World.mixture by mass already, but linked coupled
+        state (reactors, heat/gas fields, circuits, thermal edges, phase water)
+        cannot be repartitioned by a single temperature and must fail closed.
+        """
+        if self._approved_thermal_split is not None:
+            raise RuntimeError('nested thermal topology changes are unsupported')
+        if body_id not in self.thermal:
+            raise ValueError('a registered thermal node is required')
+        if body_id not in self.world.geometry or body_id not in self.world.mechanics.bodies:
+            raise ValueError('thermal split requires registered voxel geometry')
+        node=self.thermal[body_id]
+        body=self.world.mechanics.bodies[body_id]
+        if not math.isclose(node.mass,body.mass,rel_tol=1e-10,abs_tol=1e-10):
+            raise RuntimeError('thermal and mechanical mass disagree; reconcile before splitting')
+        if not all(math.isfinite(x) for x in (node.energy_j,node.temp_k,node.area)):
+            raise ValueError('nonfinite thermal owner')
+        # Temporarily omit the sole safe owner to reuse the full existing
+        # guard contract. No physical state or energy is moved in preflight.
+        del self.thermal[body_id]
+        try:
+            self._guard_topology(body_id)
+        finally:
+            self.thermal[body_id]=node
+        return node
+
+    def _partition_thermal(self, body_id, node, children):
+        if not children:
+            return []
+        total=sum(self.world.mechanics.bodies[key].mass for key in children)
+        if not math.isclose(total,node.mass,rel_tol=1e-10,abs_tol=1e-10):
+            raise RuntimeError('fragment mass changed during thermal split')
+        # Equivalent heat capacity is kept constant per kg. This preserves
+        # total node enthalpy at fixed temperature even for mixed materials;
+        # a composition-resolved heat-capacity law is still future work.
+        new_nodes={}
+        for key in children:
+            body=self.world.mechanics.bodies[key]
+            portion=body.mass/node.mass
+            new_nodes[key]=ThermalNode(key,body.mass,node.heat_capacity,node.temp_k,
+                                       node.emissivity,node.area*portion)
+        energy_after=sum(t.energy_j for t in new_nodes.values())
+        if not math.isclose(energy_after,node.energy_j,rel_tol=1e-10,abs_tol=1e-8):
+            raise AssertionError('thermal energy was not preserved by fragment split')
+        self.thermal.pop(body_id)
+        self.thermal.update(new_nodes)
+        for key in children:
+            self.world.mechanics.bodies[key].temperature=node.temp_k
+        return children
+
+    def split_disconnected_thermal(self, body_id):
+        """Safely split an already disconnected voxel with an isolated heat owner."""
+        node=self._preflight_thermal_partition(body_id)
+        self._approved_thermal_split=body_id
+        try:
+            children=self.world.split_disconnected(body_id)
+        finally:
+            self._approved_thermal_split=None
+        return self._partition_thermal(body_id,node,children)
+
+    def fracture_thermal(self, body_id, point, normal, work_j):
+        """Finite-work plane-cut proxy with explicit thermal energy repartition."""
+        node=self._preflight_thermal_partition(body_id)
+        self._approved_thermal_split=body_id
+        try:
+            children=self.world.fracture(body_id,point,normal,work_j)
+        finally:
+            self._approved_thermal_split=None
+        return self._partition_thermal(body_id,node,children)
 
     def register_terrain_water(self, origin_xy, shape, dx, initial_depth_m=0.):
         """Sample World terrain onto a conservative local water routing grid.

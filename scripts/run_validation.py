@@ -127,6 +127,7 @@ def main():
             ('composite_demo', [sys.executable, '-m', 'systema', 'composite-demo', '--out', 'output/validation_composite'], 240),
             ('terrain_world', [sys.executable, 'scripts/smoke_terrain_world.py'], 180),
             ('ecohydrology', [sys.executable, 'scripts/smoke_ecohydrology.py'], 180),
+            ('thermal_topology', [sys.executable, 'scripts/smoke_thermal_topology.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:
