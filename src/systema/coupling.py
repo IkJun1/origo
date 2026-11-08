@@ -25,6 +25,7 @@ from .energy_reference import (CHEMICAL_POTENTIAL_J_MOL, chemical_energy_parcel,
 from .phase_exchange import exchange_phase_water
 from .ecohydrology import SoilWaterGrid, IndividualPlant, PlantPopulation
 from .stage_diagnostics import CouplingStageError, capture_stage_metrics
+from .transaction import TransactionFailure, closed_budgets, check_closed_budgets
 
 @dataclass(frozen=True)
 class RetiredReactiveEnergy:
@@ -131,6 +132,40 @@ class CoupledSimulator:
         self._stage_last_failure=None
         self._approved_thermal_split=None  # ephemeral single-owner topology permit
         self.world.register_topology_guard(self._guard_topology)
+
+    def transactional_step(self, dt, mechanics_substeps=2, *,
+                           trace_entries=256, native_contact_mode='reject'):
+        """Return a NEW committed candidate, leaving this simulator untouched.
+
+        This is a copy-on-write *CPU-only* integration step. Callers must
+        explicitly use the returned simulator as the new owner; all external
+        references to old bodies remain associated with the old world.
+        Constructing the candidate also checks snapshot serialization and
+        restoration. The original simulator is unchanged if a solver stage
+        raises, a numeric value is invalid or an explicit closed inventory
+        changes. This costs a complete snapshot and must be benchmarked for
+        large 3D grids. Native/third-party live solver state is NOT cloned.
+        """
+        if self.world._native_runtime is not None:
+            raise RuntimeError('transactional_step requires a CPU World; '
+                               'native internal solver state cannot be cloned')
+        if (isinstance(trace_entries,bool) or not isinstance(trace_entries,int)
+            or trace_entries<1):
+            raise ValueError('trace_entries must be a positive integer')
+        before=self.to_dict()
+        candidate=type(self).from_dict(before)
+        candidate.enable_stage_trace(max_entries=trace_entries,
+                                     capture_replay=False)
+        try:
+            initial=closed_budgets(candidate)
+            candidate.step(dt, mechanics_substeps=mechanics_substeps,
+                           native_contact_mode=native_contact_mode)
+            capture_stage_metrics(candidate)
+            check_closed_budgets(initial,closed_budgets(candidate))
+        except Exception as exc:
+            raise TransactionFailure(exc,candidate.stage_trace(),
+                                     replay_snapshot=before) from exc
+        return candidate
 
     def enable_stage_trace(self, *, max_entries=256, capture_replay=False):
         """Enable bounded stage-level diagnostics without changing physics.
