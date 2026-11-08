@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
-"""Dynamic contact erosion is body-order independent and rest remains quiet."""
+"""Isolated rigid contact pre/post kinetic loss measurement."""
 import json
-import numpy as np
 from systema.world import World
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body,Contact
-from systema.coupling import CoupledSimulator
+from systema.mechanics import Body
 
-w=World()
-solid=VoxelSolid.block((.3,.3,.3),.05,'wood')
-w.add_body(Body('target',[4,4,4],material='wood'),solid)
-w.add_body(Body('tool',[4,4,4.7],radius=.1,mass=5.,material='granite'))
-sim=CoupledSimulator(w)
-m=solid.mass
-c=Contact('tool','target',1e4,w.mechanics.bodies['target'].position+
-          solid.positions()[0],np.array([0.,0.,-1.]),-3.,
-          'granite','wood')
-sim._contacts_to_wear([c])
-assert solid.mass<m
-before=solid.mass
-rest=Contact('target',None,1e4,np.zeros(3),np.array([0,0,1]),0.)
-sim._contacts_to_wear([rest])
-assert solid.mass==before
-print(json.dumps(dict(initial_mass_kg=m,after_impact_mass_kg=solid.mass,
-                      erosion_kg=sim.diagnostics.eroded_mass_kg,
-                      support_wear_kg=0.,passed=True),indent=2))
+w=World(3)
+w.mechanics.gravity[:]=0
+w.mechanics.ground_z=0
+w.add_body(Body('impact',(64,64,.105),radius=.1,mass=2.,
+                velocity=(0,0,-3.)))
+before=w.mechanics.kinetic_energy()
+w.step_mechanics(.01)
+m=w.mechanics
+residual=m.kinetic_energy()+m.contact_dissipation_j-m.contact_numerical_gain_j-before
+assert m.contact_dissipation_j>0 and abs(residual)<1e-10
+print(json.dumps(dict(kinetic_energy_loss_j=m.contact_dissipation_j,
+                      unresolved_gain_j=m.contact_numerical_gain_j,
+                      energy_residual_j=residual,passed=True),indent=2))

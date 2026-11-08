@@ -164,6 +164,8 @@ class Mechanics:
         # separately from internal joint/gripper forces.
         self.external_load_work_j=0.0
         self.gravity_work_j=0.0
+        self.contact_dissipation_j=0.0
+        self.contact_numerical_gain_j=0.0
         self.last_contacts:list[Contact]=[]
         self.voxel_shapes={} # registered by World; never serialized twice
         self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
@@ -282,6 +284,22 @@ class Mechanics:
                    +.5*b.angular_velocity @ b.inertia_world @ b.angular_velocity
                    for b in self.bodies.values() if not b.static)
     def momentum(self):return sum((b.mass*b.velocity for b in self.bodies.values() if not b.static),start=v3())
+
+    @staticmethod
+    def _contact_kinetic(b):
+        if b is None or b.static:
+            return 0.
+        return float(.5*b.mass*(b.velocity@b.velocity)+
+                     .5*b.angular_velocity@b.inertia_world@b.angular_velocity)
+
+    def _audit_contact_energy(self,original,*bodies):
+        change=float(original-sum(self._contact_kinetic(b) for b in bodies))
+        if not math.isfinite(change):
+            raise FloatingPointError('nonfinite contact kinetic energy')
+        if change>=0:
+            self.contact_dissipation_j+=change
+        else:
+            self.contact_numerical_gain_j+=-change
 
     def angular_momentum(self,origin=(0.,0.,0.)):
         """Total orbital plus rigid spin angular momentum of dynamic bodies."""
@@ -487,7 +505,9 @@ class Mechanics:
                             material=self.contact_material(b,point)
                             mu=min(get_material(material).friction,
                                    get_material(ground_material).friction)
+                            before_collision=self._contact_kinetic(b)
                             impulse,speed=self._shape_impulse(b,None,-up,point,depth,.12,mu)
+                            self._audit_contact_energy(before_collision,b)
                             self.last_contacts.append(Contact(b.id,None,impulse,point,up,
                                                               speed,material,ground_material))
                     else:
@@ -500,7 +520,9 @@ class Mechanics:
                             point=b.position-up*b.radius
                             mu=min(get_material(b.material).friction,
                                    get_material(sample.material).friction)
+                            before_collision=self._contact_kinetic(b)
                             impulse,speed=self._shape_impulse(b,None,-up,point,depth,.12,mu)
+                            self._audit_contact_energy(before_collision,b)
                             self.last_contacts.append(Contact(b.id,None,impulse,point,up,
                                                               speed,b.material,sample.material))
                 elif b.id in self.voxel_shapes:
@@ -511,11 +533,14 @@ class Mechanics:
                         # This is equivalent to a body->world contact with n=-Z.
                         material=self.contact_material(b,point)
                         friction=min(get_material(material).friction,get_material(self.ground_material).friction)
+                        before_collision=self._contact_kinetic(b)
                         impulse,speed=self._shape_impulse(b,None,-v3(0,0,1),point,depth,.12,friction)
+                        self._audit_contact_energy(before_collision,b)
                         self.last_contacts.append(Contact(b.id,None,impulse,point,v3(0,0,1),speed,material,self.ground_material))
                 else:
                     penetration=(self.ground_z+b.radius)-b.position[2]
                     if penetration>0:
+                        before_collision=self._contact_kinetic(b)
                         b.position[2]+=penetration
                         vn=b.velocity[2]
                         impulse=0.
@@ -532,6 +557,7 @@ class Mechanics:
                                 fi=-friction*t
                                 b.velocity+=fi*b.inv_mass
                                 b.angular_velocity+=b.inv_inertia*np.cross(contact_r,fi)
+                        self._audit_contact_energy(before_collision,b)
                         self.last_contacts.append(Contact(b.id,None,impulse,b.position-v3(0,0,b.radius),v3(0,0,1),-vn))
             for a,b in self.broadphase(self.bodies.values()):
                 shape_a=self.voxel_shapes.get(a.id)
@@ -550,7 +576,9 @@ class Mechanics:
                     material_b=self.contact_material(b,point)
                     e=min(.6,.08+.05*float(get_material(material_a).friction+get_material(material_b).friction))
                     mu=min(get_material(material_a).friction,get_material(material_b).friction)
+                    before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
                     impulse,speed=self._shape_impulse(a,b,n,point,depth,e,mu)
+                    self._audit_contact_energy(before_collision,a,b)
                     self.last_contacts.append(Contact(a.id,b.id,impulse,point,n,speed,material_a,material_b))
                     continue
                 r=b.position-a.position; dist=np.linalg.norm(r)
@@ -565,12 +593,16 @@ class Mechanics:
                 rel=float(np.dot(b.velocity-a.velocity,n))
                 e=min(.6,.08+.05*float(get_material(a.material).friction+get_material(b.material).friction))
                 f=min(get_material(a.material).friction,get_material(b.material).friction)
+                before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
                 imp=self._collision(a,b,n,e,f)
+                self._audit_contact_energy(before_collision,a,b)
                 self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel))
         return self.last_contacts
     def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j,
             external_load_work_j=self.external_load_work_j,
-            gravity_work_j=self.gravity_work_j)
+            gravity_work_j=self.gravity_work_j,
+            contact_dissipation_j=self.contact_dissipation_j,
+            contact_numerical_gain_j=self.contact_numerical_gain_j)
     @classmethod
     def from_dict(cls,data):
         x=cls(data.get('gravity',[0,0,-G]),data['ground_z'],data.get('ground_material','soil'))
@@ -586,5 +618,10 @@ class Mechanics:
             value=float(data.get(key,0.))
             if not math.isfinite(value):
                 raise ValueError('invalid external/gravity work integral')
+            setattr(x,key,value)
+        for key in ('contact_dissipation_j','contact_numerical_gain_j'):
+            value=float(data.get(key,0.))
+            if not math.isfinite(value) or value<0:
+                raise ValueError('invalid contact kinetic energy owner')
             setattr(x,key,value)
         return x

@@ -170,6 +170,7 @@ def main():
             ('gyro_spin', [sys.executable, 'scripts/smoke_gyro_spin.py'], 180),
             ('grasp_energy', [sys.executable, 'scripts/smoke_grasp_energy.py'], 180),
             ('motor_work', [sys.executable, 'scripts/smoke_motor_work.py'], 180),
+            ('contact_energy', [sys.executable, 'scripts/smoke_contact_energy.py'], 180),
             ('gripper_tactile', [sys.executable, 'scripts/smoke_gripper_tactile.py'], 180),
             ('cooperative_grip', [sys.executable, '-m', 'systema', 'cooperative-grip-demo',
                                   '--steps', '30'], 180),
