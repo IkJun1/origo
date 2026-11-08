@@ -27,7 +27,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .units import G
 
 from .active_region_runtime import ActiveRegionFieldWorld
 from .ecohydrology import SoilWaterGrid
@@ -250,6 +249,17 @@ class PagedRegionFieldWorld:
             if signature != first or w.water_m3.shape != s.depth.shape:
                 return set(self.archives)
             dx=s.dx
+            if (not np.isfinite(s.depth).all() or
+                not np.isfinite(s.terrain).all() or
+                (s.depth<0).any() or
+                not math.isfinite(float(s.flow_coeff)) or s.flow_coeff<0 or
+                not math.isfinite(float(dx)) or dx<=0 or
+                not np.isfinite(w.water_m3).all() or
+                not np.isfinite(w.capacity_m3).all() or
+                not np.isfinite(h.temperature).all() or
+                (g is not None and any(not np.isfinite(v).all()
+                                       for v in g.concentrations.values()))):
+                return set(self.archives)
             if (2.*w.hydraulic_diffusivity_m2_s*seconds/dx**2 > .9 or
                 (g is not None and 2.*g.diffusion_m2_s*seconds/dx**2 > .9) or
                 2.*float(np.max(h.conductivity))*dx*seconds /
