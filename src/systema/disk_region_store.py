@@ -277,6 +277,51 @@ class DiskBackedRegionWorld:
                 temp.unlink(missing_ok=True)
         self.manifest=body
 
+    def garbage_collect(self, *, dry_run: bool = True) -> dict:
+        """List or remove *unreferenced* immutable regional blobs safely.
+
+        A writer lock and an exact manifest-generation check prevent pruning
+        a newly committed blob. Every live reference is checksum-verified
+        before deletion. Unknown files/symlinks are never unlinked. This
+        cannot protect files a non-cooperating external program manipulates.
+        """
+        if type(dry_run) is not bool:
+            raise ValueError('garbage collection dry_run must be boolean')
+        with self._exclusive_writer():
+            self._verify_manifest_generation()
+            self._inflate()  # fail-closed on a missing or corrupted live blob
+            live={
+                x['archive']['blob_sha256']
+                for x in self.manifest['archived_tiles']
+                if x['mode']=='UNLOADED'
+            }
+            blobdir=self.root/'blobs'
+            orphan=[]
+            saved_bytes=0
+            if blobdir.is_dir() and not blobdir.is_symlink():
+                for path in sorted(blobdir.iterdir()):
+                    if (path.is_symlink() or not path.is_file() or
+                        not re.fullmatch(r'[a-f0-9]{64}\\.zlib',path.name)):
+                        continue
+                    if path.name[:-5] in live:
+                        continue
+                    size=path.stat().st_size
+                    orphan.append(path.name)
+                    saved_bytes+=size
+                if not dry_run:
+                    for name in orphan:
+                        (blobdir/name).unlink()
+                    if orphan and hasattr(os,'O_DIRECTORY'):
+                        descriptor=os.open(blobdir,os.O_RDONLY|os.O_DIRECTORY)
+                        try:
+                            os.fsync(descriptor)
+                        finally:
+                            os.close(descriptor)
+            return dict(dry_run=dry_run,live_blob_count=len(live),
+                        orphan_blob_count=len(orphan),
+                        orphan_bytes=saved_bytes,
+                        removed_blob_count=0 if dry_run else len(orphan))
+
     def materialized_snapshot(self):
         """Read full physical state without changing the persistent manifest."""
         return self._inflate().materialized_snapshot()
