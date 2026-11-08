@@ -19,6 +19,7 @@ import fcntl
 import stat
 from contextlib import contextmanager
 import binascii
+import copy
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from .region_residency import PagedRegionFieldWorld, MAX_RAW_TILE_BYTES
+from .region_residency import PagedRegionFieldWorld, MAX_RAW_TILE_BYTES, _read_archive, _region
 
 STORE_VERSION = 1
 MAX_MANIFEST_BYTES = 64_000_000
@@ -351,6 +352,47 @@ class DiskBackedRegionWorld:
                         orphan_blob_count=len(orphan),
                         orphan_bytes=saved_bytes,
                         removed_blob_count=0 if dry_run else len(orphan))
+
+    def read_region(self, key: tuple[int, int]) -> dict:
+        """Read ONE region without reconstructing the entire physical World.
+
+        A shared lock pins the manifest generation and protects referenced
+        compressed blobs from garbage collection until this one JSON record
+        has been decoded. Result is independent of the stored manifest dict.
+        Unloaded data never becomes a resident NumPy array through this API.
+        """
+        key=_region(key)
+        with self._shared_reader():
+            self._verify_manifest_generation()
+            generation=self.manifest['manifest_sha256']
+            clock=self.world_time_s
+            for item in self.manifest['resident_runtime']['active_tiles']:
+                if (item['x'],item['y'])==key:
+                    mode=next(
+                        (r['mode'] for r in self.manifest['resident_modes']
+                         if (r['x'],r['y'])==key),None)
+                    if mode not in ('ACTIVE','BACKGROUND'):
+                        raise ValueError('invalid resident region mode in manifest')
+                    record={name:copy.deepcopy(item.get(name))
+                            for name in ('surface','soil','heat','gas')}
+                    return dict(region=list(key),mode=mode,
+                                world_time_s=clock,revision_sha256=generation,
+                                fields=record)
+            for item in self.manifest['archived_tiles']:
+                if (item['x'],item['y'])!=key:
+                    continue
+                archive=dict(item['archive'])
+                mode=item['mode']
+                if mode=='UNLOADED':
+                    compressed=self._read_blob(archive.pop('blob_sha256'))
+                    archive['payload_b64']=base64.b64encode(compressed).decode('ascii')
+                elif mode!='DORMANT':
+                    raise ValueError('invalid archived region residency')
+                record=_read_archive(archive,clock)
+                return dict(region=list(key),mode=mode,
+                            world_time_s=clock,revision_sha256=generation,
+                            fields=record)
+        raise ValueError('region has no registered physical owner')
 
     def materialized_snapshot(self):
         """Read full physical state without changing the persistent manifest."""
