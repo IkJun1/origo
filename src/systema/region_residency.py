@@ -459,6 +459,10 @@ class PagedRegionFieldWorld:
             desired_modes[key]='ACTIVE'
             if key in candidate.archives:
                 candidate._wake(key,'ACTIVE')
+        # Count only regions whose physics was truly omitted *this step*,
+        # not regions which were computed and repacked afterwards.
+        if cull_zero_flux:
+            culled=len(candidate.archives)
         for key in sorted(desired_modes):
             if desired_modes[key] in PAGED:
                 if key in candidate.archives:
@@ -470,8 +474,6 @@ class PagedRegionFieldWorld:
             else:
                 candidate.modes[key] = desired_modes[key]
         candidate._validate()
-        if cull_zero_flux:
-            culled=len(candidate.archives)
         after = candidate._closed_inventory()
         if (not math.isclose(before['water_m3'],after['water_m3'],
                              rel_tol=2e-12,abs_tol=1e-11) or
