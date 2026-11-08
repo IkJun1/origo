@@ -66,3 +66,11 @@ def test_native_runtime_is_not_silently_replayed():
     sim.world._native_runtime=object()
     with pytest.raises(RuntimeError,match='native'):
         sim.transactional_step(.01)
+
+
+def test_custom_native_runtime_rejected_without_cloning():
+    from types import SimpleNamespace
+    sim=make_system()
+    sim.world._native_runtime=SimpleNamespace(_default_chrono=False)
+    with pytest.raises(RuntimeError,match='custom native'):
+        sim.transactional_step(.01,native_contact_mode='observe_only')

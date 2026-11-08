@@ -150,18 +150,23 @@ class CoupledSimulator:
                            trace_entries=256, native_contact_mode='reject'):
         """Return a NEW committed candidate, leaving this simulator untouched.
 
-        This is a copy-on-write *CPU-only* integration step. Callers must
+        This is a copy-on-write CPU or default PyChrono integration step. Callers must
         explicitly use the returned simulator as the new owner; all external
         references to old bodies remain associated with the old world.
         Constructing the candidate also checks snapshot serialization and
         restoration. The original simulator is unchanged if a solver stage
         raises, a numeric value is invalid or an explicit closed inventory
         changes. This costs a complete snapshot and must be benchmarked for
-        large 3D grids. Native/third-party live solver state is NOT cloned.
+        large 3D grids. The default PyChrono solver is RECREATED from
+        authoritative World body state; its warm-start/contact-cache state is
+        not cloned. Custom native factories and backends are rejected.
         """
-        if self.world._native_runtime is not None:
-            raise RuntimeError('transactional_step requires a CPU World; '
-                               'native internal solver state cannot be cloned')
+        original_native=self.world._native_runtime
+        if original_native is not None:
+            if not getattr(original_native,'_default_chrono',False):
+                raise RuntimeError('custom native runtime cannot be safely cloned')
+            if native_contact_mode!='observe_only':
+                raise RuntimeError('native transactional step requires observe_only contact mode')
         if (isinstance(trace_entries,bool) or not isinstance(trace_entries,int)
             or trace_entries<1):
             raise ValueError('trace_entries must be a positive integer')
@@ -170,6 +175,10 @@ class CoupledSimulator:
         candidate.enable_stage_trace(max_entries=trace_entries,
                                      capture_replay=False)
         try:
+            if original_native is not None:
+                # Actual solver and terrain are reconstructed in the isolated
+                # candidate; the original native instance remains untouched.
+                candidate.world.use_native_mechanics('chrono')
             initial=closed_budgets(candidate)
             candidate.step(dt, mechanics_substeps=mechanics_substeps,
                            native_contact_mode=native_contact_mode)
