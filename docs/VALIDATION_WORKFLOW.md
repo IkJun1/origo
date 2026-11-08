@@ -6,11 +6,12 @@ From the repository root, run (requires [`uv`](https://docs.astral.sh/uv/)):
 uv run python scripts/run_validation.py
 ```
 
-`uv run` synchronizes the project environment, including the default `dev` dependency group containing `pytest`, before launching the runner. If an existing virtual environment lacks pytest, run `uv sync` first or use the command above instead of calling Python directly.
+`uv run` synchronizes the project environment, including the default `dev` dependency group containing `pytest` and `trimesh` and `trimesh`, before launching the runner. If an existing virtual environment lacks pytest, run `uv sync` first or use the command above instead of calling Python directly.
 
 The script executes the project's available Python tests, numeric checks, scenarios, agent process demo, advanced demo, and optional native backend smoke checks. Each command has a timeout. Missing optional backends are marked `skipped`, not failed. By default, it creates `verification_results/verification_results_YYYYMMDDTHHMMSSZ.zip` under the repository root. The `verification_results/` directory is created automatically and excluded from Git by `.gitignore`. The ZIP contains:
 
-- `summary.json`: machine-readable pass/fail/timeout/skipped and duration per test
+- `summary.json`: command-level pass/fail/timeout/skipped and duration; also per-testcase pytest counts (including skips) when pytest emits a JUnit report
+- `pytest-junit.xml`: pytest per-test outcomes (when pytest runs), preserving skipped test reasons
 - `environment.json`: Python, platform, CPU count, dependency versions, git commit
 - `logs/*.log`: per-command stdout and stderr, including errors
 
@@ -31,3 +32,9 @@ uv run python scripts/run_validation.py --skip-native
 The runner returns nonzero when any executed test fails, times out, or cannot start due to missing required dependencies, **but still produces a ZIP**. Inspect the ZIP before sharing: test output can include local file paths, exception messages, and other diagnostic details. The runner does not intentionally include environment variables, usernames, hostnames, or project source files. This is a diagnostic collector, not a security sanitizer.
 
 New functionality should add its automated verification to the existing test suite or extend this runner with a bounded test command. Do not treat test success as proof that all physics are correct.
+
+## Interpreting optional checks
+
+- A passing `pytest` command can still have skipped *test cases*. Check `results[].testcases.counts.skipped` in `summary.json` and `pytest-junit.xml` for the details. `trimesh` is now a default development dependency under `uv run`, so the GLB export test should normally execute; other Python invocation methods can still omit it.
+- Chrono, Newton and Cantera are optional native integrations, not installed by the default `uv` project environment; missing packages are reported as **skipped** and are **not automatically considered a product defect**. Validating them requires separate platform-compatible installations and a new ZIP.
+- Tests passing does **not** establish scientific validity or that the full System A research requirements are complete.

@@ -17,7 +17,7 @@ visualize = ["matplotlib>=3.8", "trimesh>=4.6"]
 
 [dependency-groups]
 # uv installs dev dependencies by default for `uv run` and `uv sync`.
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "trimesh>=4.6"]
 
 [project.scripts]
 system-a = "systema.cli:main"

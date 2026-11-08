@@ -21,9 +21,12 @@ def load_runner():
     return module
 
 
-def test_uv_default_dev_group_installs_pytest():
+def test_uv_default_dev_group_installs_pytest_and_visualization():
     config = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-    assert any(dep.lower().startswith('pytest') for dep in config['dependency-groups']['dev'])
+    dependencies = config['dependency-groups']['dev']
+    assert any(dep.lower().startswith('pytest') for dep in dependencies)
+    assert any(dep.lower().startswith('trimesh') for dep in dependencies)
+
 
 
 def test_validation_runner_writes_zip_inside_results_directory(tmp_path, monkeypatch):
@@ -77,3 +80,59 @@ def test_missing_pytest_has_actionable_zip_error(tmp_path, monkeypatch):
         assert pytest_case['status'] == 'error'
         assert 'uv run python scripts/run_validation.py' in pytest_case['reason']
         assert 'uv sync' in z.read('logs/pytest.log').decode('utf-8')
+
+
+def test_parse_pytest_report_distinguishes_skips_from_passes(tmp_path):
+    runner = load_runner()
+    path = tmp_path / 'pytest-junit.xml'
+    path.write_text('''''''''<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" tests="4">
+  <testcase classname="a.Test" name="ok"/>
+  <testcase classname="a.Test" name="missing_lib"><skipped message="missing trimesh"/></testcase>
+  <testcase classname="a.Test" name="broken"><failure message="assertion"/></testcase>
+  <testcase classname="a.Test" name="errored"><error message="import error"/></testcase>
+</testsuite></testsuites>''''''''' , encoding='utf-8')
+    details = runner.parse_pytest_report(path)
+    assert details['counts'] == {'passed': 1, 'failed': 1, 'errors': 1, 'skipped': 1}
+    assert details['skipped'][0]['test'] == 'a.Test::missing_lib'
+    assert details['skipped'][0]['reason'] == 'missing trimesh'
+    assert details['report'] == 'pytest-junit.xml'
+
+
+def test_parse_pytest_report_missing_or_invalid_returns_none(tmp_path):
+    runner = load_runner()
+    path = tmp_path / 'missing.xml'
+    assert runner.parse_pytest_report(path) is None
+    path.write_text('<invalid', encoding='utf-8')
+    assert runner.parse_pytest_report(path) is None
+
+
+def test_runner_bundles_pytest_report_and_counts(tmp_path, monkeypatch):
+    runner = load_runner()
+    monkeypatch.setattr(runner, 'ROOT', tmp_path)
+    monkeypatch.setattr(runner, 'git_revision', lambda: None)
+    monkeypatch.setattr(runner, 'package_versions', lambda: {'pytest': '9.0.0'})
+    monkeypatch.setattr(sys, 'argv', ['run_validation.py', '--profile', 'quick'])
+
+    def fake_run_case(name, argv, folder, timeout, env):
+        (folder / f'{name}.log').write_text('stubbed run\n', encoding='utf-8')
+        if name == 'pytest':
+            assert '--junitxml' in argv
+            report_path = Path(argv[argv.index('--junitxml') + 1])
+            report_path.write_text('<testsuites><testsuite><testcase classname="test_viz" name="optional">'
+                                   '<skipped message="optional library unavailable"/>'
+                                   '</testcase><testcase classname="test_world" name="works"/>'
+                                   '</testsuite></testsuites>', encoding='utf-8')
+        return {'name': name, 'status': 'pass', 'exit_code': 0, 'elapsed_s': 0.0,
+                'timeout_s': timeout, 'log': f'logs/{name}.log'}
+
+    monkeypatch.setattr(runner, 'run_case', fake_run_case)
+    assert runner.main() == 0
+    zip_path, = (tmp_path / 'verification_results').glob('verification_results_*.zip')
+    with zipfile.ZipFile(zip_path) as z:
+        assert 'pytest-junit.xml' in z.namelist()
+        summary = json.loads(z.read('summary.json'))
+        result = next(r for r in summary['results'] if r['name'] == 'pytest')
+        assert result['status'] == 'pass'
+        assert result['testcases']['counts']['skipped'] == 1
+        assert result['testcases']['counts']['passed'] == 1

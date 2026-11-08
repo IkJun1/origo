@@ -20,6 +20,7 @@ import tempfile
 import time
 import traceback
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ('numpy', 'scipy', 'pytest', 'Pillow', 'trimesh', 'cantera', 'precice', 'pychrono', 'newton', 'warp-lang')
@@ -66,6 +67,32 @@ def run_case(name, argv, folder, timeout, env):
             log.write(traceback.format_exc())
     return {'name': name, 'status': status, 'exit_code': code, 'elapsed_s': round(time.monotonic()-start, 3),
             'timeout_s': timeout, 'log': f'logs/{name}.log'}
+
+
+def parse_pytest_report(path: Path):
+    """Return per-test outcomes from a pytest JUnit XML report, if available.
+
+    An executed pytest command can exit successfully even when some tests were
+    skipped. Preserve those counts separately from the runner's command status.
+    """
+    try:
+        cases = ET.parse(path).getroot().findall('.//testcase')
+    except (ET.ParseError, OSError):
+        return None
+    counts = {'passed': 0, 'failed': 0, 'errors': 0, 'skipped': 0}
+    skipped = []
+    for case in cases:
+        if case.find('error') is not None:
+            counts['errors'] += 1
+        elif case.find('failure') is not None:
+            counts['failed'] += 1
+        elif (node := case.find('skipped')) is not None:
+            counts['skipped'] += 1
+            skipped.append({'test': f"{case.get('classname', '')}::{case.get('name', '')}",
+                            'reason': (node.get('message') or node.text or '').strip()[:600]})
+        else:
+            counts['passed'] += 1
+    return {'counts': counts, 'skipped': skipped, 'report': 'pytest-junit.xml'}
 
 
 def main():
@@ -121,7 +148,13 @@ def main():
                     print(f'[SKIP] {name}: optional package not installed', flush=True)
                     continue
             print(f'[RUN] {name}', flush=True)
+            if name == 'pytest':
+                command = [*command, '--junitxml', str(base / 'pytest-junit.xml')]
             result = run_case(name, command, logs, timeout, env)
+            if name == 'pytest':
+                details = parse_pytest_report(base / 'pytest-junit.xml')
+                if details is not None:
+                    result['testcases'] = details
             results.append(result)
             print(f"[{result['status'].upper()}] {name} ({result['elapsed_s']}s)", flush=True)
         summary = {'schema': 1, 'environment': 'environment.json', 'results': results,

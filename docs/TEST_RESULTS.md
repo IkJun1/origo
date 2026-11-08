@@ -94,3 +94,14 @@ Source: uploaded `verification_results_20261108T002656Z.zip`, git commit
 - uv online dependency locking/synchronization was **not** exercised in this
   isolated execution environment because package-index DNS access was unavailable.
   It must be confirmed by the next workstation run.
+
+
+## PC validation — 2026-11-08 00:35:47 UTC (macOS arm64)
+
+Input: `verification_results_20261108T003547Z.zip`; source revision `5305ccaa8dca1d2597b84b85eb69d00d6754c036`.
+
+- Runner: seven executed commands passed; zero failed/timeouts/errors; native Chrono/Newton/Cantera smoke checks skipped because not installed.
+- pytest: **93 passed, one skipped** (the GLB export test in `tests/test_visualize.py` because `trimesh` was not installed).
+- Numerical probes: 11 basic checks and 7 advanced checks passed. This is limited reference-model verification, not physical fidelity certification.
+- Follow-up: the `uv` default dev dependencies now include `trimesh` and the runner records detailed pytest case results in bundled JUnit XML and in `summary.json`.
+- Native engine validation still depends on compatible local installations; neither success nor failure can be inferred from these skipped checks.
