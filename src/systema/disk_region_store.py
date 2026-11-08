@@ -301,7 +301,7 @@ class DiskBackedRegionWorld:
             if blobdir.is_dir() and not blobdir.is_symlink():
                 for path in sorted(blobdir.iterdir()):
                     if (path.is_symlink() or not path.is_file() or
-                        not re.fullmatch(r'[a-f0-9]{64}\\.zlib',path.name)):
+                        not re.fullmatch(r'[a-f0-9]{64}\.zlib',path.name)):
                         continue
                     if path.name[:-5] in live:
                         continue
