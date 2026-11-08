@@ -1,8 +1,8 @@
 """Opt-in authoritative native mechanics clock and topology handoff.
 
-A native engine is the ONLY rigid integrator while enabled. The default
-Chrono backend currently supports spheres only; unsupported geometry/joints
-fail closed. External factories are for contract tests and future adapters.
+A native engine is the ONLY rigid integrator while enabled. Chrono
+supports rigid spheres, material-aware voxel boxes, and compliant distance
+springs; unsupported native features fail closed. External factories are for contract tests and future adapters.
 Native runtime state is ephemeral: snapshots persist World body states and must
 explicitly re-enable a compatible backend after restore.
 """
@@ -13,6 +13,7 @@ import numpy as np
 from .engine_sync import GeometrySync
 from .engines import ChronoCompoundBodies, MissingBackend
 from .units import positive
+from .native_contacts import NativeContactObservation
 
 
 def _pose_fingerprint(world):
@@ -22,7 +23,9 @@ def _pose_fingerprint(world):
 
 def _environment_fingerprint(world):
     m = world.mechanics
-    return (tuple(m.gravity), float(m.ground_z), m.ground_material)
+    return (tuple(m.gravity), float(m.ground_z), m.ground_material,
+            tuple((j.a,j.b,float(j.length),float(j.stiffness),float(j.damping))
+                  for j in m.joints))
 
 
 class NativeMechanicsRuntime:
@@ -32,19 +35,22 @@ class NativeMechanicsRuntime:
     loads, substeps)`` and ``states()``. Every result must contain complete
     position, velocity, quaternion and angular velocity for every World body.
     A bad result is rejected *before* modifying any World body. Native contact
-    events are not yet supported, and must not be fabricated.
+    observations are retained separately from CPU impact impulses and must not
+    be used for wear/sound without calibration.
     """
     def __init__(self, world, factory=None):
         self._default_chrono = factory is None
         self.factory = factory or (lambda w: ChronoCompoundBodies(
             w.mechanics.bodies.values(), gravity=w.mechanics.gravity,
-            ground_z=w.mechanics.ground_z, geometry=w.geometry))
+            ground_z=w.mechanics.ground_z, geometry=w.geometry,
+            joints=w.mechanics.joints))
         self.backend = None
         self.sync = GeometrySync()
         self.last_pose = None
         self.last_environment = None
         self.rebuild_count = 0
         self.step_count = 0
+        self.last_contact_observations = ()
         self.synchronize(world)
 
     def _check_capabilities(self, world, backend):
@@ -60,14 +66,13 @@ class NativeMechanicsRuntime:
         self.sync = GeometrySync()
         self.last_pose = None
         self.last_environment = None
+        self.last_contact_observations = ()
 
     def synchronize(self, world):
         # Always verify capability, including when the scene is otherwise unchanged.
         environment = _environment_fingerprint(world)
         changed_pose = self.last_pose is not None and self.last_pose != _pose_fingerprint(world)
         changed_environment = self.last_environment is not None and self.last_environment != environment
-        if self._default_chrono and world.mechanics.joints:
-            raise MissingBackend('Chrono sphere backend does not implement World distance joints')
         changes = self.sync.prepare(world)
         if self.backend is not None and not changes and not changed_pose and not changed_environment:
             self.sync.acknowledge(world)
@@ -81,6 +86,7 @@ class NativeMechanicsRuntime:
             self.sync.cancel()
             raise
         self.backend = candidate
+        self.last_contact_observations = ()
         self.last_pose = _pose_fingerprint(world)
         self.last_environment = environment
         self.rebuild_count += 1
@@ -96,6 +102,15 @@ class NativeMechanicsRuntime:
         try:
             self.backend.step(dt, loads=loads, substeps=int(substeps))
             raw = self.backend.states()
+            observations=tuple(getattr(self.backend,'contact_observations',()))
+            if observations and not getattr(self.backend,'contact_reporting_available',False):
+                raise ValueError('backend returned unadvertised contact observations')
+            for sample in observations:
+                if not isinstance(sample,NativeContactObservation):
+                    raise ValueError('native contact must be a validated observation')
+                if (sample.body_a is not None and sample.body_a not in world.mechanics.bodies or
+                    sample.body_b is not None and sample.body_b not in world.mechanics.bodies):
+                    raise ValueError('native contact references missing World body')
             if set(raw) != set(world.mechanics.bodies):
                 raise ValueError('native body IDs differ from authoritative World IDs')
             pending = {}
@@ -119,9 +134,10 @@ class NativeMechanicsRuntime:
                 body.force[:]=0
                 body.torque[:]=0
             world.mechanics.last_contacts=[]
+            self.last_contact_observations=observations
             self.last_pose=_pose_fingerprint(world)
             self.step_count += 1
-            return []  # Native contact-event details are not implemented.
+            return []  # Keep CPU impulse contacts distinct from native force observations.
         except Exception:
             # Native state may have advanced; never reuse it after an error.
             self._invalidate()

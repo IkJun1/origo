@@ -10,6 +10,7 @@ import numpy as np
 from .mechanics import Mechanics,Body
 from .materials import get_material
 from .native_collision import voxel_collision_boxes
+from .native_contacts import create_reporter, decode_contact
 
 class MissingBackend(RuntimeError):pass
 
@@ -24,13 +25,14 @@ class ChronoCompoundBodies:
 
     World and Chrono never integrate the same body. Compound collision boxes
     retain exact occupied voxels, but they are not arbitrary triangle meshes.
-    The native API must be validated on an installed Chrono workstation.
+    Real-world contact observations and compliant distance links require
+    native API revalidation on an installed Chrono workstation.
     """
     supports_voxels = True  # native compound boxes, exact voxel occupancy; NO general triangle mesh
-    supports_joints = False
+    supports_joints = True  # World DistanceJoint is a compliant spring-damper, not a rigid constraint
     max_voxel_boxes = 4096
 
-    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None):
+    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         self.c=c;self.system=c.ChSystemNSC()
@@ -40,6 +42,9 @@ class ChronoCompoundBodies:
         self.mat.SetFriction(.6)
         self.map={}
         self.geometry = geometry or {}
+        self.contact_observations=()
+        self.contact_reporting_available=False
+        self.max_observations_per_step=10000
         self.compound_box_counts={}
         self.contact_materials={}
         # Explicit collision=True: some Chrono versions default easy bodies
@@ -52,8 +57,12 @@ class ChronoCompoundBodies:
             floor.EnableCollision(True)
         floor.SetFixed(True)
         floor.SetPos(c.ChVector3d(4096,4096,ground_z-.5))
+        if hasattr(floor,'SetName'):floor.SetName('__systema_ground__')
+        self.ground=floor
         self.system.Add(floor)
         for b in bodies:
+            if b.id=='__systema_ground__':
+                raise ValueError('reserved native ground identifier')
             if b.id in self.geometry:
                 solid = self.geometry[b.id]
                 boxes = voxel_collision_boxes(solid, max_boxes=self.max_voxel_boxes)
@@ -87,6 +96,7 @@ class ChronoCompoundBodies:
                     raise MissingBackend('installed PyChrono lacks collision-enabled sphere constructor') from exc
                 if hasattr(cb, 'EnableCollision'):
                     cb.EnableCollision(True)
+            if hasattr(cb,'SetName'):cb.SetName(b.id)
             cb.SetPos(c.ChVector3d(*b.position.tolist()))
             cb.SetPosDt(c.ChVector3d(*b.velocity.tolist()))
             cb.SetFixed(bool(b.static))
@@ -94,9 +104,73 @@ class ChronoCompoundBodies:
             cb.SetAngVelParent(c.ChVector3d(*b.angular_velocity.tolist()))
             self.system.Add(cb)
             self.map[b.id]=cb
+        self.links=[]
+        for joint in joints or ():
+            if joint.a not in self.map or joint.b not in self.map:
+                raise ValueError('native distance joint endpoints are not registered')
+            try:
+                link=c.ChLinkTSDA()
+                a=self.map[joint.a];b=self.map[joint.b]
+                link.Initialize(a,b,False,a.GetPos(),b.GetPos())
+                link.SetRestLength(float(joint.length))
+                link.SetSpringCoefficient(float(joint.stiffness))
+                link.SetDampingCoefficient(float(joint.damping))
+                if hasattr(self.system,'AddLink'):
+                    self.system.AddLink(link)
+                else:
+                    self.system.Add(link)
+                self.links.append(link)
+            except (AttributeError,TypeError) as exc:
+                raise MissingBackend('installed PyChrono lacks compatible ChLinkTSDA distance spring API') from exc
         self.accumulators={}
         for key,cb in self.map.items():
             self.accumulators[key]=cb.AddAccumulator() if hasattr(cb,'AddAccumulator') else None
+        try:
+            container=self.system.GetContactContainer()
+        except AttributeError:
+            container=None
+        self.contact_container=container
+        self._reporter=create_reporter(c, lambda *values: None) if container is not None else None
+        self.contact_reporting_available=(self._reporter is not None
+                                          and callable(getattr(container,'ReportAllContacts',None)))
+
+    def _contact_body_id(self, contactable):
+        if contactable is None:
+            raise RuntimeError('null Chrono contactable cannot be identified')
+        # In SWIG the same native pointer may be wrapped in a fresh proxy.
+        candidate=contactable
+        caster=getattr(self.c,'CastContactableToChBody',None)
+        if caster is not None:
+            candidate=caster(contactable)
+        if candidate is None:
+            raise RuntimeError('Chrono contactable is not a rigid body')
+        for key, body in self.map.items():
+            if candidate is body or candidate == body:
+                return key
+        if candidate is self.ground or candidate == self.ground:
+            return None
+        if not hasattr(candidate,'GetName'):
+            raise RuntimeError('Chrono contactable cannot be mapped to World id')
+        name=str(candidate.GetName())
+        if name=='__systema_ground__':return None
+        if name not in self.map:
+            raise RuntimeError('unknown Chrono contact body: '+name)
+        return name
+
+    def _report_contacts(self, substep_dt, substep_index, buffer):
+        if not self.contact_reporting_available:
+            return
+        def collect(*values):
+            if len(buffer)>=self.max_observations_per_step:
+                raise RuntimeError('Chrono contact observation count exceeds configured limit')
+            buffer.append(decode_contact(values,self._contact_body_id,substep_dt,substep_index))
+        reporter=create_reporter(self.c,collect)
+        if reporter is None:
+            raise RuntimeError('Chrono contact reporting vanished during step')
+        before=len(buffer)
+        self.contact_container.ReportAllContacts(reporter)
+        if hasattr(self.contact_container,'GetNumContacts') and self.contact_container.GetNumContacts()>0 and before==len(buffer):
+            raise RuntimeError('Chrono reports contacts, but callback returned none')
 
     def step(self,dt,loads=None,substeps=1):
         # Apply each caller load across the full dt, clearing native accumulators
@@ -104,7 +178,8 @@ class ChronoCompoundBodies:
         # both signatures are supported, but real versions require PC smoke tests.
         loads=loads or {}
         h=dt/substeps
-        for _ in range(substeps):
+        observations=[]
+        for step_index in range(substeps):
             for key,cb in self.map.items():
                 force,torque=loads.get(key,(np.zeros(3),np.zeros(3)))
                 idx=self.accumulators[key]
@@ -117,6 +192,8 @@ class ChronoCompoundBodies:
                     cb.AccumulateForce(idx, self.c.ChVector3d(*force), cb.GetPos(), False)
                     cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
             self.system.DoStepDynamics(h)
+            self._report_contacts(h,step_index,observations)
+        self.contact_observations=tuple(observations)
 
     def states(self):
         out={}

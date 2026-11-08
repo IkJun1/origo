@@ -1081,11 +1081,18 @@ class CoupledSimulator:
             center=rotation_matrix(a.orientation).T @ (c.point-a.position)
             removed=self.world.engrave(c.a,center,max(.02,a.radius*.25),impact_energy,toolmat.name)
             self.diagnostics.eroded_mass_kg+=removed
-    def step(self,dt,mechanics_substeps=2):
+    def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject'):
         """Explicit operator splitting. Small dt advised for strong coupling."""
         if dt<=0:raise ValueError('positive dt required')
-        if self.world._native_runtime is not None:
-            raise RuntimeError('native rigid backend has no per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
+        native=self.world._native_runtime
+        if native_contact_mode not in ('reject','observe_only'):
+            raise ValueError('native_contact_mode must be reject or observe_only')
+        if native is not None:
+            if native_contact_mode!='observe_only':
+                raise RuntimeError('native rigid backend has no calibrated per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
+            native.synchronize(self.world)
+            if not getattr(native.backend,'contact_reporting_available',False):
+                raise RuntimeError('native contact observer is unavailable; coupled step rejected before field mutation')
         self._circuit_step(dt)
         self._water_step(dt)
         self._thermal_step(dt*.5)
@@ -1106,9 +1113,13 @@ class CoupledSimulator:
             if contact.impulse>.02:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
-        self._contacts_to_wear(contacts)
+        if native is None:
+            self._contacts_to_wear(contacts)
+        # Native mode observes real contact geometry/forces only.  Do not
+        # fabricate impact impulse, sound amplitude or mechanical wear.
+        observed = self.world.native_contact_observations() if native is not None else ()
         self.world.time+=dt
-        self.diagnostics.mechanics_contacts+=len(contacts)
+        self.diagnostics.mechanics_contacts+=len(observed) if native is not None else len(contacts)
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
@@ -1229,8 +1240,8 @@ class CoupledSimulator:
         return p
     @classmethod
     def load(cls,path):return cls.from_dict(json.loads(Path(path).read_text(encoding='utf-8')))
-    def advance(self,seconds,dt=1/60):
+    def advance(self,seconds,dt=1/60,*,native_contact_mode='reject'):
         n=int(math.ceil(seconds/dt))
         if n>2_000_000:raise ValueError('requires explicit HPC / time-acceleration plan')
-        for _ in range(n):self.step(seconds/n)
+        for _ in range(n):self.step(seconds/n,native_contact_mode=native_contact_mode)
         return self.diagnostics

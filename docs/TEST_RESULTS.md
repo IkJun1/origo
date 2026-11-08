@@ -215,3 +215,14 @@ User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab403
 - v0.17 로컬 CPU: `uv run --no-project` 기반 pytest **235 passed**, 기존 50 advanced numeric pass, one-command runner **15 pass / 5 skipped**. Native four previously skipped + newly added native_voxel_chrono; these skips are not native passes.
 - New `native_voxel_chrono` tests actual Chrono only when installed; local mock registration is not native integration validation.
 
+
+
+## v0.18 implementation CPU check (2026-11-08)
+
+- 기존 Apple Silicon v0.17 ZIP: 235/235 pytest, advanced numeric 50/50, 20/20 runner jobs incl. five actual native backends.
+- 네이티브 접촉 관찰/관절 + 선택적 다중물리: 해당 코드는 격리 CPU 환경에서 fake PyChrono 계약 테스트로 검증. **실제 PyChrono callback·TSDA는 이 환경에서 실행되지 않았음**.
+- 전체 검증 결과는 `docs/V18_IMPLEMENTATION.md`에 기록.
+
+### v0.18 local complete runner result (2026-11-08)
+
+`PYTHONPATH=src uv run --no-project python scripts/run_validation.py`: **15/15 required jobs passed**, 0 failed, 7 optional native jobs skipped because native packages are unavailable in isolated CPU environment. JUnit **249 passed / 0 failed / 0 skipped**; 11 basic and 50 advanced numerical checks passed. Generated ZIP `verification_results_20261108T042421Z.zip` locally. macOS installed native v0.18 `native_contact_chrono`, `native_joint_chrono` remain pending; this result does not claim those real APIs ran.

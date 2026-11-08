@@ -109,3 +109,8 @@ The full validation profile additionally checks `native_world_chrono` using `scr
 
 `uv run python scripts/run_validation.py` automatically includes `native_voxel_chrono` in the full profile. When PyChrono is installed in the interpreter used by `uv run`, this checks real compound-voxel collision with a ground plane, rebuild after a geometry edit, and fragment re-registration. Otherwise it is **skipped**, not passed. The suite now contains **five** optional native jobs in the full profile (Chrono, Newton, Cantera, native World Chrono, native voxel Chrono). Native test failures include logs in `verification_results/*.zip`.
 
+
+
+## v0.18 실제 PyChrono 신규 검증
+
+`native_contact_chrono`는 실제 `ReportAllContacts` 접촉 콜백 및 다중물리 `observe_only` 실행을 검사. `native_joint_chrono`는 실제 `ChLinkTSDA` 거리 관절과 변동 시 재등록을 검사. 두 검증은 PyChrono 설치 시 **필수로 실행**되며, 미설치 시 `skipped`로 기록된다. 기존 macOS Conda 환경에서 `uv run --no-project --python "$CONDA_PREFIX/bin/python" python scripts/run_validation.py`로 전부 실행 후 ZIP 제출.

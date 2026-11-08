@@ -162,3 +162,8 @@ snapshots lack the source temperature and require explicit input for transfer.
 ## v0.16 native rigid time-step ownership
 
 `World.step_mechanics` dispatches to exactly one integrator per step. Native position, velocity, orientation and angular velocity are prevalidated for completeness, finiteness and nonzero quaternion length before replacing World state; caller forces and torques are consumed only after a successful native step. The native backend is rebuilt on geometry/mass/inertia changes, external rigid-state changes, or altered gravity/ground. **Sphere-only** in the Chrono adapter; voxel collisions, distance joints, contact-event reconstruction and numerical convergence versus native are not yet implemented or measured. `CoupledSimulator.step` rejects native mode until those contact impulses are available.
+
+
+### v0.18 네이티브 접촉 데이터의 단위 분리
+
+Chrono 접촉 콜백의 `react_forces`는 접촉 평면 좌표계의 반력 성분이다. 본 코드의 `NativeContactObservation`에서는 보고된 좌표값과 서브스텝만 보관한다. **CPU 기준 단발 충돌 `Contact.impulse` (N·s)와 등가라고 간주하지 않는다.** 마모/음향 에너지 산식에 입력하지 않으며, 실제 설치된 네이티브 계측 및 기준 충돌 실험으로 충격량 단위/시간 적분을 검증할 때까지 관찰 전용이다. ChLinkTSDA는 고정 길이 구속식이 아닌 연성 스프링/댐퍼라 길이 오차가 허용된다.

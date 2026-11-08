@@ -283,3 +283,8 @@ uv run python scripts/run_validation.py
 - 현재 PyChrono가 설치되지 않은 CPU 환경에서 235/235 pytest, 50/50 고급 수치, 15/15 필수 작업 통과. **실제 PyChrono 네이티브 충돌은 아직 미검증**이며 원클릭 결과의 `native_voxel_chrono`를 확인해야 한다.
 - `uv run python scripts/run_validation.py` 실행. 상세 구현·한계: `docs/V17_IMPLEMENTATION.md`.
 
+
+
+### v0.18 — Chrono 접촉 관찰·거리 관절·다중물리 실행 경로
+
+`World.native_contact_observations()`가 실제 PyChrono 접촉 콜백의 위치·법선·국소 반력 데이터를 CPU 임펄스와 분리해 전달한다. `CoupledSimulator.step(..., native_contact_mode='observe_only')`와 `advance`는 Chrono 단독 역학 적분과 열/화학/유체의 시간 진행을 결합하되, 네이티브 반력으로 임펄스/마모/소리를 **추정하지 않는다**. `DistanceJoint`는 Chrono `ChLinkTSDA` 스프링-댐퍼로 구현되고 수정 시 자동 재등록된다. `native_contact_chrono`, `native_joint_chrono` 실제 패키지 검증은 로컬 네이티브 설치가 없어 다음 사용자 PC ZIP에서 확인 필요. 상세: `docs/V18_IMPLEMENTATION.md`.

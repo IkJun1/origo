@@ -112,6 +112,16 @@ class World:
         from .native_runtime import NativeMechanicsRuntime
         self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
 
+    def native_contact_observations(self):
+        """Last Chrono substep observations, never CPU impulse events.
+
+        Transient diagnostics are not serialized; callers must not treat
+        ``reaction_local`` as a measured impact impulse.
+        """
+        if self._native_runtime is None:
+            return ()
+        return tuple(self._native_runtime.last_contact_observations)
+
     def step_mechanics(self, dt, substeps=1):
         """Single integrator dispatch: never advance CPU and native together."""
         if self._native_runtime is None:

@@ -167,3 +167,11 @@ User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 
 - 원클릭 스크립트에 `native_voxel_chrono` 신규 검증 포함. CPU 테스트 235개 통과, 실제 PyChrono는 별도 PC 검증 필요.
 - 네이티브 접촉 callback/관절은 계속 미구현. 상세: `docs/V17_IMPLEMENTATION.md`.
 
+
+
+## 2026-11-08 v0.18
+
+- Apple Silicon v0.17 ZIP: 네이티브 Chrono/Newton/Cantera 5건 포함 전체 성공. pychrono 메타데이터 null은 실행 결함 아님.
+- ReportAllContacts 9/10-arity 접촉 관찰·World ID/ground 매핑·실패 원자성 구현; CPU 임펄스와 구분.
+- Chrono compliant `ChLinkTSDA` 거리 관절과 연결/속성 변경 시 재등록; 네이티브 선택적 다중물리 관찰 모드 추가.
+- Native contact/joint 스모크를 자동화, 실제 Chrono 재검증 보류. `docs/V18_IMPLEMENTATION.md` 참고.

@@ -160,3 +160,8 @@
 - 로컬 mock 계약/CPU 테스트 235개, 고급 수치 50개 통과. 사용자가 제공한 v0.16 Mac ZIP에서는 229 pytest 및 15개 실행 통과; 실제 PyChrono는 미설치로 미검증.
 - **최종 완료 판정 변경 없음:** 실제 PyChrono 접촉 성공, 수치적 정확성, 네이티브 접촉 이벤트·관절, 범용 삼각 메시와 고성능 대규모 파괴는 아직 미구현 또는 미검증. `docs/V17_IMPLEMENTATION.md` 참조.
 
+
+
+## v0.18 — 네이티브 접촉 관찰·관절 연결·선택적 결합
+
+World/Chrono 네이티브 접촉 보고(물체 ID·지점·법선·국소 반력·서브스텝)와 `ChLinkTSDA` 준강성 거리 관절, `CoupledSimulator`의 명시적 `observe_only` 실행 경로 추가. 접촉 반력을 CPU 충격량으로 가정하지 않아 마모/소리 생성은 차단. native 실제 API 2개 스모크는 사용자 Apple Silicon에서 별도 검증 필요. 엄격한 48개 완료 기준은 미변경.

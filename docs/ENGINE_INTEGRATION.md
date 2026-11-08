@@ -91,3 +91,11 @@ CPU fallback is still authoritative for the runnable baseline. Future dynamic en
 
 **현재 PyChrono 네이티브 실제 호출 결과는 미검증.** `scripts/smoke_native_voxels.py`와 `native_voxel_chrono` 로그가 다음 PC 검증 게이트. 본 경로는 네이티브 단일 강체의 복셀 충돌이고, 임의 삼각 메시·FEM·관절·접촉 impulse callback을 제공하지 않는다. `CoupledSimulator`의 네이티브 모드는 계속 안전하게 차단되어 있다.
 
+
+
+## v0.18 네이티브 접촉·관절 계약
+
+- `ChContactContainer.ReportAllContacts`에서 9-arg/10-arg Python callback을 받는다. 보고하는 `react_forces`는 CPU `Contact.impulse`의 SI 충격량과 동일하다고 가정하지 않는다. World의 관찰 인터페이스는 읽기용이며 일시적이다.
+- `ChLinkTSDA`는 World `DistanceJoint`의 중심-중심 스프링/댐퍼를 나타내며, 정확한 고정 길이 조인트가 아니다. World 관절 목록·계수 변경 시 native 재구축.
+- `CoupledSimulator`는 명시적 `native_contact_mode='observe_only'`에서만 네이티브 시간 진행을 허용. 충돌 마모·음향 생성은 비활성, solver callback/report API 미지원 시 시간 변경 전에 거부.
+- 반드시 사용자 Mac에서 `native_contact_chrono`, `native_joint_chrono`를 실제 실행해 API 호환성 및 접촉 방향을 확인.
