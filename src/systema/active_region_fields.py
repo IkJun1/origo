@@ -1,0 +1,106 @@
+"""One atomic active-region boundary step for surface water, soil water and heat.
+
+Physical ownership is retained by SurfaceWater, SoilWaterGrid, HeatField3D.
+A candidate clone is the only mutable work area; a failure in ANY solver
+aborts the entire boundary batch without touching the authoritative owner
+grids. The global World clock and all inactive regions are managed by a
+separate scheduler and are intentionally not advanced by this function.
+
+W04/F03/T01/I01 *partial* implementation, not full thermo-hydraulic PDE
+coupling, real Darcy groundwater, phase transport or dormant-chunk exchange.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+
+from .active_region_water import exchange_active_region_water
+from .ecohydrology import SoilWaterGrid
+from .field_solvers import HeatField3D
+from .fluids import SurfaceWater
+from .heat_boundary_transport import exchange_heat_region_boundaries
+
+
+def exchange_active_region_fields(
+    surface_grids: Mapping[tuple[int, int], SurfaceWater],
+    soil_grids: Mapping[tuple[int, int], SoilWaterGrid],
+    heat_grids: Mapping[tuple[int, int], HeatField3D],
+    *, duration_s: float,
+) -> dict:
+    """Simultaneous *transaction* across three actual field owners.
+
+    The independent water/heat spatial fluxes are computed from initial
+    state, not coupled by an equation of state or latent heat. The caller
+    must own scheduling of local water/heat sources and the World clock.
+    """
+    if (not isinstance(surface_grids, Mapping) or
+        not isinstance(soil_grids, Mapping) or
+        not isinstance(heat_grids, Mapping) or
+        not surface_grids or not
+        (set(surface_grids)==set(soil_grids)==set(heat_grids))):
+        raise ValueError('all active tile sets must have identical region ownership')
+    if len(surface_grids)>4096:
+        raise ValueError('too many active regions')
+    seen_surface=set()
+    seen_soil=set()
+    seen_heat=set()
+    staged_surface={}
+    staged_soil={}
+    staged_heat={}
+    for key in surface_grids:
+        surface=surface_grids[key]
+        soil=soil_grids[key]
+        heat=heat_grids[key]
+        if not (isinstance(surface,SurfaceWater) and
+                isinstance(soil,SoilWaterGrid) and
+                isinstance(heat,HeatField3D)):
+            raise ValueError('expected surface, soil and 3D heat owners')
+        if (id(surface) in seen_surface or
+            id(soil) in seen_soil or
+            id(heat) in seen_heat):
+            raise ValueError('one physical owner cannot inhabit two regions')
+        seen_surface.add(id(surface))
+        seen_soil.add(id(soil))
+        seen_heat.add(id(heat))
+        if (surface.depth.shape!=soil.water_m3.shape or
+            surface.depth.shape!=heat.temperature.shape[:2] or
+            not math.isclose(surface.dx, heat.dx, rel_tol=1e-12, abs_tol=0.)):
+            raise ValueError('tile physical grid extent/pitch mismatch')
+        staged_surface[key]=SurfaceWater(
+            surface.depth.copy(),surface.terrain.copy(),surface.dx,
+            surface.flow_coeff)
+        staged_soil[key]=SoilWaterGrid.from_dict(soil.to_dict())
+        staged_heat[key]=HeatField3D.from_dict(heat.to_dict())
+
+    before_water=math.fsum(surface_grids[k].volume_m3+
+                           soil_grids[k].stored_water_m3+
+                           soil_grids[k].atmospheric_water_m3
+                           for k in surface_grids)
+    before_heat=math.fsum(heat_grids[k].energy_j for k in heat_grids)
+
+    water=exchange_active_region_water(
+        staged_surface,staged_soil,duration_s=duration_s)
+    heat=exchange_heat_region_boundaries(
+        staged_heat,duration_s=duration_s)
+
+    after_water=math.fsum(staged_surface[k].volume_m3+
+                          staged_soil[k].stored_water_m3+
+                          staged_soil[k].atmospheric_water_m3
+                          for k in staged_surface)
+    after_heat=math.fsum(staged_heat[k].energy_j for k in staged_heat)
+    if (not all(math.isfinite(v) for v in
+                (before_water,after_water,before_heat,after_heat)) or
+        not math.isclose(before_water,after_water,rel_tol=2e-12,abs_tol=1e-11) or
+        not math.isclose(before_heat,after_heat,rel_tol=2e-12,abs_tol=1e-9)):
+        raise ArithmeticError('cross-domain region conservation audit failed')
+
+    # The only authoritative commit point. Object identities remain stable.
+    for key in staged_surface:
+        surface_grids[key].depth=staged_surface[key].depth
+        soil_grids[key].water_m3=staged_soil[key].water_m3
+        heat_grids[key].temperature=staged_heat[key].temperature
+    return dict(water=water,heat=heat,
+                total_water_before_m3=before_water,
+                total_water_after_m3=after_water,
+                total_heat_before_j=before_heat,
+                total_heat_after_j=after_heat)
