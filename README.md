@@ -1,6 +1,6 @@
 # 인간시뮬레이션 — System A
 
-> **통합 개발 산출물 v0.52 / 실행 가능한 축약 다중물리 연구용 기준 구현.**
+> **통합 개발 산출물 v0.58 / 관찰·조작·재현 가능한 축약 다중물리 연구용 기준 구현.**
 >
 > **중요:** 이 패키지는 8개 물리 분야의 일부 현상을 실제 계산하는 **연결된 CPU 레퍼런스**이며, 합의한 **현실 수준의 범용 3D 다중물리 세계가 완성되었다는 의미는 아닙니다.** `docs/STATUS.md`에 구현/검증/미구현을 구분했습니다. 아직 충족되지 않은 부분은 임의로 요구사항에서 제외하지 않았습니다.
 
@@ -376,3 +376,31 @@ FSI, 물성 실험 보정 및 정량적 현실 정확도, 임의 다상 화학/�
 동물/인간의 해부학·근육·기관, 현실 실험 기반 정량 정확도,
 대규모 세계의 처리 성능과 검증된 장기 안정성.
 기존 12개 분야·48개 최종 완료 조건은 축소하거나 완료 처리하지 않았습니다.
+
+
+## v0.53–v0.58 — 직접 실행 가능한 통합 프로토타입
+
+자세한 설치 및 실행 지침: **[프로토타입 Quickstart](docs/PROTOTYPE_QUICKSTART.md)**.
+
+    uv run python -m systema living-demo --out output/living_prototype --steps 30 --export-glb
+    uv run python -m systema serve --scene living --port 8765
+    uv run python -m systema living-agent-demo --out output/agent.json --steps 8
+    uv run python -m systema living-agent-demo --agent-script examples/agent_forward.py --out output/agent_motor.json --steps 10
+    uv run python -m systema tool-demo --out output/tool_work
+    uv run python -m systema timeline-demo --out output/prototype_timeline.json
+
+- **v0.53**: 지형·표면수·토양·기후·식물·동물·복셀을 하나의 World에서
+  구동하는 CPU 레퍼런스 장면. RGB, GLB, 전체 체크포인트 및 로컬 웹 관찰기.
+- **v0.54**: 노출된 점유 복셀 표면에 한정한 강체 힘점·토크.
+- **v0.55–0.56**: 별도 프로세스 System C 에이전트의 RAW 감각, 신체 부착
+  카메라와 v3 신체 좌표계의 안전 제한 운동 명령. 제로 액션/반응형 기준 에이전트.
+- **v0.57**: 통나무 가공에 의한 실제 점유복셀·질량·잔해 변화, RGB·
+  음향 이벤트, 보존된 물/탄소 장부와 저장·재시작.
+- **v0.58**: 관찰자 명령마다 분리된 후보 상태를 검사한 뒤만 적용하고,
+  스냅샷 SHA-256과 입력을 기록해 개별 행동 번호에서 정확히 재현.
+
+**수치 검증과 현실 정확도의 차이:** 지금은 작은 프로토타입이 실제로
+기동하며 지정된 내부 상태·물질량 불변량을 보존한다는 뜻입니다.
+임의의 도구 제작, 일반 3D 유체·열·구조 강결합, 생물·인간의 완전한
+신체와 실측에 기반한 고충실 물성/생태는 여전히 미완성입니다.
+프로토타입을 최종 48개 완료 조건과 혼동하지 않습니다.
