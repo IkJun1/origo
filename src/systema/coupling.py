@@ -2080,6 +2080,15 @@ class CoupledSimulator:
         impact energy budget.
         """
         protected_plant_bodies={link.body_id for link in self.plant_colliders.values()}
+        # An active grasp owns a live body-local surface anchor. Until
+        # cutting can remap anchors, spontaneous impact erosion must not
+        # corrupt the link. Collision impulses and their reaction forces
+        # are still integrated by Mechanics; only the wear proxy is skipped.
+        protected_grasp_bodies={
+            body_id for link in self.world.mechanics.grasps
+            for body_id in (link.a,link.b)
+        }
+        protected_bodies=protected_plant_bodies|protected_grasp_bodies
         for contact in contacts:
             speed=abs(float(contact.relative_speed))
             if not math.isfinite(speed) or not math.isfinite(float(contact.impulse)):
@@ -2096,7 +2105,7 @@ class CoupledSimulator:
             # Preserve the impact on any other editable solid participant.
             ids=[key for key in (contact.a,contact.b)
                  if key is not None and key in self.world.geometry
-                 and key not in protected_plant_bodies]
+                 and key not in protected_bodies]
             if not ids:
                 continue
             # Impulse^2/(2*m_eff) is a conservative MODEL PROXY for impact
