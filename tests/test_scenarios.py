@@ -8,6 +8,9 @@ def test_all_ten_scenarios():
     assert r['stone_knapping']['mass_error_kg']<1e-9
     assert r['fire']['reactions']>0
     assert r['fire']['mass_error_kg']<1e-5
+    assert r['building']['joint_model']=='compliant_spring'
+    assert r['building']['joint_extension_m']==pytest.approx(
+        r['building']['distance_m']-r['building']['joint_length_m'])
     assert r['pottery']['material']=='ceramic'
     assert r['hunting']['damage']>0
     assert r['riding']['mounted']

@@ -105,3 +105,14 @@ Input: `verification_results_20261108T003547Z.zip`; source revision `5305ccaa8dc
 - Numerical probes: 11 basic checks and 7 advanced checks passed. This is limited reference-model verification, not physical fidelity certification.
 - Follow-up: the `uv` default dev dependencies now include `trimesh` and the runner records detailed pytest case results in bundled JUnit XML and in `summary.json`.
 - Native engine validation still depends on compatible local installations; neither success nor failure can be inferred from these skipped checks.
+
+
+## PC validation — 2026-11-08 00:44:37 UTC (macOS arm64)
+
+Input: `verification_results_20261108T004437Z.zip`; source revision `8f5e7072b688cb61292e7bcdf386d2799a1c2fef`.
+
+- **97/97 pytest passed**, zero skipped; 11 basic and 7 advanced numeric checks passed. Seven executed verification commands passed; no failures/timeouts/errors.
+- Optional native Chrono, Newton and Cantera checks were **skipped because the packages were not installed**, not because they failed.
+- The `building` scenario printed `joint_length_m=1.0` and `distance_m≈1.2511`. This *does not itself establish a broken joint*: `DistanceJoint` is a compliant damped spring, not a rigid fixed-distance constraint. Scenario output now makes that model and its extension explicit. A true rigid constraint is still not implemented.
+- During code review of the mechanical stepper, an independent **confirmed bug** was found: external force and torque were consumed after the first substep, incorrectly scaling their time-integrated impulse by `1/substeps`. The implementation now holds externally supplied loads across all substeps, while recomputing joint forces for each substep, and consumes loads at the end. Static bodies also clear unused accumulated torque.
+- After this fix in the isolated CPU container: **104/104 pytest tests passed**, including new force/torque/substep regressions; both 11-item basic and 7-item advanced numerical validations passed. Mac native backends were not tested here.

@@ -128,9 +128,19 @@ class Mechanics:
         return float(jn)
     def step(self,dt,substeps=1):
         positive(dt,'dt')
+        if isinstance(substeps, (bool, np.bool_)) or not isinstance(substeps, (int, np.integer)) or substeps < 1:
+            raise ValueError('substeps must be a positive integer')
         self.last_contacts=[]
         h=dt/substeps
+        # A force/torque supplied before step() acts over the full caller time step,
+        # not only the first numerical substep. Joint forces are recalculated at
+        # every substep, while externally accumulated loads are consumed once.
+        external_forces={key: b.force.copy() for key,b in self.bodies.items()}
+        external_torques={key: b.torque.copy() for key,b in self.bodies.items()}
         for _ in range(substeps):
+            for key,b in self.bodies.items():
+                b.force[:]=external_forces[key]
+                b.torque[:]=external_torques[key]
             for j in self.joints:
                 a,b=self.bodies[j.a],self.bodies[j.b]
                 r=b.position-a.position
@@ -142,7 +152,7 @@ class Mechanics:
                 if not b.static:b.force-=f
             for b in self.bodies.values():
                 if b.static:
-                    b.force[:]=0;continue
+                    b.force[:]=0;b.torque[:]=0;continue
                 b.velocity+=(self.gravity+b.force/b.mass)*h
                 b.position+=b.velocity*h
                 b.angular_velocity+=b.torque*b.inv_inertia*h

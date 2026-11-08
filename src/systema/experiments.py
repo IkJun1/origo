@@ -44,7 +44,10 @@ def building():
     b=m.add(Body('beam',v3(1.5,0,2),v3(),.1,1))
     m.joint(DistanceJoint('base','beam',1.,80.,16.))
     for _ in range(300):m.step(.002)
-    return dict(distance_m=float(np.linalg.norm(m.bodies['base'].position-b.position)),joint_length_m=1.)
+    distance=float(np.linalg.norm(m.bodies['base'].position-b.position))
+    # The CPU reference joint is a damped spring, not a hard length constraint.
+    return dict(distance_m=distance,joint_length_m=1.,joint_extension_m=distance-1.,
+                joint_model='compliant_spring')
 
 def pottery():
     p=ClayFiring()

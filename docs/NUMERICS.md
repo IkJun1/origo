@@ -9,6 +9,7 @@
 - Coulomb 마찰 임펄스는 `|J_t| <= mu*J_n` 및 회전 관성 영향 포함.
 - 구 회전 관성 `I = (2/5)m r²` ; 방향 단위 쿼터니언 적분. 토크를 수신하지만 좌표 의존성 구는 없음.
 - 거리 관절: Hooke/점성 `F = k(L-L0)+c*v_rel` (constraint 정확히 강제하지 않는 compliance).
+- 외부에서 `Body.force`/`Body.torque`로 누적한 하중은 **한 번의 `step(dt, substeps=N)` 호출 전체 시간 `dt`**에 걸쳐 유지하고 호출 종료 시 소비합니다. 관절의 탄성/감쇠력은 서브스텝마다 현재 상태에서 다시 계산합니다. 이 구분이 없으면 외력이 `1/N`만 작용하던 오류가 발생합니다.
 - Sweep-and-prune x 정렬+YZ AABB prune; 매우 높은 밀도일 때 최악 O(N²).
 - 전방 충돌의 CCD/임의 볼록 메시/관절 solver는 아직 부족함.
 
