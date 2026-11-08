@@ -165,6 +165,7 @@ def main():
             ('living_gripper', [sys.executable, '-m', 'systema', 'living-gripper-demo',
                                 '--out', 'output/validation_living_gripper.json',
                                 '--steps', '20'], 180),
+            ('gripper_observer', [sys.executable, 'scripts/smoke_gripper_observer.py'], 180),
             ('voxel_audio', [sys.executable, 'scripts/smoke_voxel_audio.py'], 180),
             ('sediment_terrain', [sys.executable, 'scripts/smoke_sediment_terrain.py'], 180),
             ('soil_excavation', [sys.executable, 'scripts/smoke_soil_excavation.py'], 180),
