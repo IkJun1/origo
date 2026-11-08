@@ -14,73 +14,13 @@ from .living_gripper_demo import make_living_gripper_world
 from .scene import create_demo
 from .optics import Camera
 from .vec import v3
+from .observer_scene import observer_scene
+from .observer_page import PAGE as OBSERVER_PAGE
 
-UI=r'''<!doctype html><html lang="ko"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>System A — Observer</title><style>
-:root{font-family:system-ui,'Noto Sans KR',sans-serif;color-scheme:dark}*{box-sizing:border-box}
-body{margin:0;background:#10171a;color:#e3efed}header{padding:20px 25px;background:#192428;border-bottom:1px solid #36504b}h1{font-size:19px;margin:0}small{color:#b1c4be}
-main{display:grid;grid-template-columns:minmax(300px,2fr) minmax(260px,1fr);gap:20px;max-width:1250px;margin:22px auto;padding:0 16px}
-.panel{background:#192427;border:1px solid #35504a;border-radius:12px;padding:16px}img{width:100%;image-rendering:pixelated;border-radius:6px;background:#8fb8dc}
-button{border:1px solid #4c7b70;background:#26594f;color:white;border-radius:8px;padding:10px 12px;cursor:pointer;margin:4px 3px 4px 0}
-button:hover{background:#397265}pre{overflow:auto;background:#122023;padding:12px;border-radius:8px;font-size:12px;max-height:380px}p{line-height:1.55} .note{color:#c1d1cb;font-size:13px}
-@media(max-width:750px){main{grid-template-columns:1fr}}
-</style></head><body><header><h1>Human Simulation · System A / Observer</h1><small>CPU 레퍼런스 · 물리 인과성 검증용, 고정밀 엔지니어링 솔버 아님</small></header>
-<main><section class="panel"><h2>가상 카메라 (RGB 센서)</h2><img id="image" alt="시각 센서 이미지" src="/api/camera"/><p class="note">실제 World 지형과 점유 복셀을 함께 관찰합니다. 물체·생태계·내부 장부는 관찰자에게만 표시되며 AI 에이전트에게는 제공되지 않습니다.</p></section>
-<section class="panel"><h2>물리 실험</h2>
-<button onclick="post('/api/step',{seconds:.2})">물리 0.2초</button>
-<button onclick="post('/api/step',{seconds:2})">물리 2초</button>
-<button onclick="post('/api/force',{id:'stone',force:[0,120,120]})">돌에 힘 가하기</button>
-<button onclick="post('/api/engrave',{id:'wood',energy_j:100000000,tool:'flint'})">목재 표면 가공</button>
-<button onclick="post('/api/sound',{frequency:440})">소리 발생</button>
-<h3>생태계 조작 (living 장면)</h3>
-<button onclick="post('/api/goal',{animal_id:'deer_1',target_xy:[65.5,62.5]})">사슴을 풀 근처로 이동</button>
-<button onclick="post('/api/goal',{animal_id:'deer_1',target_xy:[68,67]})">사슴을 언덕으로 이동</button>
-<button onclick="post('/api/engrave',{id:'log',energy_j:100000000,tool:'flint'})">통나무 가공</button>
-<h3>물리적 그리퍼 조작 (living-gripper 장면)</h3>
-<button onclick="post('/api/grip',{actor_id:'actor_body',command:'close'})">몸 앞의 물체 잡기</button>
-<button onclick="post('/api/local-force',{id:'actor_body',force_n_local:[0,80,0]})">몸 앞으로 힘 주기</button>
-<button onclick="post('/api/grip',{actor_id:'actor_body',command:'open'})">물체 놓기</button>
-<h3>실험 재현</h3>
-<button onclick="post('/api/checkpoint',{})">현재 상태 저장</button>
-<button onclick="post('/api/restore',{})">저장 지점 복원</button>
-<button onclick="post('/api/reset',{})">장면 처음으로</button>
-<button onclick="post('/api/replay',{})">행동 이력 재현 검증</button>
-<p class="note" id="mode-note">실행 예: uv run python -m systema serve --scene living</p>
-<h3>간이 지형 지도</h3><canvas id="map" width="256" height="256" style="max-width:100%;border:1px solid #36504b"></canvas>
-<h3>세계 상태 (관찰자 전용)</h3><pre id="state">loading</pre>
-<p class="note">관찰자용 디버그 인터페이스에는 물체 ID와 내부 상태가 있습니다. System C의 입력은 별도 BodyPort에서 RGB·음압·접촉 신호로 제한됩니다.</p>
-</section></main>
-<script>
-async function refresh(){
-const s=await fetch('/api/state').then(r=>r.json());
-document.getElementById('mode-note').textContent='현재 장면: '+s.scene+' · 시뮬레이션 시간: '+Number(s.time_s).toFixed(2)+'초';
-document.getElementById('state').textContent=JSON.stringify(s,null,2);
-document.getElementById('image').src='/api/camera?ts='+Date.now();
-const m=await fetch('/api/map').then(r=>r.json());
-const cv=document.getElementById('map'),ctx=cv.getContext('2d');
-const width=m.heights[0].length,height=m.heights.length;
-const pixels=cv.width/width;
-const flattened=m.heights.flat(),min=Math.min(...flattened),max=Math.max(...flattened);
-for(let i=0;i<height;i++)for(let j=0;j<width;j++){
-const v=(m.heights[i][j]-min)/Math.max(max-min,.001);
-ctx.fillStyle='rgb('+Math.round(24+62*v)+','+Math.round(75+100*v)+','+Math.round(69+36*v)+')';
-ctx.fillRect(j*pixels,i*pixels,pixels+1,pixels+1);
-}
-for(const p of m.bodies){const x=(p.x-m.origin[0])/m.pitch*pixels;
-const y=(p.y-m.origin[1])/m.pitch*pixels;
-ctx.fillStyle=p.kind==='animal'?'#ffcc67':p.kind==='plant'?'#88f098':'#f7e4df';
-ctx.beginPath();ctx.arc(x,y,Math.max(2,pixels*.25),0,Math.PI*2);ctx.fill();}
-}
-async function post(url,payload){
-const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-if(!r.ok){alert(await r.text());return;}
-await refresh();
-}
-refresh()
-</script></body></html>'''
+UI=OBSERVER_PAGE
 
 class ObserverServer:
-    def __init__(self,host='127.0.0.1',port=8765,scene='reference'):
+    def __init__(self,host='127.0.0.1',port=8765,scene='living'):
         if scene not in ('reference','living','living-gripper'):
             raise ValueError('observer scene must be reference, living or living-gripper')
         # Debugging endpoint intentionally listens ONLY on local loopback.
@@ -114,6 +54,10 @@ class ObserverServer:
                                                  terrain=w.terrain,geometry=w.geometry)
                             buf=BytesIO();Image.fromarray(raw).save(buf,'PNG')
                         return self.response(200,buf.getvalue(),'image/png')
+                    if self.path=='/api/scene3d':
+                        with outer.lock:
+                            frame=observer_scene(outer.sim)
+                        return self.response(200,json.dumps(frame,allow_nan=False).encode())
                     if self.path=='/api/state':
                         with outer.lock:
                             x=outer.sim
@@ -167,6 +111,22 @@ class ObserverServer:
                     data=json.loads(self.rfile.read(length))
                     if not isinstance(data,dict):raise ValueError('JSON object required')
                     with outer.lock:
+                        if self.path=='/api/tick':
+                            if outer.timeline is None:
+                                raise ValueError('continuous playback requires living World')
+                            if set(data)!={'seconds'}:
+                                raise ValueError('tick accepts only simulation seconds')
+                            seconds=float(data['seconds'])
+                            if not math.isfinite(seconds) or not 1e-5<=seconds<=1.0:
+                                raise ValueError('tick seconds must be in (0, 1]')
+                            # Bounded recent replay window: compact only at a
+                            # checkpoint boundary, never silently lose state.
+                            if len(outer.timeline.history)>=120:
+                                outer.timeline=PrototypeTimeline(outer.sim)
+                            receipt=outer.timeline.apply('step',{'seconds':seconds})
+                            outer.sim=outer.timeline.sim
+                            return self.response(200,json.dumps({'time_s':outer.sim.world.time,
+                                'window_actions':len(outer.timeline.history)}).encode())
                         if outer.timeline is not None and self.path in (
                             '/api/step','/api/force','/api/engrave',
                             '/api/goal','/api/sound','/api/grip',

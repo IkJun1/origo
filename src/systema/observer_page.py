@@ -1,0 +1,281 @@
+"""Self-contained offline WebGL operator panel. No CDN dependencies."""
+PAGE = r'''<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>System A · Living World</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,"Noto Sans KR",sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:#081411;color:#e8f5ed}button,select{font:inherit}
+button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
+header{height:76px;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:0 28px;border-bottom:1px solid #28423b;background:#0b1c18}
+.logo{font-size:10px;letter-spacing:.25em;color:#83c2a4;font-weight:800}
+header h1{font-size:22px;letter-spacing:-.045em;margin:3px 0;font-weight:670}
+.subtitle{font-size:12px;color:#8fa89e}
+.status{display:flex;gap:20px;align-items:center;color:#c6dfd0;font-size:12px}
+.dot{display:inline-block;width:8px;height:8px;background:#8eaa99;border-radius:99px;margin-right:6px}
+.dot.on{background:#5cf3a0;box-shadow:0 0 14px #5cf3a088}
+.workspace{display:grid;grid-template-columns:minmax(500px,1fr) 308px;max-width:1640px;margin:auto;min-height:calc(100vh - 76px)}
+.stage{position:relative;min-height:660px;overflow:hidden;background:radial-gradient(ellipse at 40% 30%,#315b54,#0b2423 70%)}
+#world{display:block;width:100%;height:calc(100vh - 76px);min-height:660px;touch-action:none;cursor:grab}
+#world:active{cursor:grabbing}
+.viewportTop{position:absolute;top:20px;left:22px;right:22px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
+.tag{background:#102a28d9;border:1px solid #ffffff20;backdrop-filter:blur(10px);padding:10px 13px;border-radius:9px;color:#d8e8dc;font-size:12px}
+.tag strong{color:#fff;font-size:14px}.tag em{font-style:normal;color:#9fd3b0}
+.fallback{position:absolute;inset:25% 18%;background:#101e1ae8;border-radius:16px;padding:20px;display:none}
+.fallback img{width:100%}.fallback p{color:#c7d8cf}
+.bottom{position:absolute;left:22px;right:22px;bottom:20px;background:#0c221de8;backdrop-filter:blur(20px);border:1px solid #396050;border-radius:15px;padding:14px 16px}
+.controlLine{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.controlLine button,.controlLine select{border:1px solid #446354;background:#1b3930;color:#e9f7ec;border-radius:8px;padding:8px 12px}
+.controlLine button.primary{background:#9bedac;color:#092518;font-weight:750;border-color:#a7ffc0}
+.controlLine button.active{background:#357359;border-color:#90e8ab}
+.controlLine select{min-width:80px}.controlLine .grow{flex:1}
+.micro{font-size:11px;color:#a7bdb3}
+progress{width:100%;height:3px;accent-color:#6ad694;display:none}
+aside{background:#101d19;border-left:1px solid #2d4b3b;min-height:calc(100vh - 76px);padding:22px 20px;overflow:auto}
+.section{margin-bottom:24px}h2{margin:0 0 12px;font-size:13px;color:#a5c6b5;letter-spacing:.04em;text-transform:uppercase}
+.metricRow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.metric{background:#172820;border:1px solid #284136;padding:12px;border-radius:10px}
+.metric label{display:block;color:#9ab3a5;font-size:11px;margin-bottom:6px}
+.metric strong{display:block;font-size:20px;letter-spacing:-.03em}
+.entity{display:flex;align-items:center;justify-content:space-between;padding:10px 8px;border-bottom:1px solid #284137;gap:8px;cursor:pointer;border-radius:5px}
+.entity:hover,.entity.selected{background:#244537}
+.entity span{font-size:13px}.entity small{font-size:11px;color:#abc0b1}
+.pill{color:#d0e3d5;background:#264e38;padding:4px 7px;border-radius:6px;font-size:10px}
+.buttonGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.buttonGrid button{border:1px solid #3a6152;background:#1e4033;color:#dcece0;border-radius:8px;padding:10px 7px;font-size:12px}
+.details{background:#14281f;padding:12px;border-radius:9px;color:#b6d1bf;line-height:1.65;font-size:12px;overflow-wrap:anywhere}
+details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;background:#0a1613;padding:10px;border-radius:8px;font-size:11px;white-space:pre-wrap}
+.legend{color:#9ab1a2;font-size:11px;line-height:1.7}
+#error{color:#ffbdad;font-size:11px;padding-top:5px;min-height:15px}
+@media(max-width:900px){header{padding:0 15px;height:70px}.status{display:none}.workspace{display:block}.stage{min-height:530px}#world{height:66vh;min-height:530px}aside{min-height:auto;border-left:0;border-top:1px solid #2d4b3b}.bottom{left:12px;right:12px;bottom:12px;padding:10px}.viewportTop{left:12px;right:12px;top:12px}}
+</style></head>
+<body>
+<header><div><div class="logo">HUMAN SIMULATION / SYSTEM A</div><h1>Living World <span style="font-size:12px;font-weight:450;color:#91afa0">· 관찰자 모드</span></h1></div><div class="status"><span><span class="dot" id="liveDot"></span><span id="runStatus">일시정지</span></span><span>CPU 기반 물리 세계 · 실제 월드 상태</span></div></header>
+<div class="workspace">
+<section class="stage">
+<canvas id="world" aria-label="지형과 물체를 회전하여 관찰하는 3차원 시뮬레이션 화면"></canvas>
+<div class="viewportTop"><div class="tag"><strong>3D WORLD</strong><div class="micro">드래그: 회전 · 스크롤: 확대/축소</div></div><div class="tag">시뮬레이션 시간<br><strong id="clock">0.00 s</strong><br><em id="daylight">기온 계산 중</em></div></div>
+<div class="fallback" id="fallback"><p>이 브라우저에서는 WebGL을 사용할 수 없어 RGB 센서 화면으로 표시합니다.</p><img id="camera" alt="실제 월드 RGB 카메라 관찰 화면"></div>
+<div class="bottom">
+ <div class="controlLine">
+  <button id="playButton" class="primary" aria-label="재생">▶ 재생</button>
+  <button id="pauseButton" aria-label="일시정지">Ⅱ 정지</button>
+  <button id="stepButton" title="0.1초 실제 물리 계산">＋ 0.1초</button>
+  <span class="micro">배속</span>
+  <select id="speed" aria-label="재생 배속"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+  <span class="grow"></span>
+  <button id="resetCamera" title="관찰 위치 초기화">◎ 시점 초기화</button>
+ </div>
+ <div class="micro" style="margin-top:9px" id="playHint">일시정지 중 · 재생을 누르면 실제 월드 시간이 진행됩니다. 높은 배속은 CPU 성능에 따라 느려질 수 있습니다.</div>
+ <progress id="progress"></progress><div id="error" role="status"></div>
+</div>
+</section>
+<aside>
+<div class="section"><h2>세계 상태</h2>
+<div class="metricRow"><div class="metric"><label>활성 객체</label><strong id="bodyCount">—</strong></div><div class="metric"><label>개별 식물 / 동물</label><strong id="lifeCount">—</strong></div></div>
+<div class="metricRow"><div class="metric"><label>표면수</label><strong id="waterVolume">—</strong></div><div class="metric"><label>평균 기온</label><strong id="temp">—</strong></div></div>
+<div class="legend">지형·복셀 물체·수면의 위치는 실제 시뮬레이터 데이터입니다. 나뭇잎·풀잎·동물 외형은 알아보기 위한 <b>시각적 근사</b>이며 독립된 물리 객체가 아닙니다.</div>
+</div>
+<div class="section"><h2>주변 개체 · 클릭하면 따라가기</h2><div id="entities"></div><div id="selected" class="details" style="margin-top:9px">개체를 선택하면 위치와 상태를 보여줍니다.</div></div>
+<div class="section"><h2>환경 상호작용</h2><div class="buttonGrid">
+<button id="moveDeer">사슴 이동 목표</button><button id="pushStone">돌에 힘 주기</button>
+<button id="saveButton">상태 저장</button><button id="restoreButton">저장 복원</button>
+<button id="resetButton">월드 초기화</button><button id="showSensor">RGB 센서 확인</button>
+</div></div>
+<details><summary>실험 진단 데이터 보기</summary><pre id="state">Loading...</pre></details>
+<div class="legend" style="margin-top:16px">이 화면은 관찰자 전용이며 물체 ID를 볼 수 있습니다. System B/C에 전달되는 감각 정보와 별개입니다. 물리 엔진의 높은 정확도를 보장하는 화면이 아닙니다.</div>
+</aside>
+</div>
+<script>
+(function(){
+"use strict";
+var canvas=document.getElementById("world"),fallback=document.getElementById("fallback"),gl=canvas.getContext("webgl",{antialias:true,alpha:false});
+var latest=null,report=null,selection=null,paused=true,busy=false,refreshing=false,lastActionWall=performance.now(),lastUpdateWall=0;
+var yaw=-0.91,pitch=.58,distance=31,pivot=[0,0,0],vertexData=[],waterData=[],buffer=null,program=null;
+var $=function(id){return document.getElementById(id);};
+function error(e){$("error").textContent=String(e&&e.message||e||"오류");paused=true;setStatus();}
+function setStatus(){$("liveDot").className="dot"+(paused?"":" on");$("runStatus").textContent=paused?"일시정지":"재생 중";$("playButton").classList.toggle("active",!paused);$("pauseButton").classList.toggle("active",paused);}
+async function jsonGet(url){var r=await fetch(url,{cache:"no-store"});if(!r.ok)throw Error(url+": HTTP "+r.status+" "+(await r.text()));return r.json();}
+async function post(url,data){var r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});if(!r.ok)throw Error(url+": "+(await r.text()));return r.json();}
+function norm(a){var n=Math.hypot(a[0],a[1],a[2]);return n>1e-9?a.map(function(v){return v/n;}):[0,0,1];}
+function sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function add(a,b){return [a[0]+b[0],a[1]+b[1],a[2]+b[2]];}
+function mul(a,k){return [a[0]*k,a[1]*k,a[2]*k];}
+function rgb(c){return [(c[0]||0)/255,(c[1]||0)/255,(c[2]||0)/255];}
+function triangle(a,b,c,col,liquid){var n=norm(cross(sub(b,a),sub(c,a))),dst=liquid?waterData:vertexData;
+ for(var p of [a,b,c])dst.push(p[0],p[1],p[2],n[0],n[1],n[2],col[0],col[1],col[2],liquid?.70:1);
+}
+function qrot(v,q){var u=[q[1],q[2],q[3]],t=mul(cross(u,v),2);return add(add(v,mul(t,q[0])),cross(u,t));}
+function sphere(center,scale,color,orientation){
+ var rings=7,segments=11,q=orientation||[1,0,0,0];
+ function sample(i,j){var a=Math.PI*i/rings,b=2*Math.PI*j/segments;
+ var raw=[Math.sin(a)*Math.cos(b)*scale[0],Math.sin(a)*Math.sin(b)*scale[1],Math.cos(a)*scale[2]];
+ return add(center,qrot(raw,q));}
+ for(var i=0;i<rings;i++)for(var j=0;j<segments;j++){
+ var a=sample(i,j),b=sample(i+1,j),c=sample(i+1,j+1),d=sample(i,j+1);
+ triangle(a,b,c,color,false);triangle(a,c,d,color,false);
+ }
+}
+function rod(a,b,r,color){var axis=norm(sub(b,a)),reference=Math.abs(axis[2])>.90?[1,0,0]:[0,0,1],u=norm(cross(axis,reference)),v=norm(cross(axis,u)),segments=9;
+ function ring(pos,i){var angle=2*Math.PI*i/segments;return add(pos,add(mul(u,Math.cos(angle)*r),mul(v,Math.sin(angle)*r)));}
+ for(var i=0;i<segments;i++){var p=ring(a,i),q=ring(a,i+1),s=ring(b,i+1),t=ring(b,i);
+ triangle(p,q,s,color,false);triangle(p,s,t,color,false);triangle(a,q,p,color,false);triangle(b,t,s,color,false);}
+}
+function cone(base,height,r,color){var tip=[base[0],base[1],base[2]+height],n=11;
+ for(var i=0;i<n;i++){var a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n,p=[base[0]+Math.cos(a)*r,base[1]+Math.sin(a)*r,base[2]],q=[base[0]+Math.cos(b)*r,base[1]+Math.sin(b)*r,base[2]];triangle(p,q,tip,color,false);}
+}
+function local(v){return [v[0]-64,v[1]-64,v[2]];}
+function canopy(p){var pos=local(p.position),tree=p.species==="tree"||p.species==="shrub",h=Math.max(.2,p.physical_stem_height_m),mass=Math.max(0,p.carbon_kg);
+ if(tree){var height=Math.max(.9,Math.min(2.,h*.75+.6)),radius=Math.max(.38,Math.min(1.25,Math.sqrt(mass)*.6));
+ var origin=[pos[0],pos[1],pos[2]+h*.70];
+ sphere(origin,[radius,radius,height*.53],[.16,.34,.18]);sphere([origin[0]-.32*radius,origin[1],origin[2]+.20],[radius*.7,radius*.7,height*.45],[.20,.42,.20]);
+ sphere([origin[0]+.26*radius,origin[1]+.22*radius,origin[2]+.12],[radius*.72,radius*.72,height*.42],[.24,.48,.21]);
+ }else{var count=16,spread=Math.max(.24,Math.min(.85,.20+mass*.65));
+ for(var i=0;i<count;i++){var phase=i*2.39996,rad=Math.sqrt((i+.5)/count)*spread,x=pos[0]+Math.cos(phase)*rad,y=pos[1]+Math.sin(phase)*rad,z=pos[2];
+ rod([x,y,z],[x+Math.cos(phase)*.05,y+Math.sin(phase)*.05,z+.19+mass*.16],.018,[.25,.46+(i%3)*.04,.14]);}}
+}
+function deer(body){var c=local(body.position),r=body.radius,coat=[.48,.33,.20],darker=[.34,.22,.13];
+ sphere(c,[r*.65,r*1.45,r*.64],coat);
+ sphere([c[0],c[1]+r*.90,c[2]+r*.42],[r*.40,r*.45,r*.38],coat);
+ for(var x of [-.38,.38])for(var y of [-.70,.65]){
+ var start=[c[0]+x*r,c[1]+y*r,c[2]-.30*r];
+ rod(start,[start[0],start[1],start[2]-1.05*r],.065*r,darker);
+ }
+ for(var x of [-1,1]){var ear=[c[0]+x*r*.30,c[1]+r*1.18,c[2]+r*.63];rod(ear,[ear[0]+x*r*.22,ear[1]+r*.14,ear[2]+r*.24],.05*r,darker);}
+}
+function groundHeight(x,y){if(!latest)return 0;var t=latest.terrain,ix=Math.round((x-t.origin[0])/t.pitch_m),iy=Math.round((y-t.origin[1])/t.pitch_m);
+ ix=Math.max(0,Math.min(t.heights_m.length-1,ix));iy=Math.max(0,Math.min(t.heights_m[0].length-1,iy));return t.heights_m[ix][iy];}
+function rand(k){var x=Math.sin((k+1)*127.1+(latest.seed%1009)*19.19)*43758.5453;return x-Math.floor(x);}
+function build(){
+ if(!latest)return;
+ vertexData=[];waterData=[];
+ var t=latest.terrain,z=t.heights_m,n=z.length,m=z[0].length,pitch=t.pitch_m,x0=t.origin[0]-64,y0=t.origin[1]-64;
+ for(var i=0;i<n-1;i++)for(var j=0;j<m-1;j++){
+ var a=[x0+i*pitch,y0+j*pitch,z[i][j]],b=[x0+(i+1)*pitch,y0+j*pitch,z[i+1][j]],c=[x0+(i+1)*pitch,y0+(j+1)*pitch,z[i+1][j+1]],d=[x0+i*pitch,y0+(j+1)*pitch,z[i][j+1]];
+ var steep=Math.abs(z[i][j]-z[i+1][j])+Math.abs(z[i][j]-z[i][j+1]);
+ var col=steep>.28?[.34,.37,.31]:[.24+(i%4)*.008,.37+(j%4)*.007,.22];
+ triangle(a,b,c,col,false);triangle(a,c,d,col,false);
+ }
+ // A few blades are a *visual texture*, not new biological bodies.
+ for(var k=0;k<75;k++){var gx=51+rand(k*2)*26,gy=51+rand(k*2+1)*26,gz=groundHeight(gx,gy),a=local([gx,gy,gz]);
+ for(var blade=0;blade<2;blade++){var offset=.10*blade,height=.14+rand(k+blade*343)*.15;
+ triangle([a[0]+offset,a[1],a[2]],[a[0]+offset-.065,a[1]+.07,a[2]],[a[0]+offset+.05,a[1]+.02,a[2]+height],[.24,.44,.18],false);}}
+ if(latest.water){
+ var w=latest.water,depth=w.depth_m,bed=w.bed_height_m;
+ for(var i=0;i<depth.length;i++)for(var j=0;j<depth[0].length;j++){
+ if(depth[i][j]<.001)continue;
+ var x=w.origin[0]+w.pitch_m*i-64,y=w.origin[1]+w.pitch_m*j-64,h=bed[i][j]+depth[i][j]+.005,p=w.pitch_m*.49;
+ var a=[x-p,y-p,h],b=[x+p,y-p,h],c=[x+p,y+p,h],d=[x-p,y+p,h];
+ triangle(a,b,c,[.17,.54,.67],true);triangle(a,c,d,[.17,.54,.67],true);
+ }}
+ for(var b of latest.bodies){
+ var loc=local(b.position),col=rgb(b.color);
+ if(b.kind==="animal"){deer(b);continue;}
+ if(b.mesh){
+ var verts=b.mesh.vertices,tri=b.mesh.triangles,colors=b.mesh.triangle_colors;
+ for(var z=0;z<tri.length;z++){var row=tri[z];triangle(
+  add(loc,qrot(verts[row[0]],b.quaternion_wxyz)),
+  add(loc,qrot(verts[row[1]],b.quaternion_wxyz)),
+  add(loc,qrot(verts[row[2]],b.quaternion_wxyz)),rgb(colors[z]),false);}
+ }else if(b.id!=="observer"){sphere(loc,[b.radius_m,b.radius_m,b.radius_m],col,b.quaternion_wxyz);}
+ }
+ for(var plant of latest.plants)canopy(plant);
+}
+function compile(type,src){var sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
+function initGL(){
+ if(!gl){fallback.style.display="block";return;}
+ var vs="attribute vec3 aPos;attribute vec3 aNormal;attribute vec4 aColor;uniform mat4 uMatrix;uniform vec3 uEye;varying vec4 vColor;varying float vDist;void main(){gl_Position=uMatrix*vec4(aPos,1.0);vec3 n=normalize(aNormal);float light=max(0.0,dot(n,normalize(vec3(0.35,0.28,1.0))));vColor=vec4(aColor.rgb*(0.48+0.52*light),aColor.a);vDist=distance(aPos,uEye);}";
+ var fs="precision mediump float;varying vec4 vColor;varying float vDist;void main(){float fog=clamp((vDist-25.0)/63.0,0.0,0.65);gl_FragColor=vec4(mix(vColor.rgb,vec3(0.55,0.70,0.65),fog),vColor.a);}";
+ program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vs));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ gl.useProgram(program);buffer=gl.createBuffer();gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+}
+function perspective(fov,aspect,near,far){var f=1/Math.tan(fov/2),q=1/(near-far);return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*q,-1,0,0,2*far*near*q,0];}
+function view(eye,target){var z=norm(sub(eye,target)),x=norm(cross([0,0,1],z)),y=cross(z,x);
+ return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1];}
+function matrixMul(a,b){var o=new Array(16).fill(0);for(var c=0;c<4;c++)for(var r=0;r<4;r++)for(var k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;}
+function drawData(data){if(!data.length)return;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);
+ var stride=40,attrs=[["aPos",3,0],["aNormal",3,12],["aColor",4,24]];
+ for(var a of attrs){var loc=gl.getAttribLocation(program,a[0]);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,a[1],gl.FLOAT,false,stride,a[2]);}
+ gl.drawArrays(gl.TRIANGLES,0,data.length/10);
+}
+function render(){
+ if(!gl||!latest)return;
+ var scale=Math.min(2,window.devicePixelRatio||1),width=Math.max(1,Math.round(canvas.clientWidth*scale)),height=Math.max(1,Math.round(canvas.clientHeight*scale));
+ if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;gl.viewport(0,0,width,height);}
+ var eye=add(pivot,[Math.cos(yaw)*Math.cos(pitch)*distance,Math.sin(yaw)*Math.cos(pitch)*distance,Math.sin(pitch)*distance]);
+ var m=matrixMul(perspective(Math.PI/3,width/height,.05,300),view(eye,pivot));
+ gl.useProgram(program);gl.uniformMatrix4fv(gl.getUniformLocation(program,"uMatrix"),false,new Float32Array(m));
+ gl.uniform3fv(gl.getUniformLocation(program,"uEye"),new Float32Array(eye));
+ gl.clearColor(.46,.65,.67,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.disable(gl.BLEND);gl.depthMask(true);drawData(vertexData);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);drawData(waterData);gl.depthMask(true);
+}
+function choose(id){selection=id;var obj=latest&&latest.bodies.find(function(b){return b.id===id;});
+ if(obj){pivot=local(obj.position);distance=Math.max(4,Math.min(distance,19));}
+ showEntities();render();}
+function showEntities(){if(!latest)return;
+ var container=$("entities");container.textContent="";
+ var objects=latest.bodies.filter(function(b){return b.id!=="observer";});
+ for(var body of objects){var el=document.createElement("div");el.className="entity"+(selection===body.id?" selected":"");
+ var name=document.createElement("span"),meta=document.createElement("small");
+ var kind=body.kind==="animal"?"동물":body.kind==="plant"?"식물":"물체";
+ name.textContent=body.id.replace("animal:","").replace("plant:","");meta.textContent=kind;
+ el.appendChild(name);el.appendChild(meta);el.addEventListener("click",function(){choose(body.id);});container.appendChild(el);}
+ var selected=objects.find(function(b){return b.id===selection;});
+ $("selected").textContent=selected?selected.id+" · "+selected.material+" · 위치 ["+selected.position.map(function(v){return Number(v).toFixed(2);}).join(", ")+"] m":"물체를 클릭하면 시점이 따라갑니다.";
+}
+function fmt(n,digits){return Number(n).toFixed(digits===undefined?2:digits);}
+async function refreshScene(){
+ if(refreshing)return;
+ refreshing=true;
+ try{
+ var result=await Promise.all([jsonGet("/api/scene3d"),jsonGet("/api/state")]);
+ latest=result[0];report=result[1];build();render();
+ $("clock").textContent=fmt(latest.time_s,2)+" s";
+ $("daylight").textContent=report.weather?"기온 "+fmt(report.weather.ambient_k-273.15,1)+" °C":"환경 관찰 중";
+ $("bodyCount").textContent=latest.bodies.length;
+ $("lifeCount").textContent=latest.plants.length+" / "+latest.animals.length;
+ $("waterVolume").textContent=latest.water?fmt(latest.water.volume_m3,2)+" m³":"—";
+ $("temp").textContent=report.weather?fmt(report.weather.ambient_k-273.15,1)+" °C":"—";
+ $("state").textContent=JSON.stringify(report,null,2);
+ showEntities();lastUpdateWall=performance.now();$("error").textContent="";
+ }catch(e){error(e);}finally{refreshing=false;}
+}
+function stop(){paused=true;setStatus();}
+function play(){paused=false;lastActionWall=performance.now();setStatus();}
+$("playButton").addEventListener("click",play);
+$("pauseButton").addEventListener("click",stop);
+$("speed").addEventListener("change",function(){lastActionWall=performance.now();});
+async function action(url,payload){stop();try{await post(url,payload);await refreshScene();}catch(e){error(e);}}
+$("stepButton").onclick=function(){action("/api/step",{seconds:.1});};
+$("moveDeer").onclick=function(){action("/api/goal",{animal_id:"deer_1",target_xy:[65.5,62.5]});};
+$("pushStone").onclick=function(){action("/api/force",{id:"stone",force:[0,120,120]});};
+$("saveButton").onclick=function(){action("/api/checkpoint",{});};
+$("restoreButton").onclick=function(){action("/api/restore",{});};
+$("resetButton").onclick=function(){action("/api/reset",{});};
+$("resetCamera").onclick=function(){pivot=[0,0,0];yaw=-.91;pitch=.58;distance=31;render();};
+$("showSensor").onclick=function(){fallback.style.display=fallback.style.display==="block"?"none":"block";$("camera").src="/api/camera?nonce="+Date.now();};
+var dragging=false,start=[0,0];
+canvas.addEventListener("pointerdown",function(e){dragging=true;start=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener("pointerup",function(){dragging=false;});
+canvas.addEventListener("pointercancel",function(){dragging=false;});
+canvas.addEventListener("pointermove",function(e){if(!dragging)return;var dx=e.clientX-start[0],dy=e.clientY-start[1];start=[e.clientX,e.clientY];
+ yaw-=dx*.007;pitch=Math.min(1.45,Math.max(.12,pitch+dy*.006));render();});
+canvas.addEventListener("wheel",function(e){e.preventDefault();distance=Math.min(95,Math.max(2.3,distance*Math.exp(e.deltaY*.001)));render();},{passive:false});
+async function continuousTick(seconds){busy=true;$("progress").style.display="block";
+ try{await post("/api/tick",{seconds:seconds});await refreshScene();}
+ catch(e){error(e);}
+ finally{busy=false;$("progress").style.display="none";lastActionWall=performance.now();}}
+function loop(now){
+ if(!paused&&!busy&&!refreshing&&now-lastActionWall>160){
+ var seconds=Math.min(1.0,Math.max(.00001,((now-lastActionWall)/1000)*Number($("speed").value)));
+ lastActionWall=now;continuousTick(seconds);
+ }
+ requestAnimationFrame(loop);
+}
+try{initGL();}catch(e){fallback.style.display="block";gl=null;$("error").textContent="WebGL 초기화 오류: "+String(e);}
+setStatus();refreshScene();requestAnimationFrame(loop);
+})();
+</script></body></html>'''
