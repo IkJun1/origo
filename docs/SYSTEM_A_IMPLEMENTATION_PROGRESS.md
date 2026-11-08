@@ -1,0 +1,261 @@
+# System A — 실제 구현·검증 진행 체크리스트 (SA-1.0 파생)
+
+> **정확한 의미:** 아래의 `[x]`는 **해당 행에 적힌 좁은 하위 기능이 구현되고 저장소 회귀 테스트로 검증된 것**만을 뜻한다. **최종 게이트 승인 `[x]`와 무관**하다. 기존 `SYSTEM_A_FINAL_ACCEPTANCE.md`의 48개 게이트/10개 실험은 승인 증거가 없으면 그대로 `[ ]`이다.
+>
+> 근거: `main` commit `b5e5b85c0ae212bd9478078f2875df075e191d89`, [기본 CI](https://github.com/IkJun1/world-simulator/actions/runs/42481520338)와 [네이티브 CI](https://github.com/IkJun1/world-simulator/actions/runs/42481520364) 성공. 각 테스트 파일은 해당 **부분 모델의 회귀검증 존재**를 보여주며, 실측 정확도/전체 게이트 승인 증거는 아니다.
+> 기준일: 2026-11-08. 진행 상태는 계속 갱신 가능하지만 **최종 명세의 요구/ID는 수정하지 않는다**.
+
+## 기록 규칙
+
+- 이 파일은 **완료된 하위 작업**과 **게이트 합격까지 남은 작업**을 한 화면에서 관리하는 개발 진행표다.
+- `[x]`는 행에 적힌 범위로만 해석한다. 테스트 파일/CI 실패, 해당 범위 회귀 시 체크를 되돌린다.
+- `[ ]`는 해당 게이트의 **미충족 최종 조건 요약**이다. 실제 게이트 승인은 명세와 `SYSTEM_A_ACCEPTANCE_EVIDENCE.json`에 증거가 등록된 후에만 한다.
+- 신규 하위 기능이나 상세 TODO는 **여기에 추가**할 수 있다. 최종 목표를 축소하지 않는다.
+- 기존 10개 실험도 개별 요소의 데모 실행과 전체 실험 통과를 구분한다.
+
+## 분야별 완료된 하위 기능과 남은 최종 조건
+
+
+### W · 세계·시공간
+
+**W01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 전역 3D 지형 경계 높이·법선의 연속성 및 충돌 테스트 — `tests/test_terrain_world.py`
+- [ ] **최종 게이트 미충족:** 지형 LOD·전체 지표/센서 오차·장기 경계 정합 승인
+
+**W02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 지연 청크 로딩 및 방문 순서 독립인 지형 생성 — `tests/test_terrain_world.py`
+- [ ] **최종 게이트 미충족:** ACTIVE/BACKGROUND/DORMANT/UNLOADED 전환과 경계 소유권
+
+**W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
+- [ ] **최종 게이트 미충족:** 복합 네이티브 솔버의 장기 저장·복원 비교
+
+**W04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 청크 간 원자적 물량 거래 및 수동 확산 계획 — `tests/test_region_transport.py`
+- [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
+
+
+### M · 물질·형상
+
+**M01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 대표 재료 물성 레지스트리와 범위 검증 코드 — `tests/test_materials.py`
+- [ ] **최종 게이트 미충족:** 온도·습도·방향별 교정 물성 및 출처·불확실도 검증
+
+**M02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 이종 재료 복셀의 질량·질량중심·관성·표면재료 공유 — `tests/test_composite_topology.py`
+- [ ] **최종 게이트 미충족:** 임의 형상과 연속적인 다중해상도 형상 변경
+
+**M03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 복셀 분리 파편·잔해의 질량과 선운동량 보존 — `tests/test_composite_topology.py`
+- [ ] **최종 게이트 미충족:** 화학·열·분진 전량 이전과 일반 병합·동적 접합
+
+**M04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 국소 반응에 의한 고체 질량·형상 갱신 참조 — `tests/test_reactive_world.py`
+- [ ] **최종 게이트 미충족:** 보편적인 상변화·반응과 모든 물성·센서 전파
+
+
+### K · 고전역학
+
+**K01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 자유낙하·충격량·마찰 및 비등방 관성 회전 참조 — `tests/test_gyro_spin.py`
+- [ ] **최종 게이트 미충족:** 전 형상 장시간 정밀도 및 연속 접촉 안정성
+
+**K02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 네이티브 권위 적분기 등록/삭제·상태 동기화 계약 — `tests/test_native_runtime.py`
+- [ ] **최종 게이트 미충족:** 실제 엔진 임의 형상·관절·동적 재메시 장기 통합
+
+**K03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 제한된 구형 연속충돌 탐지 시나리오 — `tests/test_ballistic_ccd.py`
+- [ ] **최종 게이트 미충족:** 임의 볼록/비볼록 CCD와 안정적 다점 접촉
+
+**K04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 두 강체 스프링 그리퍼·외력 일·감쇠 에너지 계측 — `tests/test_grasp_energy.py`
+- [ ] **최종 게이트 미충족:** 범용 힌지/모터·에너지 공급량·해제 후 총장부
+
+
+### S · 재료역학
+
+**S01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 소변형 선형 사면체 FEM 응력·변형 계산 — `tests/test_fem.py`
+- [ ] **최종 게이트 미충족:** 탄소성·이방성·대변형 및 문헌/실측 대조
+
+**S02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** FEM 요소 손상의 비가역성·질량 감소 시험 — `tests/test_fracture_fem_advanced.py`
+- [ ] **최종 게이트 미충족:** 접촉 응력으로 균열 시작·전파·파편 생성
+
+**S03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 복셀 절단 후 연결 성분 분리·기계 상태 갱신 — `tests/test_composite_topology.py`
+- [ ] **최종 게이트 미충족:** 변형 파괴 후 연속 재메시·동적 전문 엔진 재등록
+
+**S04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 재료 복셀 마모와 도구 가공 시연 — `tests/test_tool_work_prototype.py`
+- [ ] **최종 게이트 미충족:** 자유 도구의 인과적 절단·접합·실제 건축 전 과정
+
+
+### F · 유체·수문
+
+**F01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 폐쇄 3D MAC 유동·압력투영·수치검증 — `tests/test_advanced_fields.py`
+- [ ] **최종 게이트 미충족:** 이동 경계·자유수면·유입/유출·운동량 정확도
+
+**F02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 국소 고체 침수 부력과 유체 상태 참조 계산 — `tests/test_fluid_em.py`
+- [ ] **최종 게이트 미충족:** 양방향 강체-유체 힘 교환/움직이는 경계 FSI
+
+**F03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 한정 대기·표면·토양수 보존형 순환과 확산 — `tests/test_water_cycle.py`
+- [ ] **최종 게이트 미충족:** 지하수 수두 기반 유동·청크 물리 경계·현실 교정
+
+**F04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 기체종 유한체적 이류/확산과 반응 생성물 방출 — `tests/test_gas_transport.py`
+- [ ] **최종 게이트 미충족:** 토사·용질·기체/열의 실제 강결합과 경계 거래
+
+
+### T · 열역학
+
+**T01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 유한 체적 3D 열전도/물체 열교환 참조 — `tests/test_advanced_fields.py`
+- [ ] **최종 게이트 미충족:** 다양한 재료·이동 경계와 복사/대류 강결합
+
+**T02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 물 엔탈피·빙설 융해 잠열 저장소 — `tests/test_snow_thermal.py`
+- [ ] **최종 게이트 미충족:** 증발·응축·임의 재료의 이동 상경계
+
+**T03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 충돌 소산·그리퍼 감쇠·외부 모터 일 측정 — `tests/test_contact_energy.py`
+- [ ] **최종 게이트 미충족:** 실제 소산열/변형에너지로의 닫힌 거래
+
+**T04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 제한된 열·화학 저장소의 에너지 보존 검증 — `tests/test_thermochemical_energy.py`
+- [ ] **최종 게이트 미충족:** 전체 세계 기계·반응·상변화 총엔탈피 장부
+
+
+### C · 화학
+
+**C01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 원소 균형 반응과 제한된 반응속도 계산 — `tests/test_thermal_chem.py`
+- [ ] **최종 게이트 미충족:** 문헌 반응기구·평형/동역학 적용 범위 입증
+
+**C02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 3D 셀의 산소에 제한된 국소 연소 반응 — `tests/test_reactive_spatial_coupling.py`
+- [ ] **최종 게이트 미충족:** 연료 열분해·확산 화염·표면 반응 전선
+
+**C03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 산소 소비·생성물·열 교환의 제한된 연동 — `tests/test_reactive_spatial_coupling.py`
+- [ ] **최종 게이트 미충족:** 압력일·형성엔탈피·전량 화학종/상태 통합
+
+**C04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 반응 소멸 시 물질/가스 소유권 분리 일부 — `tests/test_retired_gas_release.py`
+- [ ] **최종 게이트 미충족:** 다른 반응·침식·부식 후 형상/물성의 자동 전파
+
+
+### O · 광학
+
+**O01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 지형·점유 복셀의 실제 광선 시야 판정 — `tests/test_voxel_dda.py`
+- [ ] **최종 게이트 미충족:** 모든 물리 재료·다중 반사 및 기하 정밀도
+
+**O02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 복셀 재료색·가시성·식물 그림자 참고 모델 — `tests/test_plant_shadow.py`
+- [ ] **최종 게이트 미충족:** 반사율·굴절율·투과·산란의 검증된 모델
+
+**O03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 태양광-그림자-식물 흡광의 국소 연결 — `tests/test_plant_shadow.py`
+- [ ] **최종 게이트 미충족:** 계절·대기 복사·야간까지 일관된 광 에너지
+
+**O04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 에이전트 시야의 특권 정보 차단과 RGB 관측 — `tests/test_agent_boundary.py`
+- [ ] **최종 게이트 미충족:** 일반 거리 센서·실제 신체 카메라 보정
+
+
+### A · 음향
+
+**A01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 충격 등 물리 사건 기반 음원 생성 — `tests/test_acoustic_sources.py`
+- [ ] **최종 게이트 미충족:** 물체 진동·유체·발성 소스 스펙트럼 모델
+
+**A02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 유한 전파 지연과 지형·물체 차폐 참조 — `tests/test_voxel_acoustics.py`
+- [ ] **최종 게이트 미충족:** 재질별 반사·흡음/투과와 환경 교정
+
+**A03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 소형 3D 반사 벽면 음향 파동 실험 — `tests/test_acoustic_wave.py`
+- [ ] **최종 게이트 미충족:** 회절/공명·대형 공간 가변 물성 해석
+
+**A04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** System C 외부 프로세스 사운드·청각 계약 — `tests/test_agent_boundary.py`
+- [ ] **최종 게이트 미충족:** 실제 발성기/귀 물리·수신 신호 생리
+
+
+### E · 전자기
+
+**E01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 3D 정전기 Poisson 및 기본 쿨롱 힘 — `tests/test_advanced_fields.py`
+- [ ] **최종 게이트 미충족:** 다재질 경계와 전하 재배치/정밀 해 검증
+
+**E02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 집중 정저항 회로·줄열 참고 계산 — `tests/test_fluid_em.py`
+- [ ] **최종 게이트 미충족:** 동적 도체 접촉·배선/회로 재구성
+
+**E03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 주기 경계 진공 Maxwell 3D 참조 — `tests/test_maxwell.py`
+- [ ] **최종 게이트 미충족:** 도체·유전체·흡수 경계·시간 유도 완성
+
+**E04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 회로 전력→열 노드 기본 연계 — `tests/test_fluid_em.py`
+- [ ] **최종 게이트 미충족:** 전류·자기력·물질 및 역학 양방향 결합
+
+
+### G · 기후·생태
+
+**G01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 강수·증발·식생 증산의 유한 수분 장부 — `tests/test_water_cycle.py`
+- [ ] **최종 게이트 미충족:** 실제 3D 기후 역학·극한 사건/청크 간 전파
+
+**G02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 개별 식물 탄소 소유량과 물리 충돌 복셀 연동 — `tests/test_plant_colliders.py`
+- [ ] **최종 게이트 미충족:** 씨앗부터 성장하는 3D 뿌리·줄기·잎·영양/생리
+
+**G03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 동물의 힘 기반 이동·상해·스냅샷 실험 — `tests/test_animal_physics.py`
+- [ ] **최종 게이트 미충족:** 관절·근육·균형 보행·대사/번식 검증
+
+**G04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 규칙 기반 섭식/먹이 상호작용 참고 — `tests/test_grazing_chain.py`
+- [ ] **최종 게이트 미충족:** 다종 먹이망·미생물·감염·번식의 장기 실측 교정
+
+
+### I · 통합·검증
+
+**I01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 다중솔버 CPU 후보 실행·부분 보존량 확인·실패 원본 유지 — `tests/test_transaction_batch.py`
+- [ ] **최종 게이트 미충족:** 모든 네이티브 포함 전역 상태·질량/열/화학 거래
+
+**I02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 별도 AI 프로세스 감각/행동 JSON 계약 및 월드 정답 격리 — `tests/test_agent_boundary.py`
+- [ ] **최종 게이트 미충족:** 다종 물리 감각·신체 구동과 완전한 재현/격리
+
+**I03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 로컬 WebGL 관찰자·물리형상/시간조작/스냅샷 — `tests/test_observer_scene3d.py`
+- [ ] **최종 게이트 미충족:** 대규모 E2E·실험 제어/고성능 관찰·완전 재생
+
+**I04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** pytest·수치·검증 ZIP·고정된 SA-1.0 구조 검사 — `tests/test_final_acceptance_contract.py`
+- [ ] **최종 게이트 미충족:** 48개 정량 승인 기록·10개 통합실험·실측/성능 평가
+
+## 10개 통합 실험의 상태
+
+| 실험 | 현재 근거/진척 | 최종 판정 |
+|---|---|---|
+| EXP01 | 복셀 파편 분리·단순 파괴 참고 시나리오 | ☐ 실제 하중에서 날카로운 석기 생성·재사용 미입증 |
+| EXP02 | 복셀 목재 가공 및 질량/마모 장부 | ☐ 결 방향 따라 절단되는 실체·재사용 미입증 |
+| EXP03 | 유한 산소 기반 반응/열/생성물 모델 | ☐ 실제 발화·화염·재료 열분해·연기 전체 미입증 |
+| EXP04 | 강체 관절·그리퍼·접촉 기본 기능 | ☐ 절단재 조립과 하중에 따른 구조물 파손 미입증 |
+| EXP05 | 점토 건조·소결 상태 참고 모델 | ☐ 가공된 용기의 누수/수압/소결 전체 미입증 |
+| EXP06 | 물·탄소·식물의 일부 연결 | ☐ 씨앗→성체 3D 성장·수확·부패 전체 미입증 |
+| EXP07 | 동물 물리 이동·충격 손상 참고 | ☐ 수렵→사체/조직/자원 거래 전체 미입증 |
+| EXP08 | 규칙 기반 탑승 허용·물리 하중 참고 | ☐ 실제 다관절 보행·균형·수송·대사 결합 미입증 |
+| EXP09 | 신체 청각/발성 계약·유한 지연 음향 | ☐ 실제 발성기/매질 음향 종합 벤치마크 미입증 |
+| EXP10 | 1mm급 국소 표면 마모와 복셀 가공 | ☐ 모든 충돌/시야에서 영구 3D 문양 일관성 미입증 |
+
+**요약:** 위 48개의 `[x]`는 각각 한정된 **기존 구현의 확인 표시**다. 48개 최종 게이트 및 10개 EXP 승인 수는 계속 **0/48, 0/10**이다. 이 두 숫자를 부분 구현 수와 혼용하지 않는다.
