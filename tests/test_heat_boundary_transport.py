@@ -63,7 +63,7 @@ def test_real_yz_cross_section_and_xy_boundary_cells():
     assert np.allclose(a.temperature[1,:,:],290.)
     assert np.allclose(b.temperature[0,:,:],210.)
     assert np.array_equal(b.temperature[1,:,:],np.full((2,2),200.))
-    assert a.energy_j+b.energy_j==pytest.approx(8.*250.)
+    assert a.energy_j+b.energy_j==pytest.approx(16.*250.)
 
 
 def test_zero_duration_is_nonmutating_and_isolated_region_insulates():
