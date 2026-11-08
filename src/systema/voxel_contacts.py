@@ -163,3 +163,33 @@ def voxel_displaced_volume(body, solid, water_level):
     half_height=solid.pitch/2 * np.abs(rot[2]).sum()
     fraction=np.clip((water_level-projected+half_height)/(2*half_height),0,1)
     return float(np.sum(fraction)*solid.cell_volume)
+
+
+def terrain_ground_contact(body, solid, sampler):
+    """One CPU reference contact for an oriented voxel solid on smooth terrain.
+
+    Test each *boundary* cube against the local tangent plane. This resolves
+    orientation and local height; high curvature within a cube is an explicit
+    resolution limitation, not silently substituted by a bounding sphere.
+    Returns (penetration, point, upward_normal, ground_material), or None.
+    """
+    centers = world_centers(body, solid)
+    if len(centers)>100_000:
+        raise RuntimeError('terrain voxel contact surface budget exceeded')
+    rot=rotation_matrix(body.orientation)
+    half=solid.pitch/2.
+    best=None
+    for center in centers:
+        sample=sampler(float(center[0]),float(center[1]))
+        normal=np.asarray(sample.normal,dtype=float)
+        local_normal=rot.T@normal
+        support=half*np.abs(local_normal).sum()
+        tangent_origin=np.array([center[0],center[1],sample.height_m])
+        depth=float(support-np.dot(center-tangent_origin,normal))
+        if depth<=0:
+            continue
+        corner_local=-half*np.sign(local_normal)
+        point=center+rot@corner_local
+        if best is None or depth>best[0]:
+            best=(depth,point,normal,sample.material)
+    return best

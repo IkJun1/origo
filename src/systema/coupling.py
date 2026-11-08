@@ -136,6 +136,24 @@ class CoupledSimulator:
         if coupled:
             raise RuntimeError('topology change would orphan coupled energy/material owner; explicit transfer required')
 
+    def register_terrain_water(self, origin_xy, shape, dx, initial_depth_m=0.):
+        """Sample World terrain onto a conservative local water routing grid.
+
+        Water depth and sampled bed use identical X/Y cell indexing. Terrain
+        remains read-only for routing; erosion and infiltration require an
+        explicit future mass/energy owner and are not claimed here.
+        """
+        if self.world.terrain is None:
+            raise RuntimeError('enable world terrain before registering terrain water')
+        if self.water is not None:
+            raise ValueError('water field already registered')
+        if not math.isfinite(float(initial_depth_m)) or initial_depth_m<0:
+            raise ValueError('invalid initial surface water depth')
+        bed=self.world.terrain.grid(origin_xy,shape,dx)
+        self.water=SurfaceWater(np.full(bed.shape,float(initial_depth_m)),bed,float(dx))
+        self.water_origin_xy=tuple(float(v) for v in origin_xy)
+        return self.water
+
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)

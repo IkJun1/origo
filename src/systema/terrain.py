@@ -1,0 +1,110 @@
+"""Deterministic C1 continuous world-scale heightfield.
+
+The same seeded global lattice is queried by region ecology, reference
+mechanical contact and overland hydrology. No tile-local random offsets are
+allowed: chunk borders therefore have matching heights and gradients.
+
+This is a bounded-resolution *terrain proxy*, not a geologically calibrated
+DEM, deformable soil, a complete vegetation mesh, or a native Chrono terrain.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+import hashlib
+import math
+import numpy as np
+
+
+@dataclass(frozen=True)
+class TerrainSample:
+    height_m: float
+    normal: tuple[float, float, float]
+    slope: float
+    material: str
+
+
+class TerrainHeightfield:
+    """Procedural continuous height with analytic derivatives (Z-up, SI units)."""
+
+    def __init__(self, seed=42, cell_m=32., amplitude_m=4., base_height_m=0.):
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            raise ValueError('terrain seed must be an integer')
+        params=(cell_m, amplitude_m, base_height_m)
+        if not all(math.isfinite(float(v)) for v in params) or cell_m<=0 or amplitude_m<0:
+            raise ValueError('invalid terrain scale, amplitude or base height')
+        self.seed=seed
+        self.cell_m=float(cell_m)
+        self.amplitude_m=float(amplitude_m)
+        self.base_height_m=float(base_height_m)
+
+    def _node(self, octave, x, y):
+        payload=f'{self.seed}:{octave}:{x}:{y}'.encode()
+        value=int.from_bytes(hashlib.blake2b(payload,digest_size=8).digest(),'little')
+        return 2.*value/(2**64)-1.
+
+    def _value_gradient(self, x, y, octave):
+        # Fractal octave with different *global* lattice periods. Smoothstep
+        # gives zero derivative at each lattice boundary, even across tiles.
+        period=self.cell_m*(2**octave)
+        gx=x/period;gy=y/period
+        ix=math.floor(gx);iy=math.floor(gy)
+        tx=gx-ix;ty=gy-iy
+        sx=tx*tx*(3.-2.*tx);sy=ty*ty*(3.-2.*ty)
+        dsx=6.*tx*(1.-tx)/period
+        dsy=6.*ty*(1.-ty)/period
+        a=self._node(octave,ix,iy);b=self._node(octave,ix+1,iy)
+        c=self._node(octave,ix,iy+1);d=self._node(octave,ix+1,iy+1)
+        lower=a+(b-a)*sx;upper=c+(d-c)*sx
+        height=lower+(upper-lower)*sy
+        dhdx=((b-a)*(1.-sy)+(d-c)*sy)*dsx
+        dhdy=(upper-lower)*dsy
+        return height,dhdx,dhdy
+
+    def sample(self, x_m, y_m):
+        x=float(x_m);y=float(y_m)
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError('terrain position must be finite')
+        height=self.base_height_m
+        gradx=grady=0.
+        weights=(1.,.45,.2)
+        # Normalize so amplitude_m bounds the absolute signed displacement.
+        scale=self.amplitude_m/sum(weights)
+        for octave,weight in enumerate(weights):
+            value,dx,dy=self._value_gradient(x,y,octave)
+            height+=scale*weight*value
+            gradx+=scale*weight*dx
+            grady+=scale*weight*dy
+        slope=math.hypot(gradx,grady)
+        length=math.sqrt(1.+slope*slope)
+        normal=(-gradx/length,-grady/length,1./length)
+        material='granite' if slope>.38 else 'soil'
+        return TerrainSample(float(height),normal,float(slope),material)
+
+    def height(self,x_m,y_m):
+        return self.sample(x_m,y_m).height_m
+
+    def grid(self, origin_xy, shape, dx):
+        """Sample the shared terrain at SurfaceWater cell centers.
+
+        Axis 0 is world X and axis 1 world Y, matching CoupledSimulator's
+        existing buoyancy lookup. A sampled bed stays fixed during routing.
+        """
+        if len(shape)!=2 or any(isinstance(i,bool) or not isinstance(i,(int,np.integer))
+                                or i<=0 for i in shape) or int(shape[0])*int(shape[1])>1_000_000:
+            raise ValueError('invalid or too large terrain water grid')
+        if not math.isfinite(float(dx)) or dx<=0:
+            raise ValueError('water grid pitch must be positive')
+        xy=np.asarray(origin_xy,dtype=float)
+        if xy.shape!=(2,) or not np.all(np.isfinite(xy)):
+            raise ValueError('invalid terrain grid origin')
+        return np.array([[self.height(xy[0]+(i+.5)*dx,xy[1]+(j+.5)*dx)
+                          for j in range(int(shape[1]))] for i in range(int(shape[0]))],
+                        dtype=np.float64)
+
+    def to_dict(self):
+        return dict(seed=self.seed,cell_m=self.cell_m,amplitude_m=self.amplitude_m,
+                    base_height_m=self.base_height_m)
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(**data)

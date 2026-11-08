@@ -15,6 +15,7 @@ from .acoustics import Acoustics,Sound
 from .vec import v3
 from .regional_flux import RegionalFluxLedger
 from .voxel_contacts import rotation_matrix
+from .terrain import TerrainHeightfield
 
 DAY=86400.
 REGION_SIZE=128.
@@ -95,6 +96,7 @@ class World:
         self.regional_flux=RegionalFluxLedger()
         self._topology_guards=[]  # runtime-only, never serialized
         self._native_runtime=None  # opt-in authoritative engine, never serialized
+        self.terrain:TerrainHeightfield|None=None  # optional global lazy C1 terrain
 
     def use_native_mechanics(self, backend='chrono', *, factory=None):
         """Explicitly select an authoritative mechanics engine.
@@ -109,8 +111,33 @@ class World:
             return
         if backend != 'chrono':
             raise ValueError('supported mechanics backends: cpu, chrono')
+        if self.terrain is not None:
+            raise RuntimeError('Chrono terrain collider not implemented; keep CPU terrain or disable it explicitly')
         from .native_runtime import NativeMechanicsRuntime
         self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
+
+    def enable_terrain(self, *, cell_m=32., amplitude_m=4., base_height_m=0.):
+        """Opt into one continuous terrain for mechanics, water, and regions."""
+        if self._native_runtime is not None:
+            raise RuntimeError('cannot enable terrain while native mechanics are active')
+        self.terrain=TerrainHeightfield(self.seed,cell_m,amplitude_m,base_height_m)
+        self.mechanics.terrain_sampler=self.terrain.sample
+        for (x,y),region in self.regions.items():
+            region.terrain_mean=self.terrain.height((x+.5)*REGION_SIZE,(y+.5)*REGION_SIZE)
+        return self.terrain
+
+    def disable_terrain(self):
+        if self._native_runtime is not None:
+            raise RuntimeError('native terrain disabling must be explicit')
+        self.terrain=None
+        self.mechanics.terrain_sampler=None
+
+    def surface_at(self,x,y):
+        if self.terrain is None:
+            from .terrain import TerrainSample
+            return TerrainSample(float(self.mechanics.ground_z),(0.,0.,1.),0.,
+                                 self.mechanics.ground_material)
+        return self.terrain.sample(x,y)
 
     def native_contact_observations(self):
         """Last Chrono substep observations, never CPU impulse events.
@@ -151,7 +178,8 @@ class World:
         if key not in self.regions:
             # Deterministic regional attributes: no global grid allocation
             r=Region(x,y,self.seed)
-            r.terrain_mean=3.*np.sin(x*.13)*np.cos(y*.19)
+            r.terrain_mean=(self.terrain.height((x+.5)*REGION_SIZE,(y+.5)*REGION_SIZE)
+                            if self.terrain is not None else 3.*np.sin(x*.13)*np.cos(y*.19))
             r.ecology.vegetation_kg*=.7+.6*stable_uniform(self.seed,x,y,'vegetation')
             self.regions[key]=r
         r=self.regions[key]
@@ -388,6 +416,7 @@ class World:
         self.time+=days*DAY
     def to_dict(self):
         return dict(version=self.model_version,seed=self.seed,time=self.time,
+                    terrain=None if self.terrain is None else self.terrain.to_dict(),
                     mechanics=self.mechanics.to_dict(),
                     regions=[r.to_dict() for r in self.regions.values()],
                     geometry={k:v.to_dict() for k,v in self.geometry.items()},
@@ -400,6 +429,11 @@ class World:
     def from_dict(cls,d):
         if d.get('version',1) not in (1,2,3):raise ValueError('unsupported model version')
         x=cls(d['seed']);x.time=d['time'];x.mechanics=Mechanics.from_dict(d['mechanics'])
+        if d.get('terrain') is not None:
+            x.terrain=TerrainHeightfield.from_dict(d['terrain'])
+            if x.terrain.seed!=x.seed:
+                raise ValueError('terrain seed and World seed disagree')
+            x.mechanics.terrain_sampler=x.terrain.sample
         x.regions={(r['x'],r['y']):Region.from_dict(r) for r in d['regions']}
         x.geometry={k:VoxelSolid.from_dict(v) for k,v in d.get('geometry',{}).items()}
         for key in x.geometry:

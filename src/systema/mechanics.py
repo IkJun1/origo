@@ -8,7 +8,7 @@ import numpy as np
 from .vec import v3,normalized,serial
 from .materials import get_material
 from .units import G,positive
-from .voxel_contacts import rotation_matrix, ground_contact, voxel_sphere_contact, voxel_voxel_contact
+from .voxel_contacts import rotation_matrix, ground_contact, terrain_ground_contact, voxel_sphere_contact, voxel_voxel_contact
 
 @dataclass
 class Body:
@@ -101,6 +101,7 @@ class Mechanics:
         self.joints:list[DistanceJoint]=[]
         self.last_contacts:list[Contact]=[]
         self.voxel_shapes={} # registered by World; never serialized twice
+        self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
     def add(self,b:Body):
         if b.id in self.bodies:raise ValueError('duplicate body id')
         self.bodies[b.id]=b
@@ -260,7 +261,31 @@ class Mechanics:
                 b.orientation+=dq
                 b.orientation/=max(np.linalg.norm(b.orientation),1e-12)
                 b.force[:]=0;b.torque[:]=0
-                if b.id in self.voxel_shapes:
+                if self.terrain_sampler is not None:
+                    if b.id in self.voxel_shapes:
+                        hit=terrain_ground_contact(b,self.voxel_shapes[b.id],self.terrain_sampler)
+                        if hit is not None:
+                            depth,point,up,ground_material=hit
+                            material=self.contact_material(b,point)
+                            mu=min(get_material(material).friction,
+                                   get_material(ground_material).friction)
+                            impulse,speed=self._shape_impulse(b,None,-up,point,depth,.12,mu)
+                            self.last_contacts.append(Contact(b.id,None,impulse,point,up,
+                                                              speed,material,ground_material))
+                    else:
+                        sample=self.terrain_sampler(float(b.position[0]),float(b.position[1]))
+                        up=np.asarray(sample.normal,dtype=float)
+                        origin=v3(b.position[0],b.position[1],sample.height_m)
+                        signed_distance=float(np.dot(b.position-origin,up))
+                        depth=b.radius-signed_distance
+                        if depth>0:
+                            point=b.position-up*b.radius
+                            mu=min(get_material(b.material).friction,
+                                   get_material(sample.material).friction)
+                            impulse,speed=self._shape_impulse(b,None,-up,point,depth,.12,mu)
+                            self.last_contacts.append(Contact(b.id,None,impulse,point,up,
+                                                              speed,b.material,sample.material))
+                elif b.id in self.voxel_shapes:
                     ground_hit=ground_contact(b,self.voxel_shapes[b.id],self.ground_z)
                     if ground_hit is not None:
                         depth, point=ground_hit
