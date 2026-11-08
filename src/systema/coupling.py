@@ -94,6 +94,9 @@ class CouplingDiagnostics:
     sediment_entrained_kg:float=0.
     sediment_settled_kg:float=0.
     sediment_advected_kg:float=0.
+    terrain_excavated_mass_kg:float=0.
+    terrain_placed_mass_kg:float=0.
+    terrain_excavation_work_j:float=0.
     plant_carbon_assimilated_kg:float=0.
     plant_water_transpired_m3:float=0.
     atmosphere_rain_m3:float=0.
@@ -408,6 +411,123 @@ class CoupledSimulator:
         self.water.terrain=self.world.terrain.grid(
             self.water_origin_xy,self.water.depth.shape,self.water.dx)
         return layer
+
+    def _refresh_mobile_terrain(self):
+        """Keep water, local roots and existing static stem colliders in one world."""
+        if self.world.terrain is None or self.world.terrain.sediment_layer is None:
+            return
+        if self.water is None:
+            raise RuntimeError('mobile terrain lost its water field')
+        self.water.terrain=self.world.terrain.grid(
+            self.water_origin_xy,self.water.depth.shape,self.water.dx)
+        if self.local_plants is not None:
+            for plant in self.local_plants.plants.values():
+                x,y,old_z=plant.position_m
+                new_z=self.world.terrain.height(x,y)
+                plant.position_m=(x,y,new_z)
+                link=self.plant_colliders.get(plant.id)
+                if link is not None:
+                    self.world.mechanics.bodies[link.body_id].position[2]+=(new_z-old_z)
+
+    def _mobile_soil(self):
+        if (self.world.terrain is None
+            or self.world.terrain.sediment_layer is None or self.water is None):
+            raise RuntimeError('terrain material transfer needs a registered finite sediment owner')
+        if self.world._native_runtime is not None:
+            raise RuntimeError('mobile terrain is not supported by the native collision cache')
+        return self.world.terrain.sediment_layer
+
+    def mobile_soil_and_debris_mass_kg(self):
+        """Audit SAME-material soil in the mobile terrain and detached debris."""
+        layer=self._mobile_soil()
+        return layer.total_mass_kg+float(self.world.debris.get('soil',{}).get('mass_kg',0.))
+
+    def excavate_soil(self,at_xy,radius_m,work_j,*,tool_material='iron'):
+        """Remove finite, tool-work-limited loose soil; transfer to SOIL debris.
+
+        This is a physical inventory operation for explicit tool/agent
+        simulators, NOT a cognitive recipe or an instant agent action.
+        Consolidated lithology below this finite deposit cannot be mined here.
+        """
+        layer=self._mobile_soil()
+        xy=np.asarray(at_xy,dtype=float)
+        radius=float(radius_m)
+        work=float(work_j)
+        if (xy.shape!=(2,) or not np.isfinite(xy).all() or
+            not math.isfinite(radius) or radius<=0 or
+            not math.isfinite(work) or work<0):
+            raise ValueError('invalid finite terrain excavation coordinates/work')
+        tool=get_material(tool_material)
+        soil=get_material('soil')
+        ratio=min(1.,tool.hardness/max(soil.hardness,1.))
+        energy_limited_volume=work*soil.specific_wear*ratio
+        if not math.isfinite(energy_limited_volume):
+            raise ValueError('terrain removal energy budget is not finite')
+        i,j=np.indices(layer.bed_m3.shape)
+        cx=layer.origin_xy[0]+(i+.5)*layer.dx
+        cy=layer.origin_xy[1]+(j+.5)*layer.dx
+        mask=(cx-xy[0])**2+(cy-xy[1])**2<=radius**2
+        if not mask.any():
+            raise ValueError('excavation footprint is outside finite mobile soil')
+        available=float(layer.bed_m3[mask].sum())
+        if available<=0 or energy_limited_volume<=0:
+            return 0.
+        volume=min(available,energy_limited_volume)
+        fraction=volume/available
+        transfer=layer.bed_m3[mask]*fraction
+        removed=float(transfer.sum())*layer.dry_density
+        if not math.isfinite(removed):
+            raise FloatingPointError('nonfinite loose soil excavation')
+        # The source and destination quantities are both checked before
+        # applying the paired mass transfer.
+        debris=self.world.debris.get('soil',{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})
+        next_mass=float(debris['mass_kg'])+removed
+        if not math.isfinite(next_mass):
+            raise FloatingPointError('soil debris ledger overflow')
+        layer.bed_m3[mask]-=transfer
+        ledger=self.world.debris.setdefault('soil',{'mass_kg':0.,
+                                                     'momentum_kg_m_s':[0.,0.,0.]})
+        ledger['mass_kg']=next_mass
+        self.diagnostics.terrain_excavated_mass_kg+=removed
+        self.diagnostics.terrain_excavation_work_j+=work*(volume/energy_limited_volume)
+        self._refresh_mobile_terrain()
+        return removed
+
+    def place_soil_debris(self,cell,mass_kg,*,suspended=False):
+        """Put explicitly detached stationary soil into bed or wetted water.
+
+        Unknown kinetic momentum is never silently discarded. A moving
+        fragment needs an external collision/settling handoff before this API.
+        """
+        layer=self._mobile_soil()
+        if (len(cell)!=2 or any(isinstance(v,bool) or not isinstance(v,(int,np.integer))
+                               for v in cell)):
+            raise ValueError('invalid soil placement cell')
+        i,j=map(int,cell)
+        if not (0<=i<layer.bed_m3.shape[0] and 0<=j<layer.bed_m3.shape[1]):
+            raise ValueError('soil placement outside finite terrain')
+        mass=float(mass_kg)
+        if not math.isfinite(mass) or mass<0:
+            raise ValueError('invalid soil debris transfer mass')
+        if mass==0:return 0.
+        debris=self.world.debris.get('soil')
+        if debris is None or mass>float(debris['mass_kg'])+1e-10:
+            raise ValueError('not enough detached soil in debris owner')
+        momentum=np.asarray(debris.get('momentum_kg_m_s',[0,0,0]),dtype=float)
+        if momentum.shape!=(3,) or not np.isfinite(momentum).all() or np.linalg.norm(momentum)>1e-12:
+            raise RuntimeError('cannot silently discard debris linear momentum during placement')
+        if suspended and self.water.depth[i,j]<=1e-9:
+            raise ValueError('cannot suspend detached soil in a dry cell')
+        amount=mass/layer.dry_density
+        array=layer.suspended_m3 if suspended else layer.bed_m3
+        if not math.isfinite(float(array[i,j]+amount)) or (
+            not suspended and (array[i,j]+amount)/layer.dx**2>10.):
+            raise ValueError('placed soil exceeds finite supported layer thickness')
+        array[i,j]+=amount
+        debris['mass_kg']=max(0.,float(debris['mass_kg'])-mass)
+        self.diagnostics.terrain_placed_mass_kg+=mass
+        self._refresh_mobile_terrain()
+        return mass
 
     def register_terrain_soil(self, *, depth_m=1., porosity=.35, saturation=.3,
                               infiltration_m_s=2e-6,
@@ -1650,18 +1770,7 @@ class CoupledSimulator:
             self.diagnostics.sediment_entrained_kg+=result['eroded_m3']*sediment.dry_density
             self.diagnostics.sediment_settled_kg+=result['deposited_m3']*sediment.dry_density
             self.diagnostics.sediment_advected_kg+=result['advected_m3']*sediment.dry_density
-            # Hydrology, body/voxel terrain contacts and RGB/GLB now sample
-            # exactly the same changed land surface as the reference terrain.
-            self.water.terrain=self.world.terrain.grid(
-                self.water_origin_xy,self.water.depth.shape,self.water.dx)
-            if self.local_plants is not None:
-                for plant in self.local_plants.plants.values():
-                    x,y,old_z=plant.position_m
-                    new_z=self.world.terrain.height(x,y)
-                    plant.position_m=(x,y,new_z)
-                    link=self.plant_colliders.get(plant.id)
-                    if link is not None:
-                        self.world.mechanics.bodies[link.body_id].position[2]+=(new_z-old_z)
+            self._refresh_mobile_terrain()
         if self.soil_water is not None:
             amount=self.soil_water.infiltrate(self.water,dt)
             self.diagnostics.soil_infiltrated_m3+=amount
