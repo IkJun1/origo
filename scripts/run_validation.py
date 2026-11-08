@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Run System A verification and produce a shareable diagnostic ZIP.
+
+Usage: python scripts/run_validation.py [--profile quick|full] [--output PATH]
+No third-party dependencies required for the runner itself.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import importlib.metadata
+import importlib.util
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGES = ('numpy', 'scipy', 'pytest', 'Pillow', 'trimesh', 'cantera', 'precice', 'pychrono', 'newton', 'warp-lang')
+OPTIONAL = {'chrono': 'pychrono', 'newton': 'newton', 'cantera': 'cantera', 'precice': 'precice'}
+
+
+def package_versions():
+    out = {}
+    for name in PACKAGES:
+        try:
+            out[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            out[name] = None
+    return out
+
+
+def git_revision():
+    try:
+        r = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def run_case(name, argv, folder, timeout, env):
+    start = time.monotonic()
+    logfile = folder / f'{name}.log'
+    status = 'error'
+    code = None
+    try:
+        with logfile.open('w', encoding='utf-8', errors='replace') as log:
+            log.write('Command: ' + json.dumps(argv, ensure_ascii=False) + '\n\n')
+            log.flush()
+            result = subprocess.run(argv, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=timeout, check=False)
+            code = result.returncode
+            status = 'pass' if code == 0 else 'fail'
+    except subprocess.TimeoutExpired:
+        status = 'timeout'
+        with logfile.open('a', encoding='utf-8') as log:
+            log.write(f'\nTIMEOUT after {timeout} seconds\n')
+    except Exception:
+        with logfile.open('a', encoding='utf-8') as log:
+            log.write(traceback.format_exc())
+    return {'name': name, 'status': status, 'exit_code': code, 'elapsed_s': round(time.monotonic()-start, 3),
+            'timeout_s': timeout, 'log': f'logs/{name}.log'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description='System A one-command diagnostic ZIP generator')
+    parser.add_argument('--profile', choices=['quick', 'full'], default='full')
+    parser.add_argument('--output', type=Path, default=None, help='Output ZIP file path')
+    parser.add_argument('--skip-native', action='store_true', help='Skip optional native backend smoke tests')
+    args = parser.parse_args()
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    output = (args.output or ROOT / f'verification_results_{stamp}.zip').resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env['PYTHONPATH'] = str(ROOT / 'src') + os.pathsep + env.get('PYTHONPATH', '')
+    # Don't export user environment variables or command-line secrets into the report.
+    cases = [
+        ('pytest', [sys.executable, '-m', 'pytest', '-q', 'tests'], 300),
+        ('numeric', [sys.executable, 'scripts/validate_numeric.py'], 180),
+        ('advanced_numeric', [sys.executable, 'scripts/validate_advanced_numeric.py'], 180),
+        ('scenarios', [sys.executable, '-m', 'systema', 'scenarios'], 180),
+        ('agent', [sys.executable, '-m', 'systema', 'agent-demo', '--steps', '100'], 120),
+    ]
+    if args.profile == 'full':
+        cases += [
+            ('advanced_demo', [sys.executable, '-m', 'systema', 'advanced-demo', '--out', 'output/validation_advanced'], 240),
+            ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
+        ]
+        if not args.skip_native:
+            for backend in ('chrono', 'newton', 'cantera'):
+                cases.append((f'native_{backend}', [sys.executable, 'scripts/smoke_optional_backends.py', '--backend', backend], 180))
+    with tempfile.TemporaryDirectory(prefix='systema_validation_') as temp:
+        base = Path(temp)
+        logs = base / 'logs'
+        logs.mkdir()
+        meta = {'schema': 1, 'timestamp_utc': stamp, 'profile': args.profile, 'python': sys.version.splitlines()[0],
+                'platform': platform.platform(), 'machine': platform.machine(), 'cpu_count': os.cpu_count(),
+                'packages': package_versions(), 'git_commit': git_revision(),
+                'note': 'No environment variables, user directories, or hostnames intentionally collected.'}
+        (base / 'environment.json').write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding='utf-8')
+        results = []
+        for name, command, timeout in cases:
+            if name.startswith('native_'):
+                backend = name.removeprefix('native_')
+                if meta['packages'].get(OPTIONAL[backend]) is None and importlib.util.find_spec(OPTIONAL[backend]) is None:
+                    results.append({'name': name, 'status': 'skipped', 'reason': 'optional package not installed'})
+                    print(f'[SKIP] {name}: optional package not installed', flush=True)
+                    continue
+            print(f'[RUN] {name}', flush=True)
+            result = run_case(name, command, logs, timeout, env)
+            results.append(result)
+            print(f"[{result['status'].upper()}] {name} ({result['elapsed_s']}s)", flush=True)
+        summary = {'schema': 1, 'environment': 'environment.json', 'results': results,
+                   'counts': {status: sum(r['status'] == status for r in results)
+                              for status in ('pass', 'fail', 'timeout', 'error', 'skipped')}}
+        (base / 'summary.json').write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding='utf-8')
+        with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for f in sorted(base.rglob('*')):
+                if f.is_file():
+                    archive.write(f, f.relative_to(base).as_posix())
+        print(f'\nZIP: {output}', flush=True)
+        print('Upload this ZIP to the ChatGPT conversation.', flush=True)
+    return 0 if not any(r['status'] in ('fail', 'timeout', 'error') for r in results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
