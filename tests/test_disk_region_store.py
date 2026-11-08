@@ -446,3 +446,67 @@ def test_manifest_replace_failure_keeps_old_world_and_recoverable_orphans(tmp_pa
     assert orphan['orphan_blob_count']>=1
     recovered.garbage_collect(dry_run=False)
     assert DiskBackedRegionWorld.load(store.root).materialized_snapshot()==old_snapshot
+
+
+
+def test_single_region_read_matches_full_snapshot_without_loading_all_owners(tmp_path,monkeypatch):
+    store,_=disk_and_reference(tmp_path)
+    full=store.materialized_snapshot()
+    indexed={(e['x'],e['y']):e for e in full['active_tiles']}
+    assert store.region_modes[(0,0)]=='ACTIVE'
+    assert store.region_modes[(1,0)]=='DORMANT'
+    assert store.region_modes[(1,1)]=='UNLOADED'
+    monkeypatch.setattr(store,'_inflate',
+                        lambda: (_ for _ in ()).throw(
+                            AssertionError('must not hydrate entire World')))
+    for key in ((0,0),(1,0),(1,1)):
+        record=store.read_region(key)
+        assert record['region']==list(key)
+        assert record['mode']==store.region_modes[key]
+        assert record['world_time_s']==0.
+        assert record['revision_sha256']==store.manifest['manifest_sha256']
+        fields={name:indexed[key].get(name)
+                for name in ('surface','soil','heat','gas')}
+        assert record['fields']==fields
+        record['fields']['surface']['depth'][0][0]=-123.
+        assert store.read_region(key)['fields']==fields
+
+
+def test_single_region_read_after_step_uses_new_epoch_and_disk_blob(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    first=store.read_region((1,1))
+    store.advance(.025)
+    reference.advance(.025)
+    second=store.read_region((1,1))
+    assert second['world_time_s']==pytest.approx(.025)
+    assert second['revision_sha256']!=first['revision_sha256']
+    snapshot=store.materialized_snapshot()
+    chosen=next(e for e in snapshot['active_tiles']
+                if (e['x'],e['y'])==(1,1))
+    assert second['fields']['heat']==chosen['heat']
+    assert second['fields']['soil']==chosen['soil']
+
+
+def test_stale_or_unregistered_single_region_queries_refuse_old_snapshot(tmp_path):
+    store,_=disk_and_reference(tmp_path)
+    stale=DiskBackedRegionWorld.load(store.root)
+    with pytest.raises(ValueError,match='region has no registered'):
+        store.read_region((10,10))
+    with pytest.raises(ValueError,match='region key'):
+        store.read_region((True,0))
+    store.advance(.025)
+    with pytest.raises(RuntimeError,match='stale'):
+        stale.read_region((1,1))
+    reloaded=DiskBackedRegionWorld.load(store.root)
+    assert reloaded.read_region((1,1))['world_time_s']==pytest.approx(.025)
+
+
+def test_single_tile_query_rejects_corrupt_disk_blob(tmp_path):
+    store,_=disk_and_reference(tmp_path)
+    item=next(e for e in store.manifest['archived_tiles']
+              if e['mode']=='UNLOADED')
+    path=store._blob_path(item['archive']['blob_sha256'])
+    path.write_bytes(b'forged region')
+    key=(item['x'],item['y'])
+    with pytest.raises(ValueError,match='SHA256'):
+        store.read_region(key)
