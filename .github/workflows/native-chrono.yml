@@ -1,4 +1,4 @@
-name: system-a-native-chrono
+name: system-a-native-engines
 on:
   push:
     branches: [main]
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   chrono-linux:
-    name: PyChrono 10.0 Linux smoke
+    name: Chrono/Newton/Cantera Linux smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -32,24 +32,29 @@ jobs:
             -c projectchrono
             python=3.12
             pychrono=10.0.0
+            cantera
             pip
           cache-downloads: true
       - name: Install project for smoke tests
         run: |
           python -m pip install -e '.[test,visualize]'
+          python -m pip install 'newton>=1.7,<1.9' 'warp-lang==1.17.0'
           python - <<'PY'
           import sys
-          import pychrono
+          import pychrono, cantera, newton, warp
           print('Python:', sys.version)
           print('PyChrono:', pychrono.__file__)
+          print('Cantera:', cantera.__version__)
+          print('Newton:', getattr(newton,'__version__','installed'))
+          print('Warp:', warp.__version__)
           PY
-      - name: Run complete project validation with actual PyChrono
+      - name: Run complete project validation with installed native engines
         run: python scripts/run_validation.py --profile full
       - name: Preserve validation ZIP even on failures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chrono-linux-validation
+          name: native-linux-validation
           path: verification_results/verification_results_*.zip
           if-no-files-found: warn
           retention-days: 14
