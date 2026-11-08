@@ -106,3 +106,29 @@ collector exception from crossing SWIG and improve API compatibility;
 the Mac smoke jobs must run again to establish whether contact decoding
 now succeeds. Do not mark native contact support verified from unit
 tests alone. No change to the original 48 final acceptance criteria.
+
+## Automated native Linux verification — 2026-11-08
+
+A dedicated GitHub Actions workflow at `.github/workflows/native-chrono.yml`
+checks out `main`, creates a fresh Linux x86_64 micromamba environment with
+Python 3.12 and **actual PyChrono 10.0**, installs this project and runs
+`python scripts/run_validation.py --profile full` without `--skip-native`.
+
+- Workflow: `system-a-native-chrono`, run
+  [42448329970](https://github.com/IkJun1/world-simulator/actions/runs/42448329970)
+  at commit `1e1ec48d99a4d1443f59fafa7b0d33f2fc84edd5`.
+- Full runner output: **20 passed, 0 failed, 2 skipped**.
+  Only `native_newton` and `native_cantera` were skipped (not installed).
+- Actual PyChrono `native_chrono`, `native_world_chrono`,
+  `native_voxel_chrono`, `native_contact_chrono`,
+  `native_joint_chrono` all **PASSED**.
+- The formerly crashing callback jobs
+  `native_chrono`, `native_voxel_chrono`, `native_contact_chrono`
+  have been exercised on installed PyChrono 10.0 **on Linux**.
+- The workflow saves the complete validation ZIP as an Actions artifact even
+  when a later validation case fails; artifact retention is 14 days.
+- The Linux outcome does **not** prove that macOS ARM64 SWIG bindings behave
+  identically; the user's previous macOS abort needs a separate same-commit
+  rerun before its OS-specific status can be declared resolved.
+- Small smoke tests validate the registered native adapter operations, not
+  long-duration collision stability, physical fidelity or all 48 final criteria.
