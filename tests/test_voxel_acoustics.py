@@ -32,7 +32,7 @@ def test_real_oriented_voxel_audio_occlusion_updates_on_rotation():
     solid=VoxelSolid.block((.6,.1,.1),.1,'wood')
     # The straight beam intersects a ray through its center in any orientation.
     assert a.occlusion(src,dst,[b],geometry={b.id:solid})==pytest.approx(.3)
-    b.position[0]=.4
+    b.position[0]=.2
     b.orientation=np.array([1.,0.,0.,0.])
     assert a.occlusion(src,dst,[b],geometry={b.id:solid})==pytest.approx(.3)
     b.orientation=np.array([np.cos(np.pi/4),0,0,np.sin(np.pi/4)])
