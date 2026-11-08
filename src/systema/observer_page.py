@@ -61,7 +61,9 @@ details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;backgrou
   <button id="pauseButton" aria-label="일시정지">Ⅱ 정지</button>
   <button id="stepButton" title="0.1초 실제 물리 계산">＋ 0.1초</button>
   <span class="micro">배속</span>
+  <button id="slowerButton" aria-label="배속 낮추기" title="배속 낮추기">−</button>
   <select id="speed" aria-label="재생 배속"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+  <button id="fasterButton" aria-label="배속 높이기" title="배속 높이기">＋</button>
   <span class="grow"></span>
   <button id="resetCamera" title="관찰 위치 초기화">◎ 시점 초기화</button>
  </div>
@@ -266,6 +268,13 @@ function play(){paused=false;lastActionWall=performance.now();setStatus();}
 $("playButton").addEventListener("click",play);
 $("pauseButton").addEventListener("click",stop);
 $("speed").addEventListener("change",function(){lastActionWall=performance.now();});
+function nudgeSpeed(direction){
+ var speeds=[.25,.5,1,2,4,8],current=Number($("speed").value),index=speeds.indexOf(current);
+ index=Math.max(0,Math.min(speeds.length-1,index+direction));
+ $("speed").value=String(speeds[index]);lastActionWall=performance.now();
+}
+$("slowerButton").addEventListener("click",function(){nudgeSpeed(-1);});
+$("fasterButton").addEventListener("click",function(){nudgeSpeed(1);});
 async function action(url,payload){stop();try{await post(url,payload);await refreshScene();}catch(e){error(e);}}
 $("stepButton").onclick=function(){action("/api/step",{seconds:.1});};
 $("moveDeer").onclick=function(){action("/api/goal",{animal_id:"deer_1",target_xy:[65.5,62.5]});};
