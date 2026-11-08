@@ -110,6 +110,26 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
             "geometry": "reference surface-water grid",
         }
 
+    # Host-only World truth: exact current physical surface attachments.
+    # The external System C agent never receives this privileged feed.
+    grasps=[]
+    if w.mechanics.grasps:
+        from .voxel_contacts import rotation_matrix
+        for link in w.mechanics.grasps:
+            actor=w.mechanics.bodies[link.a]
+            target=w.mechanics.bodies[link.b]
+            actor_point=(actor.position+
+                rotation_matrix(actor.orientation)@link.anchor_a_local)
+            target_point=(target.position+
+                rotation_matrix(target.orientation)@link.anchor_b_local)
+            grasps.append({
+                "id":link.id,"actor_id":link.a,"target_id":link.b,
+                "anchor_a_world_m":actor_point.tolist(),
+                "anchor_b_world_m":target_point.tolist(),
+                "load_n":float(w.mechanics.grasp_load_n(link.a)),
+                "physical":True,
+            })
+
     return {
         "schema": 1,
         "time_s": float(w.time),
@@ -125,6 +145,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
         "bodies": bodies,
         "plants": plants,
         "animals": animals,
+        "grasps": grasps,
         "metadata": {
             "physical_voxel_meshes": True,
             "visual_only_details": ["plant foliage", "animal silhouette", "ground grass"],
