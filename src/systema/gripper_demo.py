@@ -37,6 +37,7 @@ def run_gripper_demo(*,steps=40,dt=.01,agent_script=None):
     a0=sim.world.mechanics.bodies['actor'].position.copy()
     b0=sim.world.mechanics.bodies['tool'].position.copy()
     grips=0
+    tactile_samples=[]
     with AgentProcess([sys.executable,str(script)],timeout_s=10.) as agent:
         for i in range(steps):
             port=BodyPort(sim.world,'actor')
@@ -45,6 +46,7 @@ def run_gripper_demo(*,steps=40,dt=.01,agent_script=None):
             frame=port.observe(camera,audio_duration=.002,
                                audio_sample_rate=2000,
                                include_proprioception=True)
+            tactile_samples.append(frame.grip_load_n)
             action=agent.act(frame)
             apply_action(port,dict(protocol=4,kind='action',**action))
             grips+=bool(sim.world.mechanics.grasps)
@@ -60,6 +62,7 @@ def run_gripper_demo(*,steps=40,dt=.01,agent_script=None):
                 actor_displacement_m=(a.position-a0).tolist(),
                 tool_displacement_m=(b.position-b0).tolist(),
                 linked_steps=grips,
+                max_body_gripper_load_n=float(max(tactile_samples)),
                 grasped_body_count=len(sim.world.mechanics.grasps),
                 restarts_identically=True,
                 caveat='gripper uses a compliant spring and no anatomical hand',

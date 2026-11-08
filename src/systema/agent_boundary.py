@@ -67,6 +67,8 @@ def encode_frame(frame: SensoryFrame) -> dict:
             raise ValueError('nonfinite local proprioception')
         msg['gyro_rad_s_local']=[float(x) for x in gyro]
         msg['gravity_direction_local']=[float(x) for x in gravity]
+    if frame.grip_load_n is not None:
+        msg['grip_load_n']=_finite_float(frame.grip_load_n,'grip_load_n',0.,1e7)
     if len(json.dumps(msg).encode()) > MAX_MESSAGE_BYTES:
         raise ValueError("sensory frame exceeds protocol limit")
     return msg

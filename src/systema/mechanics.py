@@ -199,34 +199,49 @@ class Mechanics:
                 return self.grasps.pop(k)
         raise KeyError('unknown grasp ID')
 
-    def grasp_force(self,j,*,dt_s):
-        """Return an internal force pair, torques and a break decision."""
+    def _predict_grasp_force(self,j):
+        """Pure SI force prediction reused by integrator and tactile sensor."""
         a=self.bodies[j.a];b=self.bodies[j.b]
         ra=rotation_matrix(a.orientation)@j.anchor_a_local
         rb=rotation_matrix(b.orientation)@j.anchor_b_local
-        pa=a.position+ra;pb=b.position+rb
-        separation=pb-pa
-        distance=float(np.linalg.norm(separation))
-        va=a.velocity+np.cross(a.angular_velocity,ra)
-        vb=b.velocity+np.cross(b.angular_velocity,rb)
-        relative_velocity=vb-va
-        if distance>1e-12:
-            # Central forces: tangential damping at separate contact
-            # positions would manufacture total angular momentum.
-            n=separation/distance
-            radial_speed=float(relative_velocity@n)
-            proposed=(j.stiffness_n_m*distance+
-                      j.damping_n_s_m*radial_speed)*n
+        separation=(b.position+rb)-(a.position+ra)
+        length=float(np.linalg.norm(separation))
+        relative=(b.velocity+np.cross(b.angular_velocity,rb)
+                  -a.velocity-np.cross(a.angular_velocity,ra))
+        if length>1e-12:
+            normal=separation/length
+            radial=float(relative@normal)
+            force=(j.stiffness_n_m*length+
+                   j.damping_n_s_m*radial)*normal
         else:
-            # Coincident anchor positions have no net moment.
-            proposed=j.damping_n_s_m*relative_velocity
-        magnitude=float(np.linalg.norm(proposed))
-        if not np.isfinite(magnitude) or not np.isfinite(distance):
+            force=j.damping_n_s_m*relative
+        magnitude=float(np.linalg.norm(force))
+        if not np.isfinite(magnitude) or not np.isfinite(length):
             raise FloatingPointError('nonfinite grasp constraint force')
-        if distance>j.release_gap_m or magnitude>j.release_force_n:
-            return True
+        breaks=length>j.release_gap_m or magnitude>j.release_force_n
         if magnitude>j.maximum_force_n:
-            proposed*=j.maximum_force_n/magnitude
+            force=force*(j.maximum_force_n/magnitude)
+        return a,b,ra,rb,force,breaks
+
+    def grasp_load_n(self,actor_id):
+        """Host-only scalar gripper load for body-local tactile perception.
+
+        This is a spring-law predicted load, not a force sensor calibrated
+        against hardware. No target object identity is disclosed.
+        """
+        total=0.
+        for grasp in self.grasps:
+            if grasp.a!=actor_id:
+                continue
+            a,b,ra,rb,force,breaks=self._predict_grasp_force(grasp)
+            total+=float(np.linalg.norm(force))
+        return total
+
+    def grasp_force(self,j,*,dt_s):
+        """Apply a central, equal-and-opposite internal force and its torques."""
+        a,b,ra,rb,proposed,breaks=self._predict_grasp_force(j)
+        if breaks:
+            return True
         if not a.static:
             a.force+=proposed
             a.torque+=np.cross(ra,proposed)

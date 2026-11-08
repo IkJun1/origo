@@ -15,6 +15,7 @@ class SensoryFrame:
     body_temperature_k:float|None
     gyro_rad_s_local:np.ndarray|None=None
     gravity_direction_local:np.ndarray|None=None
+    grip_load_n:float|None=None
 
 class BodyPort:
     def __init__(self,world:World,body_id:str):
@@ -108,4 +109,7 @@ class BodyPort:
         impulses=np.array([c.impulse for c in self.world.mechanics.last_contacts if c.a==self.id or c.b==self.id],dtype=float)
         # Don't return object ids, materials, geometry, true world state, or other hidden labels.
         proprio=(self.local_proprioception() if include_proprioception else (None,None))
-        return SensoryFrame(self.world.time,rgb,aud,impulses,body.temperature,*proprio)
+        grip_load=(self.world.mechanics.grasp_load_n(self.id)
+                   if include_proprioception else None)
+        return SensoryFrame(self.world.time,rgb,aud,impulses,body.temperature,
+                            *proprio,grip_load_n=grip_load)
