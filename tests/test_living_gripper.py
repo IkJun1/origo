@@ -14,7 +14,7 @@ def test_actor_starts_with_very_near_real_rock_contact_not_target_id():
     contact=closest_graspable_surface(sim.world,'actor_body')
     assert contact is not None
     assert contact[1]=='stone'
-    assert contact[0]==pytest.approx(.05,abs=1e-8)
+    assert contact[0]==pytest.approx(.001,abs=1e-8)
 
 
 def test_ecological_world_gripper_moves_rock_and_preserves_all_known_budgets(tmp_path):

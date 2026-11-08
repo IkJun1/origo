@@ -26,10 +26,10 @@ def make_living_gripper_world(seed=42):
     sim=create_living_prototype(seed)
     w=sim.world
     stone=w.mechanics.bodies['stone']
-    # Camera and gripper face +Y, with an actual 5 cm air gap to the
+    # Camera and gripper face +Y, with an actual 1 mm air gap to the
     # stone's analytic spherical contact surface.
     position=stone.position.copy()
-    position[1]-=stone.radius+.25
+    position[1]-=stone.radius+.201
     w.add_body(Body('actor_body',position,radius=.20,mass=70.,
                     material='flesh'))
     return sim

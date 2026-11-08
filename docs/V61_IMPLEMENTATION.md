@@ -8,7 +8,7 @@ The experiment starts from the SAME v0.53+ entire 3D world: continuous
 heightfield terrain, water infiltration/diffusion/rainfall, plant carbon
 growth with rooted collision voxel geometry, force-driven deer metabolism,
 regional climate and true RGB sensor. It adds a *dynamically simulated*
-abstract actor body at a physically reachable 5 cm gap from the existing
+abstract actor body at a physically reachable 1 mm air gap from the existing
 stone. A version-4 out-of-process, sensory-only reflex command closes
 the host-owned, target-identity-free gripper and applies BODY-LOCAL force.
 The stone's physical 3D rigid position actually changes in the same
