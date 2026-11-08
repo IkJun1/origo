@@ -1,0 +1,243 @@
+"""Crash-consistent disk-backed residency for active-region field snapshots.
+
+UNLOADED tiles are stored as content-addressed compressed blobs on disk,
+not retained as NumPy arrays or Base64 strings in the runtime manifest.
+The single atomic manifest replace is the authoritative commit point.
+Immutable blobs are written *first*: a failed/incomplete new run leaves
+the previous manifest and its referenced region blobs valid. Orphan blobs
+may be garbage-collected separately after a failure.
+
+Every advance reconstructs the necessary reference CPU simulation in memory,
+then re-archives unloaded tiles. Peak computation RAM remains unbounded by
+this store; this is real *cold-state disk paging*, not a finished out-of-core
+multirate physics solver or native engine checkpoint.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+from .region_residency import PagedRegionFieldWorld, MAX_RAW_TILE_BYTES
+
+STORE_VERSION = 1
+MAX_MANIFEST_BYTES = 64_000_000
+MAX_BLOB_BYTES = MAX_RAW_TILE_BYTES + 4096
+
+
+def _canonical(record):
+    return json.dumps(record, ensure_ascii=False, sort_keys=True,
+                      separators=(',', ':'), allow_nan=False).encode('utf-8')
+
+
+def _checksum(payload):
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _is_digest(value):
+    return isinstance(value,str) and re.fullmatch(r'[a-f0-9]{64}',value) is not None
+
+
+class DiskBackedRegionWorld:
+    """Persistent manifest + immutable blob adapter for PagedRegionFieldWorld."""
+
+    def __init__(self, root: str | Path, manifest: dict):
+        self.root = Path(root)
+        self.manifest = manifest
+
+    @property
+    def manifest_path(self):
+        return self.root/'world_manifest.json'
+
+    def _blob_path(self, digest):
+        if not _is_digest(digest):
+            raise ValueError('invalid content-addressed blob SHA256')
+        return self.root/'blobs'/(digest+'.zlib')
+
+    @classmethod
+    def create(cls, root: str | Path, paged: PagedRegionFieldWorld):
+        """Create a new persistent world; refuses to overwrite existing state."""
+        if not isinstance(paged,PagedRegionFieldWorld):
+            raise ValueError('a paged active field world is required')
+        root=Path(root)
+        if (root/'world_manifest.json').exists():
+            raise FileExistsError('disk-backed World manifest already exists')
+        instance=cls(root,{})
+        instance._commit(paged)
+        return instance
+
+    @classmethod
+    def load(cls, root: str | Path):
+        """Read manifest and verify every referenced immutable blob."""
+        instance=cls(root,{})
+        path=instance.manifest_path
+        if path.is_symlink() or path.stat().st_size>MAX_MANIFEST_BYTES:
+            raise ValueError('invalid world manifest file')
+        document=json.loads(path.read_text(encoding='utf-8'))
+        if (not isinstance(document,dict) or
+            document.get('store_version')!=STORE_VERSION or
+            not _is_digest(document.get('manifest_sha256'))):
+            raise ValueError('invalid world manifest format')
+        digest=document['manifest_sha256']
+        body={k:v for k,v in document.items() if k!='manifest_sha256'}
+        if _checksum(_canonical(body))!=digest:
+            raise ValueError('world manifest SHA256 mismatch')
+        instance.manifest=document
+        instance._inflate()  # inspect all inventory/checksum/epoch references
+        return instance
+
+    def _read_blob(self, digest):
+        path=self._blob_path(digest)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>MAX_BLOB_BYTES:
+            raise ValueError('missing, oversized or unsafe regional blob')
+        data=path.read_bytes()
+        if _checksum(data)!=digest:
+            raise ValueError('regional blob SHA256 mismatch')
+        return data
+
+    def _inflate(self) -> PagedRegionFieldWorld:
+        """Reconstruct all archives transiently; none remain owned by this store."""
+        if not self.manifest or self.manifest.get('store_version')!=STORE_VERSION:
+            raise ValueError('missing persistent World manifest')
+        if not isinstance(self.manifest.get('resident_runtime'),dict):
+            raise ValueError('missing resident World record')
+        archived=[]
+        for entry in self.manifest.get('archived_tiles',()):
+            record=dict(entry)
+            archive=dict(record['archive'])
+            if record['mode']=='UNLOADED':
+                digest=archive.pop('blob_sha256',None)
+                data=self._read_blob(digest)
+                archive['payload_b64']=base64.b64encode(data).decode('ascii')
+            elif record['mode']=='DORMANT':
+                if 'blob_sha256' in archive or 'payload_b64' not in archive:
+                    raise ValueError('invalid dormant inline archive')
+            else:
+                raise ValueError('invalid archived tile residency mode')
+            record['archive']=archive
+            archived.append(record)
+        paged=dict(version=1,
+                   runtime=self.manifest['resident_runtime'],
+                   resident_modes=self.manifest['resident_modes'],
+                   archived_tiles=archived)
+        return PagedRegionFieldWorld.from_dict(paged)
+
+    def _write_blob(self, compressed):
+        if len(compressed)>MAX_BLOB_BYTES:
+            raise ValueError('regional archive exceeds blob size budget')
+        digest=_checksum(compressed)
+        dest=self._blob_path(digest)
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        if dest.exists() or dest.is_symlink():
+            if self._read_blob(digest)!=compressed:
+                raise ValueError('existing content-addressed blob is inconsistent')
+            return digest
+        temporary=None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode='wb',dir=dest.parent,prefix='.tile-',delete=False
+            ) as out:
+                temporary=Path(out.name)
+                out.write(compressed)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temporary,dest)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        return digest
+
+    def _commit(self, paged: PagedRegionFieldWorld):
+        """Write new blob generation, then atomically replace ONE manifest."""
+        if not isinstance(paged,PagedRegionFieldWorld):
+            raise ValueError('paged world required')
+        document=paged.to_dict()
+        archive=[]
+        for tile in document['archived_tiles']:
+            record=dict(tile)
+            payload=dict(record['archive'])
+            if record['mode']=='UNLOADED':
+                try:
+                    compressed=base64.b64decode(
+                        payload.pop('payload_b64'),validate=True)
+                except (ValueError,binascii.Error) as exc:
+                    raise ValueError('invalid region archive encoding') from exc
+                payload['blob_sha256']=self._write_blob(compressed)
+            record['archive']=payload
+            archive.append(record)
+        body=dict(store_version=STORE_VERSION,
+                  resident_runtime=document['runtime'],
+                  resident_modes=document['resident_modes'],
+                  archived_tiles=archive)
+        body['manifest_sha256']=_checksum(_canonical(body))
+        encoded=_canonical(body)
+        if len(encoded)>MAX_MANIFEST_BYTES:
+            raise ValueError('world manifest exceeds reference size budget')
+        self.root.mkdir(parents=True,exist_ok=True)
+        temp=None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode='wb',dir=self.root,prefix='.world-',delete=False
+            ) as out:
+                temp=Path(out.name)
+                out.write(encoded)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temp,self.manifest_path)
+            # Best-effort directory sync for POSIX crash persistence.
+            if hasattr(os,'O_DIRECTORY'):
+                descriptor=os.open(self.root,os.O_RDONLY|os.O_DIRECTORY)
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        self.manifest=body
+
+    def materialized_snapshot(self):
+        """Read full physical state without changing the persistent manifest."""
+        return self._inflate().materialized_snapshot()
+
+    def advance(self, seconds, *, physics_step=1./120.,
+                cull_zero_flux=False, local_transport=False):
+        candidate=self._inflate()
+        report=candidate.advance(
+            seconds,physics_step=physics_step,
+            cull_zero_flux=cull_zero_flux,
+            local_transport=local_transport)
+        self._commit(candidate)
+        return dict(**report,disk_store={
+            'manifest_path':str(self.manifest_path),
+            'unloaded_blob_count':sum(
+                entry['mode']=='UNLOADED'
+                for entry in self.manifest['archived_tiles']),
+            'persistence':'atomic-manifest-with-immutable-sha256-blobs',
+            'peak_simulation_memory':'not bounded by disk paging',
+        })
+
+    def transition(self, key, target):
+        candidate=self._inflate()
+        candidate.transition(key,target)
+        self._commit(candidate)
+
+    def set_focus_residency(self, positions_m, **kwargs):
+        candidate=self._inflate()
+        report=candidate.set_focus_residency(positions_m,**kwargs)
+        self._commit(candidate)
+        return report
+
+    @property
+    def world_time_s(self):
+        return self.manifest['resident_runtime']['world']['time']
+
+    @property
+    def region_modes(self):
+        entries=self.manifest['resident_modes']+self.manifest['archived_tiles']
+        return {(e['x'],e['y']):e['mode'] for e in entries}
