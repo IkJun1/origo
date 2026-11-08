@@ -1,0 +1,188 @@
+"""W02 cold disk paging: immutable blobs, atomic World manifest and replay."""
+import json
+import math
+
+import numpy as np
+import pytest
+
+from systema.active_region_runtime import ActiveRegionFieldWorld
+from systema.disk_region_store import DiskBackedRegionWorld
+from systema.ecohydrology import SoilWaterGrid
+from systema.field_solvers import HeatField3D
+from systema.fluids import SurfaceWater
+from systema.gas_transport import GasSpeciesField3D
+from systema.region_residency import PagedRegionFieldWorld
+from systema.world import World, REGION_SIZE
+
+
+def build(*, shape=(3,2)):
+    world=World(1337)
+    surface={}
+    soil={}
+    heat={}
+    gas={}
+    for i in range(shape[0]):
+        for j in range(shape[1]):
+            key=(i,j)
+            surface[key]=SurfaceWater(
+                np.full((2,2),.2+.03*i+.01*j),np.zeros((2,2)),1.,.04)
+            soil[key]=SoilWaterGrid(
+                np.full((2,2),.3+.06*i+.02*j),np.ones((2,2)),
+                hydraulic_diffusivity_m2_s=.1)
+            v=lambda x:np.full((2,2,2),x,dtype=float)
+            heat[key]=HeatField3D(v(290.+5*i+j),v(2.),v(1.),v(.3),1.)
+            gas[key]=GasSpeciesField3D(
+                (2,2,2),1.,.1,
+                {'O2':v(.2+.02*i),'CO2':v(.03+.01*j)})
+    return ActiveRegionFieldWorld(world,surface,soil,heat,gas)
+
+
+def disk_and_reference(tmp_path):
+    reference=build()
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(reference.to_dict()))
+    pager.transition((1,0),'DORMANT')
+    pager.transition((1,1),'UNLOADED')
+    pager.transition((2,0),'UNLOADED')
+    store=DiskBackedRegionWorld.create(tmp_path/'world',pager)
+    return store,reference
+
+
+def test_unloaded_regions_are_stored_as_real_blobs_not_b64_in_manifest(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    blob_dir=tmp_path/'world'/'blobs'
+    assert store.manifest_path.is_file()
+    assert len(list(blob_dir.glob('*.zlib')))==2
+    doc=json.loads(store.manifest_path.read_text())
+    assert doc['manifest_sha256']==store.manifest['manifest_sha256']
+    for record in doc['archived_tiles']:
+        if record['mode']=='UNLOADED':
+            assert 'payload_b64' not in record['archive']
+            assert 'blob_sha256' in record['archive']
+        else:
+            assert record['mode']=='DORMANT'
+            assert 'payload_b64' in record['archive']
+    assert store.materialized_snapshot()==reference.to_dict()
+    assert store.region_modes[(1,1)]=='UNLOADED'
+    assert store.region_modes[(1,0)]=='DORMANT'
+
+
+def test_disk_paged_and_full_ref_step_exact_parity_and_restart(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    for step in range(20):
+        store.advance(.025)
+        reference.advance(.025)
+        assert store.materialized_snapshot()==reference.to_dict()
+        if step==9:
+            store=DiskBackedRegionWorld.load(tmp_path/'world')
+            assert store.materialized_snapshot()==reference.to_dict()
+    assert store.world_time_s==pytest.approx(.5)
+    assert DiskBackedRegionWorld.load(tmp_path/'world').materialized_snapshot()==reference.to_dict()
+
+
+def test_local_solver_disk_paging_matches_reference_for_ten_ticks(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    for step in range(10):
+        actual=store.advance(.02,local_transport=True)
+        reference.advance(.02,local_transport=True)
+        assert actual['residency']['physics_mode']=='all-region-local-and-boundary-reference'
+        assert store.materialized_snapshot()==reference.to_dict()
+    assert actual['disk_store']['unloaded_blob_count']==2
+    assert actual['disk_store']['peak_simulation_memory']=='not bounded by disk paging'
+
+
+def test_disk_transition_and_focus_policy_preserve_inventories(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    store.transition((2,0),'ACTIVE')
+    assert store.region_modes[(2,0)]=='ACTIVE'
+    assert store.materialized_snapshot()==reference.to_dict()
+    store.transition((2,0),'UNLOADED')
+    assert store.region_modes[(2,0)]=='UNLOADED'
+    report=store.set_focus_residency(
+        [(2*REGION_SIZE+1.,REGION_SIZE+1.,5.)],
+        active_radius_chunks=0,background_radius_chunks=1,
+        dormant_radius_chunks=2)
+    assert report['observer_region_centers']==[[2,1]]
+    assert store.region_modes[(2,1)]=='ACTIVE'
+    assert store.materialized_snapshot()==reference.to_dict()
+    assert DiskBackedRegionWorld.load(tmp_path/'world').materialized_snapshot()==reference.to_dict()
+
+
+def test_corrupt_blob_rejected_before_any_world_resume(tmp_path):
+    store,_=disk_and_reference(tmp_path)
+    item=next(e for e in store.manifest['archived_tiles']
+              if e['mode']=='UNLOADED')
+    path=store._blob_path(item['archive']['blob_sha256'])
+    path.write_bytes(b'broken blob payload')
+    with pytest.raises(ValueError,match='SHA256'):
+        DiskBackedRegionWorld.load(tmp_path/'world')
+    with pytest.raises(ValueError,match='SHA256'):
+        store.advance(.02)
+
+
+def test_manifest_tampering_rejected(tmp_path):
+    store,_=disk_and_reference(tmp_path)
+    doc=json.loads(store.manifest_path.read_text())
+    doc['resident_modes'][0]['mode']='UNLOADED'
+    store.manifest_path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError,match='manifest SHA256'):
+        DiskBackedRegionWorld.load(tmp_path/'world')
+
+
+def test_failed_cfl_step_does_not_replace_disk_manifest_or_world_time(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    old=store.manifest_path.read_bytes()
+    initial=store.materialized_snapshot()
+    with pytest.raises(ValueError,match='CFL'):
+        store.advance(10.)
+    assert store.manifest_path.read_bytes()==old
+    assert store.materialized_snapshot()==initial
+    assert store.world_time_s==0.
+
+
+def test_disk_write_failure_keeps_previous_generation_valid(tmp_path,monkeypatch):
+    store,reference=disk_and_reference(tmp_path)
+    old=store.manifest_path.read_bytes()
+    def fail(_):
+        raise OSError('simulated disk-full')
+    monkeypatch.setattr(store,'_write_blob',fail)
+    with pytest.raises(OSError,match='disk-full'):
+        store.advance(.02)
+    assert store.manifest_path.read_bytes()==old
+    assert store.world_time_s==0.
+    assert DiskBackedRegionWorld.load(tmp_path/'world').materialized_snapshot()==reference.to_dict()
+
+
+def test_reject_accidental_world_overwrite(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    with pytest.raises(FileExistsError,match='already exists'):
+        DiskBackedRegionWorld.create(
+            tmp_path/'world',
+            PagedRegionFieldWorld(
+                ActiveRegionFieldWorld.from_dict(reference.to_dict())))
+    assert store.materialized_snapshot()==reference.to_dict()
+
+
+def test_optional_zero_flux_culling_disk_checkpoint_is_consistent(tmp_path):
+    runtime=build(shape=(2,1))
+    for key in runtime.surface_tiles:
+        runtime.surface_tiles[key].depth[:]=.1
+        runtime.surface_tiles[key].terrain[:]=0.
+        runtime.soil_tiles[key].water_m3[:]=.2
+        runtime.heat_tiles[key].temperature[:]=300.
+        runtime.gas_tiles[key].concentrations['O2'][:]=.1
+        runtime.gas_tiles[key].concentrations['CO2'][:]=.02
+    ref=ActiveRegionFieldWorld.from_dict(runtime.to_dict())
+    pager=PagedRegionFieldWorld(runtime)
+    pager.transition((1,0),'UNLOADED')
+    store=DiskBackedRegionWorld.create(tmp_path/'uniform',pager)
+    previous_sha=next(e['archive']['blob_sha256'] for e
+                      in store.manifest['archived_tiles'])
+    for _ in range(5):
+        result=store.advance(.02,cull_zero_flux=True)
+        ref.advance(.02)
+        assert result['residency']['zero_flux_culled_tiles']==1
+        assert store.materialized_snapshot()==ref.to_dict()
+    assert store.world_time_s==pytest.approx(.1)
+    assert next(e['archive']['blob_sha256'] for e
+                in store.manifest['archived_tiles'])==previous_sha
