@@ -48,3 +48,14 @@ unstable step or malformed input leaves the full World snapshot unchanged.
 World-level tests cover day-by-day transport, failure rollback,
 serialization/replay and observer visit order. This is an explicit opt-in
 operation and does not modify hydrology, ecology or thermal owners.
+
+## Persistent clock validation
+
+`World.advance` and `World.advance_calendar` now reject nonfinite,
+negative and overflowing durations before changing the World. Calendar
+advances require whole days; physics timesteps must be finite and positive.
+The active-physics >2,000,000-substep safety gate remains in place and
+rejects oversized requests before partial stepping. New regressions
+confirm unchanged snapshots after invalid input, safe zero-time advances
+and normal positive progress. This is a correctness guard, **not** a claim
+that long-range ecological simulation has been solved.
