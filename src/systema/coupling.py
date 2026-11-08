@@ -24,6 +24,7 @@ from .energy_reference import (CHEMICAL_POTENTIAL_J_MOL, chemical_energy_parcel,
                                validate_reference_reactions)
 from .phase_exchange import exchange_phase_water
 from .ecohydrology import SoilWaterGrid, IndividualPlant, PlantPopulation
+from .stage_diagnostics import CouplingStageError, capture_stage_metrics
 
 @dataclass(frozen=True)
 class RetiredReactiveEnergy:
@@ -122,8 +123,71 @@ class CoupledSimulator:
         self.reference_energy_enabled=False
         self.phase_water:dict[str,PhaseWater]={}
         self.phase_water_links:list[tuple[str,str,float]]=[]  # body, water-id, conductance
+        self._stage_trace_enabled=False
+        self._stage_trace=[]
+        self._stage_trace_limit=256
+        self._stage_capture_replay=False
+        self._stage_last_replay=None
+        self._stage_last_failure=None
         self._approved_thermal_split=None  # ephemeral single-owner topology permit
         self.world.register_topology_guard(self._guard_topology)
+
+    def enable_stage_trace(self, *, max_entries=256, capture_replay=False):
+        """Enable bounded stage-level diagnostics without changing physics.
+
+        With capture_replay=True, preserve the snapshot at the start of the
+        most recent attempted step (memory-intensive for large grids).
+        Native runtime internal solver state cannot be replayed from JSON.
+        """
+        if isinstance(max_entries,bool) or not isinstance(max_entries,int) or max_entries<1:
+            raise ValueError('max_entries must be a positive integer')
+        self._stage_trace_enabled=True
+        self._stage_trace_limit=max_entries
+        self._stage_capture_replay=bool(capture_replay)
+        self._stage_trace=[]
+        self._stage_last_failure=None
+        self._stage_last_replay=None
+
+    def disable_stage_trace(self):
+        self._stage_trace_enabled=False
+
+    def stage_trace(self):
+        """Copy the bounded stage records for inspection and serialization."""
+        return [dict(item) for item in self._stage_trace]
+
+    def export_stage_trace(self, path):
+        """Persist the last trace and optional pre-step replay without side effects."""
+        payload=dict(schema=1,trace=self.stage_trace(),
+                     error=self._stage_last_failure,
+                     replay_snapshot=self._stage_last_replay,
+                     replay_caveat=('Native engine internal state is not serialized.'
+                                    if self.world.mechanics_backend!='cpu' else None))
+        output=Path(path)
+        output.parent.mkdir(parents=True,exist_ok=True)
+        tmp=output.with_suffix(output.suffix+'.tmp')
+        tmp.write_text(json.dumps(payload,allow_nan=False,indent=2),encoding='utf-8')
+        tmp.replace(output)
+        return str(output)
+
+    def _run_stage(self, name, fn, *args, **kwargs):
+        if not self._stage_trace_enabled:
+            return fn(*args,**kwargs)
+        before=capture_stage_metrics(self)
+        try:
+            result=fn(*args,**kwargs)
+            after=capture_stage_metrics(self)
+        except Exception as exc:
+            record=dict(step=self.diagnostics.steps,stage=name,ok=False,
+                        before=before,exception_type=type(exc).__name__,
+                        exception=str(exc))
+            self._stage_trace.append(record)
+            self._stage_trace=self._stage_trace[-self._stage_trace_limit:]
+            self._stage_last_failure=record
+            raise CouplingStageError(name,exc) from exc
+        self._stage_trace.append(dict(step=self.diagnostics.steps,stage=name,
+                                      ok=True,before=before,after=after))
+        self._stage_trace=self._stage_trace[-self._stage_trace_limit:]
+        return result
 
     def _guard_topology(self,body_id):
         """Fail closed until coupled energy/material owners can be repartitioned.
@@ -1229,29 +1293,32 @@ class CoupledSimulator:
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject'):
         """Explicit operator splitting. Small dt advised for strong coupling."""
         if dt<=0:raise ValueError('positive dt required')
+        if self._stage_trace_enabled:
+            self._stage_last_failure=None
+            self._stage_last_replay=(self.to_dict() if self._stage_capture_replay else None)
         native=self.world._native_runtime
         if native_contact_mode not in ('reject','observe_only'):
             raise ValueError('native_contact_mode must be reject or observe_only')
         if native is not None:
             if native_contact_mode!='observe_only':
                 raise RuntimeError('native rigid backend has no calibrated per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
-            native.synchronize(self.world)
+            self._run_stage('native_preflight',native.synchronize,self.world)
             if not getattr(native.backend,'contact_reporting_available',False):
                 raise RuntimeError('native contact observer is unavailable; coupled step rejected before field mutation')
-        self._circuit_step(dt)
-        self._water_step(dt)
-        self._thermal_step(dt*.5)
-        self._phase_water_step(dt*.5)
-        self._field_step(dt)
-        self._chemical_step(dt)
-        self._gas_transport_step(dt)
-        self._gas_heat_step(dt)
-        self._buoyancy_step(dt)
-        self._phase_water_step(dt*.5)
-        self._thermal_step(dt*.5)
-        self._fluid_forces(dt)
-        self._charged_body_forces()
-        contacts=self.world.step_mechanics(dt,substeps=mechanics_substeps)
+        self._run_stage('circuit',self._circuit_step,dt)
+        self._run_stage('water_soil_plants',self._water_step,dt)
+        self._run_stage('thermal_first',self._thermal_step,dt*.5)
+        self._run_stage('phase_first',self._phase_water_step,dt*.5)
+        self._run_stage('fields',self._field_step,dt)
+        self._run_stage('chemistry',self._chemical_step,dt)
+        self._run_stage('gas_transport',self._gas_transport_step,dt)
+        self._run_stage('gas_heat',self._gas_heat_step,dt)
+        self._run_stage('buoyancy',self._buoyancy_step,dt)
+        self._run_stage('phase_second',self._phase_water_step,dt*.5)
+        self._run_stage('thermal_second',self._thermal_step,dt*.5)
+        self._run_stage('fluid_forces',self._fluid_forces,dt)
+        self._run_stage('electric_forces',self._charged_body_forces)
+        contacts=self._run_stage('mechanics',self.world.step_mechanics,dt,substeps=mechanics_substeps)
         # Impacts create measurable pressure transients. Sound selection is a
         # reduced-order source model, not elastic modal vibration analysis.
         for contact in contacts:
@@ -1259,7 +1326,7 @@ class CoupledSimulator:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
-            self._contacts_to_wear(contacts)
+            self._run_stage('contact_wear',self._contacts_to_wear,contacts)
         # Native mode observes real contact geometry/forces only.  Do not
         # fabricate impact impulse, sound amplitude or mechanical wear.
         observed = self.world.native_contact_observations() if native is not None else ()
