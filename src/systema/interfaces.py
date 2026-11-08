@@ -25,6 +25,24 @@ class BodyPort:
         f=np.asarray(force_xyz,dtype=float)
         if f.shape!=(3,) or not np.isfinite(f).all():raise ValueError('invalid force vector')
         b.force+=f
+    def apply_local_force(self,force_local_n,point_local_m=None):
+        """Apply a body-frame actuator force with world torque transformation.
+
+        Avoid giving an embodied agent a world-space control axis. The actor
+        receives no absolute position; host computes orientation internally.
+        """
+        body=self.world.mechanics.bodies[self.id]
+        if body.static:
+            raise ValueError('static bodies cannot be driven by local motors')
+        local=np.asarray(force_local_n,dtype=float)
+        if local.shape!=(3,) or not np.isfinite(local).all():
+            raise ValueError('invalid local body force')
+        world_force=rotation_matrix(body.orientation)@local
+        if point_local_m is None:
+            self.apply_force(world_force)
+        else:
+            self.apply_surface_force(world_force,point_local_m)
+
     def apply_surface_force(self,force_xyz,point_local_m):
         """Apply actual rigid force/torque at an exposed surface contact point.
 

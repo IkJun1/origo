@@ -26,6 +26,8 @@ def main(argv=None):
     living_agent.add_argument('--out',default='output/living_agent.json')
     living_agent.add_argument('--steps',type=int,default=8)
     living_agent.add_argument('--dt',type=float,default=.02)
+    living_agent.add_argument('--agent-script',default=None,
+        help='external agent subprocess script, defaults to zero-action baseline')
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -88,8 +90,8 @@ def main(argv=None):
                            'water_error_m3','carbon_error_kg','files')},indent=2))
     elif args.cmd=='living-agent-demo':
         from .living_agent_demo import run_agent_probe
-        print(json.dumps(run_agent_probe(args.out,steps=args.steps,dt=args.dt),
-                         indent=2))
+        print(json.dumps(run_agent_probe(args.out,steps=args.steps,dt=args.dt,
+                                         agent_script=args.agent_script),indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()

@@ -83,13 +83,17 @@ def validate_action(message: dict) -> dict:
     elif protocol==2 and type(protocol) is int:
         if set(message)!={"protocol","kind","force_n","force_point_local_m","sound"}:
             raise AgentProtocolError("unexpected version-2 action fields")
+    elif protocol==3 and type(protocol) is int:
+        if set(message)!={"protocol","kind","force_n_local","force_point_local_m","sound"}:
+            raise AgentProtocolError("unexpected version-3 action fields")
     else:
         raise AgentProtocolError("unsupported protocol")
     if message["kind"]!="action":
         raise AgentProtocolError("unsupported action")
-    force = message["force_n"]
+    force_key="force_n_local" if protocol==3 else "force_n"
+    force = message[force_key]
     if not isinstance(force, list) or len(force) != 3:
-        raise AgentProtocolError("force_n must be a 3-vector")
+        raise AgentProtocolError(f"{force_key} must be a 3-vector")
     force = [_finite_float(v, "force component", -MAX_FORCE_N, MAX_FORCE_N) for v in force]
     if float(np.linalg.norm(force)) > MAX_FORCE_N:
         raise AgentProtocolError("force magnitude exceeds limit")
@@ -102,8 +106,8 @@ def validate_action(message: dict) -> dict:
             "amplitude_pa_m": _finite_float(sound["amplitude_pa_m"], "amplitude_pa_m", 0, 100),
             "duration_s": _finite_float(sound["duration_s"], "duration_s", 0.001, 10),
         }
-    action={"force_n":force,"sound":sound}
-    if protocol==2:
+    action={force_key:force,"sound":sound}
+    if protocol in (2,3):
         local=message["force_point_local_m"]
         if local is not None:
             if not isinstance(local,list) or len(local)!=3:
@@ -116,7 +120,10 @@ def validate_action(message: dict) -> dict:
 def apply_action(port: BodyPort, action: dict) -> None:
     """Validate before mutating world; malformed actions cannot partially apply."""
     validated = validate_action(action)
-    if "force_point_local_m" in validated and validated["force_point_local_m"] is not None:
+    if "force_n_local" in validated:
+        port.apply_local_force(validated["force_n_local"],
+                               validated["force_point_local_m"])
+    elif "force_point_local_m" in validated and validated["force_point_local_m"] is not None:
         port.apply_surface_force(validated["force_n"],validated["force_point_local_m"])
     else:
         port.apply_force(validated["force_n"])
@@ -207,6 +214,7 @@ class AgentProcess:
 def observe_and_act(port: BodyPort, camera: Camera, agent: AgentProcess, **observe_options) -> dict:
     """Host-only bridge: observe via B, then apply bounded action to A."""
     action = agent.act(port.observe(camera, **observe_options))
-    version=2 if "force_point_local_m" in action else PROTOCOL_VERSION
+    version=(3 if "force_n_local" in action else
+             2 if "force_point_local_m" in action else PROTOCOL_VERSION)
     apply_action(port, {"protocol":version, "kind":"action", **action})
     return action
