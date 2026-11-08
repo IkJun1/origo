@@ -336,3 +336,85 @@ def test_zero_flux_culling_checkpoint_replay_and_50_ticks(tmp_path):
     assert restored.advance(.025,cull_zero_flux=True)==pager.advance(
         .025,cull_zero_flux=True)
     assert restored.to_dict()==pager.to_dict()
+
+
+
+def test_focus_policy_uses_real_128m_world_coordinates_and_preserves_owner_bytes():
+    from systema.world import REGION_SIZE
+    original=make_runtime(size=(4,3))
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(original.to_dict()))
+    before=pager.materialized_snapshot()
+    report=pager.set_focus_residency(
+        [(1.,1.,1.)],
+        active_radius_chunks=0,
+        background_radius_chunks=1,
+        dormant_radius_chunks=2)
+    assert report['world_time_s']==0.
+    assert pager.modes[(0,0)]=='ACTIVE'
+    assert pager.modes[(1,0)]=='BACKGROUND'
+    assert pager.modes[(2,2)]=='DORMANT'
+    assert pager.modes[(3,2)]=='UNLOADED'
+    assert pager.materialized_snapshot()==before
+    report=pager.set_focus_residency(
+        [(3*REGION_SIZE+1.,2*REGION_SIZE+1.,3.)],
+        active_radius_chunks=0,
+        background_radius_chunks=1,
+        dormant_radius_chunks=2)
+    assert pager.modes[(3,2)]=='ACTIVE'
+    assert pager.modes[(0,0)]=='UNLOADED'
+    assert report['observer_region_centers']==[[3,2]]
+    assert pager.materialized_snapshot()==before
+
+
+def test_physical_body_position_protects_occupied_region_from_unload():
+    from systema.mechanics import Body
+    from systema.world import REGION_SIZE
+    runtime=make_runtime(size=(3,2))
+    runtime.world.add_body(
+        Body('free-body',(2*REGION_SIZE+1.,1*REGION_SIZE+1.,4.)))
+    pager=PagedRegionFieldWorld(runtime)
+    report=pager.set_focus_residency(
+        [(1.,1.,2.)],
+        active_radius_chunks=0,
+        background_radius_chunks=0,
+        dormant_radius_chunks=0)
+    assert pager.modes[(0,0)]=='ACTIVE'
+    assert pager.modes[(2,1)]=='ACTIVE'
+    assert report['protected_body_regions']==[[2,1]]
+    assert pager.runtime.world.time==0.
+
+
+def test_focus_change_across_time_preserves_reference_physics_and_replay():
+    from systema.world import REGION_SIZE
+    reference=make_runtime(size=(4,3))
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(reference.to_dict()))
+    for tick in range(12):
+        focus=(0,0) if tick%2==0 else (3,2)
+        pager.set_focus_residency(
+            [(focus[0]*REGION_SIZE+1.,focus[1]*REGION_SIZE+1.,1.)],
+            active_radius_chunks=0,
+            background_radius_chunks=1,
+            dormant_radius_chunks=1)
+        pager.advance(.02)
+        reference.advance(.02)
+        assert pager.materialized_snapshot()==reference.to_dict()
+    assert pager.runtime.world.time==pytest.approx(.24)
+
+
+def test_invalid_focus_or_radius_does_not_create_region_or_move_clock():
+    pager=PagedRegionFieldWorld(make_runtime(size=(2,2)))
+    before=pager.to_dict()
+    for args,kwargs in [
+        ([],{}),
+        ([(1.,2.)],{}),
+        ([(math.nan,1.,1.)],{}),
+        ([(1e9,1.,1.)],{}),
+        ([(51*128.+1.,51*128.+1.,1.)],{}),
+        ([(1.,1.,1.)],{'active_radius_chunks':2,'background_radius_chunks':1}),
+        ([(1.,1.,1.)],{'dormant_radius_chunks':True}),
+    ]:
+        with pytest.raises(ValueError):
+            pager.set_focus_residency(args,**kwargs)
+        assert pager.to_dict()==before
