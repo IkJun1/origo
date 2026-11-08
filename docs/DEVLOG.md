@@ -129,3 +129,11 @@ User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 
 - Added implicit conservative heat transfer to the existing `PhaseWater` fusion plateau, opt-in coupled ownership, reference potential + sensible + fusion tally, snapshot v8 and v1–v7 reading.
 - Fixed the in-memory chemical Mixture dict alias after ReactiveObject snapshot roundtrips. Added standalone `thermochemical-demo`, dedicated tests and advanced numeric invariants.
 - Next priority: eliminate untracked energy at complete solid consumption and generalize chemical/phase owner bookkeeping; temperature-dependent heat capacity, vaporization/condensation and real EOS remain unimplemented.
+
+
+### v0.13 (2026-11-08)
+
+- 사용자 검증 결과는 v0.11 기반(169개 단위 테스트, 34개 고급 검사)이었음. 원격에는 v0.12가 이미 반영되어 있어 최신 Mac 검증으로 오인하지 않음.
+- v0.12 코드 감사를 통해 고체 소멸 시 화학/감열/잠열 소유권 단절 및 dangling phase-water link 발견. 퇴역 에너지 소유자 기록, 전체 장부 추적, 폐쇄계 열 전달, 스냅샷 v9 추가.
+- 소모 전후, 정확히 빈 화학 재고, 저장/복원 및 legacy snapshot 회귀 검증 6개 추가. 로컬 187/187 pytest 및 42/42 고급 수치 검증.
+- 다음 계획: 퇴역 화학 물질의 공간적 재등록/물질 상태 자동 전환, 임의 재료 상변화/비열 및 전역 보존 장부.

@@ -268,4 +268,13 @@ verify('thermochemical_fusion_temperature_error_k',abs(tr['water_temp_k']-273.15
 verify('thermochemical_max_element_error_mol',tr['max_element_error_mol'],1e-10)
 assert tr['sensible_heat_generated_j']>0 and 0<tr['water_ice_fraction']<1
 
-print(json.dumps(dict(version='0.12',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.13: topology retirement is not destruction of thermal/chemical owners.
+from systema.retirement_demo import run as retirement_demo
+retire=retirement_demo('output/validation_retirement_numeric')
+verify('retired_reactive_energy_conservation_error_j',abs(retire['retirement_energy_residual_j']),1e-7)
+verify('retired_reactive_mass_conservation_error_kg',abs(retire['mass_balance_error_kg']),1e-10)
+verify('retired_reactive_element_conservation_error_mol',retire['max_element_error_mol'],1e-10)
+verify('retired_reactive_snapshot_restart_error_j',abs(retire['restart_energy_error_j']),1e-7)
+assert retire['retired_body_ids']==['fuel'] and retire['retained_fusion_ids']==['ice']
+
+print(json.dumps(dict(version='0.13',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

@@ -24,6 +24,25 @@ from .energy_reference import (chemical_energy_parcel, chemical_energy_gas_field
                                validate_reference_reactions)
 from .phase_exchange import exchange_phase_water
 
+@dataclass(frozen=True)
+class RetiredReactiveEnergy:
+    """An inert energy owner after its rigid-body/thermal node disappears.
+
+    The chemical parcel stays in ``reactive_objects`` and retains its full
+    chemical inventory; this record preserves only sensible heat, the identity
+    of its original spatial gas/heat field and any detached fusion reservoirs.
+    It does not apply any new reaction kinetics or move an orphan gas parcel.
+    """
+    flow_id: str
+    heat_field_id: str
+    sensible_j: float
+    phase_water_ids: tuple[str, ...] = ()
+
+    def to_dict(self):
+        return dict(flow_id=self.flow_id, heat_field_id=self.heat_field_id,
+                    sensible_j=self.sensible_j, phase_water_ids=list(self.phase_water_ids))
+
+
 @dataclass
 class CouplingDiagnostics:
     mechanics_contacts:int=0
@@ -86,6 +105,9 @@ class CoupledSimulator:
         self.thermal_buoyancy_links:list[tuple[str,str,float,float]]=[]
         self.mixture_thermal_links:list[MixtureThermalLink]=[]
         self.reactive_sensible_links:list[ReactiveSensibleLink]=[]
+        # Retired objects remain chemical owners but no longer have a rigid body
+        # or thermal node. Keep their sensible energy and linked grid ownership.
+        self.retired_reactive_energy:dict[str,RetiredReactiveEnergy]={}
         self.reference_energy_enabled=False
         self.phase_water:dict[str,PhaseWater]={}
         self.phase_water_links:list[tuple[str,str,float]]=[]  # body, water-id, conductance
@@ -355,8 +377,8 @@ class CoupledSimulator:
         Existing reaction heat is an internal chemical-to-sensible conversion;
         this adds no heat source, only compatibility checks and diagnostics.
         """
-        if not self.reactive_sensible_links:
-            raise ValueError('reference energy requires a reactive sensible link')
+        if not self.reactive_sensible_links and not self.retired_reactive_energy:
+            raise ValueError('reference energy requires an active or retired reactive owner')
         validate_reference_reactions(self.reactor.reactions)
         self.reference_energy_enabled=True
 
@@ -375,8 +397,10 @@ class CoupledSimulator:
             raise ValueError('missing phase-water body or reservoir')
         if not math.isfinite(g) or g<0:
             raise ValueError('invalid phase conductance')
-        if any(water_id==wid for _,wid,_ in self.phase_water_links):
-            raise ValueError('phase-water reservoir already linked')
+        if (any(water_id==wid for _,wid,_ in self.phase_water_links)
+            or any(water_id in record.phase_water_ids
+                   for record in self.retired_reactive_energy.values())):
+            raise ValueError('phase-water reservoir already linked or retained')
         self.phase_water_links.append((body_id,water_id,g))
 
     def _phase_water_step(self,dt):
@@ -397,7 +421,9 @@ class CoupledSimulator:
         if not self.reference_energy_enabled:
             raise ValueError('reference energy ledger is not enabled')
         bodies={link.body_id for link in self.reactive_sensible_links}
+        bodies.update(self.retired_reactive_energy)
         flows={link.flow_id for link in self.reactive_sensible_links}
+        flows.update(record.flow_id for record in self.retired_reactive_energy.values())
         return (sum(chemical_energy_parcel(self.reactive_objects[b]) for b in bodies)
                 +sum(chemical_energy_gas_field(self.gas_fields[f]) for f in flows))
 
@@ -411,8 +437,52 @@ class CoupledSimulator:
         result=(self.tracked_reactive_sensible_energy_j()
                 +self.tracked_reactive_reference_energy_j())
         bodies={link.body_id for link in self.reactive_sensible_links}
-        return result+sum(self.phase_water[wid].enthalpy_j for body,wid,_ in self.phase_water_links
-                          if body in bodies)
+        tracked_water={wid for body,wid,_ in self.phase_water_links if body in bodies}
+        for record in self.retired_reactive_energy.values():
+            tracked_water.update(record.phase_water_ids)
+        return result+sum(self.phase_water[wid].enthalpy_j for wid in tracked_water)
+
+    def reactive_energy_breakdown(self):
+        """Inspect each explicitly tracked contribution without double counting.
+
+        Only opt-in reactive parcels, retained inert parcels, their aligned
+        closed gas/heat fields, and their linked water fusion reservoirs are
+        included. Ambient losses and other world entities are not tracked.
+        """
+        if not self.reference_energy_enabled:
+            raise ValueError('chemical reference energy is not enabled')
+        active={link.body_id for link in self.reactive_sensible_links}
+        retired=set(self.retired_reactive_energy)
+        flows={link.flow_id for link in self.reactive_sensible_links}
+        flows.update(record.flow_id for record in self.retired_reactive_energy.values())
+        heat_ids={link.heat_field_id for link in self.reactive_sensible_links}
+        heat_ids.update(record.heat_field_id for record in self.retired_reactive_energy.values())
+        active_sensible=0.
+        for body in active:
+            link=next(link for link in self.reactive_sensible_links if link.body_id==body)
+            mixture=next(m for m in self.mixture_thermal_links if m.flow_id==link.flow_id)
+            node=self.thermal[body]
+            active_sensible+=parcel_capacity_j_k(
+                self.reactive_objects[body],node.heat_capacity,mixture)*node.temp_k
+        retired_sensible=sum(r.sensible_j for r in self.retired_reactive_energy.values())
+        field_sensible=sum(self.heat_fields[h].energy_j for h in heat_ids)
+        parcel_reference=sum(chemical_energy_parcel(self.reactive_objects[b])
+                             for b in active|retired)
+        field_reference=sum(chemical_energy_gas_field(self.gas_fields[f]) for f in flows)
+        waters={wid for b,wid,_ in self.phase_water_links if b in active}
+        for record in self.retired_reactive_energy.values():
+            waters.update(record.phase_water_ids)
+        fusion=sum(self.phase_water[wid].enthalpy_j for wid in waters)
+        return dict(active_sensible_j=active_sensible,
+                    retired_sensible_j=retired_sensible,
+                    field_sensible_j=field_sensible,
+                    parcel_reference_j=parcel_reference,
+                    field_reference_j=field_reference,
+                    fusion_enthalpy_j=fusion,
+                    total_j=active_sensible+retired_sensible+field_sensible+
+                            parcel_reference+field_reference+fusion,
+                    active_body_ids=sorted(active),retired_body_ids=sorted(retired),
+                    tracked_flow_ids=sorted(flows),tracked_fusion_ids=sorted(waters))
 
     def _linked_reactive_sensible_step(self, body_id, surface_link, areas, dt, mixture_link):
         """Closed sensible-energy transfer during one chemical reaction step."""
@@ -499,10 +569,24 @@ class CoupledSimulator:
                     out_j += joules
                 parcel.gas.moles[species] = max(0.,parcel.gas.moles[species]-amount)
                 self.diagnostics.gas_moles_released += amount
-        final_capacity = parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link)
-        node.temp_k = own_energy / final_capacity
-        if not math.isfinite(node.temp_k) or node.temp_k <= 0:
-            raise FloatingPointError('reactive parcel energy transfer depleted all sensible energy')
+        final_capacity = parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link,allow_empty=True)
+        if final_capacity == 0:
+            # The final gas parcel can be emitted after the last solid has
+            # reacted. The old body's remaining heat has no material owner:
+            # transfer it to its exposed heat cells before retiring the body.
+            if not areas or not math.isfinite(own_energy) or own_energy < -1e-7:
+                raise FloatingPointError('empty parcel has no valid energy sink')
+            stranded = max(0., own_energy)
+            area_sum = sum(areas.values())
+            for cell,area in areas.items():
+                heat.add_cell_heat_j(cell,stranded*area/area_sum)
+            out_j += stranded
+            own_energy = 0.
+            # Retiring a zero-capacity parcel needs no fictitious temperature.
+        else:
+            node.temp_k = own_energy / final_capacity
+            if not math.isfinite(node.temp_k) or node.temp_k <= 0:
+                raise FloatingPointError('reactive parcel energy transfer depleted all sensible energy')
         residual = (final_capacity*node.temp_k + heat.energy_j) - (
             own_before + grid_before + heat_source)
         self.diagnostics.reactive_sensible_from_grid_j += in_j
@@ -643,6 +727,8 @@ class CoupledSimulator:
             mixture=next(m for m in self.mixture_thermal_links if m.flow_id==link.flow_id)
             total += parcel_capacity_j_k(self.reactive_objects[link.body_id],node.heat_capacity,mixture)*node.temp_k
             grids.add(link.heat_field_id)
+        total += sum(record.sensible_j for record in self.retired_reactive_energy.values())
+        grids.update(record.heat_field_id for record in self.retired_reactive_energy.values())
         total += sum(self.heat_fields[heat_id].energy_j for heat_id in grids)
         return total
 
@@ -768,8 +854,23 @@ class CoupledSimulator:
                 b.mass=max(1e-12,parcel.condensed.mass_kg)
             t.mass=b.mass
             if parcel.condensed.mass_kg<=1e-12:
-                # No structural solid remains. Gas inventory is still retained
-                # in the chemical parcel for explicit future transport.
+                # The rigid body disappears, NOT its remaining chemical inventory
+                # or thermodynamic energy. Preserve those owners before deleting
+                # their live thermal/phase interfaces.
+                live_link=next((link for link in self.reactive_sensible_links
+                                if link.body_id==key),None)
+                if live_link is not None:
+                    mixture=next(link for link in self.mixture_thermal_links
+                                 if link.flow_id==live_link.flow_id)
+                    capacity=parcel_capacity_j_k(parcel,t.heat_capacity,mixture,allow_empty=True)
+                    water_ids=tuple(wid for body,wid,_ in self.phase_water_links if body==key)
+                    self.retired_reactive_energy[key]=RetiredReactiveEnergy(
+                        live_link.flow_id,live_link.heat_field_id,
+                        capacity*t.temp_k,water_ids)
+                # Even untracked reservoirs must not hold a dangling live link.
+                self.phase_water_links=[link for link in self.phase_water_links if link[0]!=key]
+                # No structural solid remains. Chemical gas stays in the parcel;
+                # it will not react again until a future explicit transfer API.
                 self.world.mechanics.remove(key)
                 self.world.geometry.pop(key,None)
                 self.thermal.pop(key,None)
@@ -868,7 +969,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=8,world=self.world.to_dict(),
+        return dict(version=9,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -893,13 +994,14 @@ class CoupledSimulator:
             thermal_buoyancy_links=[list(link) for link in self.thermal_buoyancy_links],
             mixture_thermal_links=[link.to_dict() for link in self.mixture_thermal_links],
             reactive_sensible_links=[link.to_dict() for link in self.reactive_sensible_links],
+            retired_reactive_energy={key:record.to_dict() for key,record in self.retired_reactive_energy.items()},
             reference_energy_enabled=self.reference_energy_enabled,
             phase_water={k:vars(v) for k,v in self.phase_water.items()},
             phase_water_links=[list(link) for link in self.phase_water_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4,5,6,7,8):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5,6,7,8,9):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -949,6 +1051,26 @@ class CoupledSimulator:
             x.register_phase_water(water_id,PhaseWater(**water_data))
         for body,water_id,g in d.get('phase_water_links',[]):
             x.link_phase_water(body,water_id,g)
+        # Validate retired owners before restoring the opt-in reference ledger.
+        active_bodies={link.body_id for link in x.reactive_sensible_links}
+        retained_water={wid for _,wid,_ in x.phase_water_links}
+        for body,data in d.get('retired_reactive_energy',{}).items():
+            if (body not in x.reactive_objects or body in x.world.mechanics.bodies
+                or body in active_bodies or not isinstance(data,dict)):
+                raise ValueError('invalid retired reactive body in snapshot')
+            flow=data.get('flow_id')
+            heat=data.get('heat_field_id')
+            energy=float(data.get('sensible_j',float('nan')))
+            water_ids=tuple(data.get('phase_water_ids',()))
+            if (flow not in x.gas_fields or heat not in x.heat_fields
+                or not any(link.flow_id==flow and link.heat_field_id==heat
+                           for link in x.mixture_thermal_links)
+                or not math.isfinite(energy) or energy < 0
+                or len(set(water_ids))!=len(water_ids)
+                or any(wid not in x.phase_water or wid in retained_water for wid in water_ids)):
+                raise ValueError('invalid retired reactive energy ledger in snapshot')
+            retained_water.update(water_ids)
+            x.retired_reactive_energy[body]=RetiredReactiveEnergy(flow,heat,energy,water_ids)
         if d.get('reference_energy_enabled',False):
             x.enable_reactive_reference_energy()
         return x

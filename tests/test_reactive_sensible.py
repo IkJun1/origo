@@ -136,7 +136,7 @@ def test_snapshot_v7_restarts_energy_link_and_v6_compatibility():
     sim,gas,heat,link=make_linked()
     sim.step(.02)
     data=copy.deepcopy(sim.to_dict())
-    assert data['version']==8
+    assert data['version']==9
     assert len(data['reactive_sensible_links'])==1
     loaded=CoupledSimulator.from_dict(data)
     assert loaded.reactive_sensible_links==sim.reactive_sensible_links
@@ -149,7 +149,7 @@ def test_snapshot_v7_restarts_energy_link_and_v6_compatibility():
     legacy.pop('reactive_sensible_links')
     old=CoupledSimulator.from_dict(legacy)
     assert old.reactive_sensible_links==[]
-    assert old.to_dict()['version']==8
+    assert old.to_dict()['version']==9
 
 
 def test_out_of_band_species_change_is_rejected_before_partial_chemical_exchange():

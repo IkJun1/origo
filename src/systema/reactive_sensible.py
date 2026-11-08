@@ -29,12 +29,12 @@ class ReactiveSensibleLink:
 
 
 def parcel_capacity_j_k(parcel: ReactiveObject, solid_cv_j_kg_k: float,
-                        mixture_link: MixtureThermalLink):
+                        mixture_link: MixtureThermalLink, *, allow_empty=False):
     """Condensed heat capacity plus *tracked* gas inventory, at one temperature."""
     value = parcel.condensed.mass_kg * solid_cv_j_kg_k
     for species, mol in parcel.gas.moles.items():
         value += float(mol) * mixture_link.species_cv_j_mol_k[species]
-    if not math.isfinite(value) or value <= 0:
+    if not math.isfinite(value) or value < 0 or (value == 0 and not allow_empty):
         raise ValueError('reactive sensible parcel has no valid thermal capacity')
     return value
 

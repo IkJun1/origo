@@ -73,3 +73,15 @@ The default **full** profile also runs `reactive-energy-demo`, examining the opt
 ### v0.12
 
 기존 명령 `uv run python scripts/run_validation.py`은 `thermochemical_demo`도 실행하여 **12개 기본 실행 작업**과 별도의 선택적 네이티브 검사 3개를 수행한다. 신규 단위 테스트에는 화학 기준에너지/반응열 중복 방지, 물의 잠열 평탄부, 메모리 스냅샷 독립성, v7→v8 이어 실행 검증이 포함된다. 고급 수치 검증은 **38개** 항목이다. 생성된 ZIP은 이전과 같이 `verification_results/`에 저장된다.
+
+
+### v0.13 신규 검증
+
+전체 프로필은 `retirement_demo`를 추가 실행하며, `tests/test_retired_reactive_energy.py`의 고체 소멸·잔여 기체 감열·잠열 링크 정리·스냅샷·정확한 열용량 0 경계 검증을 포함한다.
+
+```bash
+git pull origin main
+uv run python scripts/run_validation.py
+```
+
+결과는 기존과 동일하게 `verification_results/`에 생성된다. 이전 ZIP의 `environment.json.git_commit`과 현재 `git rev-parse HEAD`를 비교해 **낡은 버전에서 실행한 결과를 최신 검증으로 취급하지 않는다**.

@@ -145,3 +145,8 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 ## v0.11 optional thermal ownership contract
 
 `reactive_sensible.py` adds paired source/sink transfers between `ReactiveObject` (single-temperature condensed+gas parcel) and the registered `GasSpeciesField3D`/`HeatField3D`. Caller MUST link the same MAC flow via `link_surface_exchange`, `link_mixture_thermal_transport`, then opt in via `link_reactive_sensible_energy`. Gas/heat capacity synchronization is a precondition for all transactions; out-of-band gas mutation without matching heat transaction is rejected before reaction. The distinct chemical formation/latent-energy account and strong energy/momentum feedback remain future architecture requirements.
+
+
+### v0.13: 반응 고체 소멸과 상태 소유권
+
+`ReactiveObject`는 강체·열노드가 사라진 이후에도 화학 재고를 유지한다. `CoupledSimulator.retired_reactive_energy`는 해당 불활성 화학 객체의 감열 에너지, 사용했던 기체장/열장 ID, 분리된 물의 잠열 저장소 ID를 기록한다. 에너지/원소 집계 시 활성 소유자와 퇴역 소유자를 합산하되 공유되는 공간장·융해 저장소를 한 번만 세어야 한다. 퇴역 상태는 자동 공간 이류·재반응을 의미하지 않는다. 전체 계약은 `docs/V13_IMPLEMENTATION.md` 참조.

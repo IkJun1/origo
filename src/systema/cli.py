@@ -31,6 +31,8 @@ def main(argv=None):
     energy.add_argument('--out',default='output/reactive_energy_demo')
     thermo=sub.add_parser('thermochemical-demo',help='v0.12 reference chemical+fusion enthalpy conservation')
     thermo.add_argument('--out',default='output/thermochemical_demo')
+    retirement=sub.add_parser('retirement-demo',help='v0.13 consumed-solid energy owner and snapshot')
+    retirement.add_argument('--out',default='output/retirement_demo')
     engine_assets=sub.add_parser('export-engine',help='export physically annotated OBJ meshes for external engine')
     engine_assets.add_argument('--out',default='output/engine_scene')
     agent_demo=sub.add_parser('agent-demo',help='exercise isolated System C subprocess protocol')
@@ -99,6 +101,9 @@ def main(argv=None):
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='thermochemical-demo':
         from .thermochemical_demo import run
+        print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
+    elif args.cmd=='retirement-demo':
+        from .retirement_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='export-engine':
         from .mesh_interchange import export_engine_scene

@@ -228,3 +228,15 @@ uv run python scripts/run_validation.py
 ```
 
 상세 범위: `docs/V12_IMPLEMENTATION.md`.
+
+
+## v0.13: 고체 소멸 후 열화학 에너지 소유권 유지 (2026-11-08)
+
+소모된 고체의 강체·열 노드를 제거하더라도 잔여 반응 기체, 감열 에너지, 기준 화학에너지와 융해 잠열 저장소가 계산에서 빠지지 않도록 **퇴역 소유권 장부**를 추가했습니다. 열용량이 정확히 0이 되는 경우에는 잔여 열을 주변 격자로 이전합니다. `reactive_energy_breakdown()`은 추적 범위별 에너지 기여를 반환합니다.
+
+```bash
+uv run python -m systema retirement-demo --out output/retirement_demo
+uv run python scripts/run_validation.py
+```
+
+상세 구현, 검사 및 제약은 `docs/V13_IMPLEMENTATION.md`를 참조하세요. v0.13은 범용 열화학이나 실제 상변화의 최종 구현이 아닙니다.

@@ -130,3 +130,10 @@ Opt-in mixture/surface chemistry: for each transferred species, `Δn` mol with c
 - 축약 반응의 `Σn_i e_i`는 실측 표준 형성 엔탈피가 아니라 지정된 기존 `Q_reaction`과 일치하는 *유효 화학 기준 에너지*이다. 닫힌 반응 하위계에서 `ΔU_sensible + ΔU_ref + ΔH_fusion ≈ 0`; 감열에 이미 들어간 `Q_reaction`을 총 에너지 계산에서 추가 열원으로 다시 더하지 않는다.
 - `PhaseWater`의 에너지 원점은 `T=273.15K` 고체(얼음)로, 양의 엔탈피 `0..334000*m` 구간은 273.15K 융해 평탄부. 반응체 감열은 0K 기준의 `C*T`이므로 절대 원점은 달라도 변화분의 보존식은 성립한다.
 - `exchange_phase_water`는 `q = GΔt(T_body,after − T_water,after)`를 단조 이분 탐색으로 계산한다. 물체는 `−q`, 물 저장소는 `+q`를 받으며, 반응체의 유효 용량에는 보유 기체의 `n_i cᵥ,i`까지 포함한다. 정압 일, 유동 열교환, 증발과 공간적 고체-액체 계면은 미지원.
+
+
+### v0.13: 퇴역 시 열용량 및 보존 장부
+
+- `C_parcel = m_condensed * c_v,solid + Σ n_gas,i * c_v,i`를 사용한다. 고체 소멸 시 `C_parcel * T_parcel`의 소유권을 잃지 않고 퇴역 기록에 보존한다.
+- 모든 물질이 배출되어 `C_parcel=0`이면 최종 잔여 감열은 노출 표면 셀의 열장으로 배분한다. 공간 열장 대상이 없으면 조용한 에너지 폐기 대신 오류로 처리한다.
+- `U_subsystem = U_active,sensible + U_retired,sensible + U_grid,sensible + U_parcel,ref + U_grid,ref + H_linked water`에서 활성/퇴역 소유자와 공유 기체장 및 융해 저장소는 중복 없이 합산한다. 실물 전체 에너지와 다른 제한된 근사 장부다.
