@@ -25,3 +25,19 @@ original World is unchanged. This is a runnable research prototype, NOT
 a realistic model of full ecosystem metabolism, mechanical fracture,
 fluid-structure interactions or developmental intelligence. It cannot
 replace the original 48 strict final acceptance gates.
+
+
+## Interactive local observer
+
+    uv run python -m systema serve --scene living --port 8765
+
+Navigate to http://127.0.0.1:8765/ . The page presents actual RGB,
+an XY terrain height map and source-of-truth observer diagnostics,
+plus bounded force, wood-carving, animal target, time-step, sound,
+in-memory checkpoint, restore and reset controls. Each *living* advance
+runs as an atomic application-level candidate and commits only on
+success. The scene and diagnostic identities are restricted to the
+privileged observer, not passed through the BodyPort cognitive boundary.
+All HTTP endpoints are strictly loopback bound and limited to small JSON
+messages; this is still not an authenticated remote service. Requests
+never deserialize arbitrary client-provided snapshots or paths.
