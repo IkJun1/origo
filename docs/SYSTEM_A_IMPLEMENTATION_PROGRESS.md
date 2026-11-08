@@ -27,7 +27,9 @@
 - [x] **부분 구현·검증:** 4상태 활성/배경/휴면/압축 청크 소유권 전환·체크섬·월드 시점 검사·정확 재생 — `tests/test_region_residency.py`
 - [x] **부분 구현·검증:** 경계 수면/포화도/열/기체 구배가 정확히 0일 때 한정된 계산 생략, 다음 틱 재판정 — `tests/test_region_residency.py`
 - [x] **부분 구현·검증:** 3D 관찰자 위치 기반 청크 모드 정책·강체 위치 보호·이동 순서 독립 — `tests/test_region_residency.py`
-- [ ] **최종 게이트 미충족:** 물리적으로 교정된 진짜 다중률 LOD·비활성 지역 장기 진화·외부 저장 스트리밍·활성 메모리/시간 상한
+- [x] **부분 구현·검증:** UNLOADED 실제 디스크 SHA-256 불변 블롭·원자적 매니페스트·동시 작성자 세대 충돌 방지·안전한 미참조 블롭 회수 — `tests/test_disk_region_store.py`
+- [x] **부분 구현·검증:** 개별 청크를 전역 NumPy 배열 전체 복원 없이 읽는 일관된 단일 청크 조회와 파일 잠금 — `tests/test_disk_region_store.py`
+- [ ] **최종 게이트 미충족:** 물리적으로 교정된 진짜 다중률 LOD·비활성 지역 장기 진화·전체 스텝의 out-of-core 계산 및 최대 메모리/시간 상한
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
@@ -298,6 +300,14 @@
 - 정량 실험: `scripts/validate_region_residency.py`(12개 청크, 정확한 전체 계산 동일성/저온 상태 배열 저장 감소), `scripts/validate_local_region_fields.py`(열·토양·기체의 해석해 시간 수렴), `scripts/smoke_local_region_runtime.py`(실제 3D 지형 2청크+강체).
 - 문서: `docs/V78_REGION_RESIDENCY.md`, `docs/V79_LOCAL_OPERATORS.md`.
 - **중요 제한:** BACKGROUND 별도 저해상도 솔버, DORMANT 장기 기후/생태 진화와 외부 파일 저장, 네이티브 원자적 실행, 실측 다중물리 교정은 아직 없다. 내부 로컬 수송 중에는 0유량 청크 계산 생략을 허용하지 않는다. 최종 SA-1.0 게이트 승인 숫자는 변경하지 않는다.
+
+## 진행 기록 — 2026-11-09 W02 실제 디스크 저장·안전한 다중 프로세스 접근
+
+- `disk_region_store.py`: UNLOADED 상태의 불변 SHA-256 파일 블롭, 매니페스트 원자적 교체, 읽기/쓰기 POSIX 잠금, 오래된 세대 쓰기 거부, 안전한 미참조 블롭 정리, 1개 지역 독립 조회.
+- `tests/test_disk_region_store.py`: 디스크 기록·실제 물리 스냅샷 동일성, 재시작, 손상/시계/CFL 실패, 중복 작성자, 공유 읽기 잠금, 매니페스트 교체 장애주입 및 회수 검증.
+- `scripts/validate_disk_region_store.py`: 6청크 물·열·O₂/CO₂ 실험에서 전체 메모리 월드와 단계별 상태 비교, stale writer 거부, 블롭 회수량 및 단일 지역 조회 기록.
+- `docs/V80_DISK_REGION_STORAGE.md`: 파일시스템 보장과 제한사항 기록.
+- **제약:** 파일 상태의 cold paging은 개선됐으나 연산 중 모든 청크를 필요한 물리 스텝에 다시 읽으므로, 계산 최대 메모리·진정한 multirate LOD의 완료 증거는 아니다. 최종 W02/I01/I04 게이트 승인은 계속 보류.
 
 ## 10개 통합 실험의 상태
 
