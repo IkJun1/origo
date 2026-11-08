@@ -67,8 +67,12 @@ def combined_reference() -> dict:
     initial_w=math.fsum(ss[k].volume_m3+ws[k].stored_water_m3+
                         ws[k].atmospheric_water_m3 for k in ss)
     initial_e=math.fsum(h.energy_j for h in hs.values())
+    maximum_gravity_gain_j=0.
     for _ in range(100):
-        exchange_active_region_fields(ss,ws,hs,duration_s=.02)
+        result=exchange_active_region_fields(ss,ws,hs,duration_s=.02)
+        surface=result['water']['surface']
+        maximum_gravity_gain_j=max(maximum_gravity_gain_j,
+            surface['potential_after_j']-surface['potential_before_j'])
     ending_w=math.fsum(ss[k].volume_m3+ws[k].stored_water_m3+
                        ws[k].atmospheric_water_m3 for k in ss)
     ending_e=math.fsum(h.energy_j for h in hs.values())
@@ -84,6 +88,7 @@ def combined_reference() -> dict:
         np.array_equal(hs[k].temperature,h2[k].temperature) for k in ss)
     return dict(water_residual_m3=abs(ending_w-initial_w),
                 heat_residual_j=abs(ending_e-initial_e),
+                max_gravitational_potential_gain_j=maximum_gravity_gain_j,
                 snapshot_replay_equal=replay, water_initial_m3=initial_w,
                 heat_initial_j=initial_e)
 
@@ -103,6 +108,7 @@ def main() -> int:
         'reference_soil_closure_m3':max(x['mass_residual_m3'] for x in s)<1e-12,
         'paired_water_closure_m3':integrated['water_residual_m3']<1e-10,
         'paired_heat_closure_j':integrated['heat_residual_j']<1e-9,
+        'surface_gravity_potential_nonincrease':integrated['max_gravitational_potential_gain_j']<1e-7,
         'paired_replay':integrated['snapshot_replay_equal'],
     }
     report=dict(schema=1,
