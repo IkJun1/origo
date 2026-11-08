@@ -34,6 +34,7 @@ from .plant_colliders import (PlantColliderLink, build_plant_solid,
 from .climate_boundary import RegionalClimateBoundary
 from .sediment import TerrainSedimentLayer
 from .snowpack import Snowpack2D
+from .snow_thermal import SnowThermalLink, MELT_J_PER_M3, FUSION_K
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
 from .acoustic_sources import AcousticSourceLink
@@ -101,6 +102,7 @@ class CouplingDiagnostics:
     terrain_contact_excavations:int=0
     snow_accumulated_m3:float=0.
     snow_melted_m3:float=0.
+    snow_linked_thermal_melt_j:float=0.
     plant_carbon_assimilated_kg:float=0.
     plant_water_transpired_m3:float=0.
     atmosphere_rain_m3:float=0.
@@ -120,6 +122,7 @@ class CoupledSimulator:
         self.reactor=Reactor()
         self.thermal:dict[str,ThermalNode]={}
         self.thermal_edges:list[tuple[str,str,float]]=[]
+        self.snow_heat_links:list[SnowThermalLink]=[]
         self.water:SurfaceWater|None=None
         self.soil_water:SoilWaterGrid|None=None
         self.local_plants:PlantPopulation|None=None
@@ -673,6 +676,88 @@ class CoupledSimulator:
         self.world.terrain.snowpack=snow
         self._refresh_mobile_terrain()
         return snow
+
+    def link_snow_thermal_melt(self,body_id,cell,*,conductance_w_k=100.,reach_m=.05):
+        """A heat-owning physical body may melt only its adjacent finite snow."""
+        if self.world._native_runtime is not None:
+            raise RuntimeError('dynamic snow heat requires CPU terrain')
+        if body_id not in self.thermal or body_id not in self.world.mechanics.bodies:
+            raise ValueError('snow heat source needs a registered thermal body')
+        if self.world.terrain is None or self.world.terrain.snowpack is None or self.water is None:
+            raise ValueError('snow heat link requires finite snow and liquid water')
+        link=SnowThermalLink(body_id,cell,conductance_w_k,reach_m)
+        if link.cell[0]>=self.water.depth.shape[0] or link.cell[1]>=self.water.depth.shape[1]:
+            raise ValueError('snow heat contact outside local grid')
+        if any(l.body_id==body_id and l.cell==link.cell for l in self.snow_heat_links):
+            raise ValueError('duplicate snow heat contact link')
+        self.snow_heat_links.append(link)
+        return link
+
+    def _snow_heat_step(self,dt):
+        """Paired body sensible heat -> snow fusion with finite staged budgets."""
+        if not self.snow_heat_links:return
+        seconds=float(dt)
+        if not math.isfinite(seconds) or seconds<=0:
+            raise ValueError('invalid snow heat integration time')
+        if self.world.terrain is None or self.world.terrain.snowpack is None:
+            raise RuntimeError('snow thermal links lost their snow owner')
+        if self.world._native_runtime is not None or self.water is None:
+            raise RuntimeError('snow heat needs CPU liquid/terrain owners')
+        snow=self.world.terrain.snowpack
+        staged_snow=snow.swe_m3.copy()
+        staged_liquid=self.water.depth.copy()
+        temps={key:float(self.thermal[key].temp_k)
+               for key in {link.body_id for link in self.snow_heat_links}}
+        heat_total=0.
+        melt_total=0.
+        for link in self.snow_heat_links:
+            body=self.world.mechanics.bodies.get(link.body_id)
+            node=self.thermal.get(link.body_id)
+            if body is None or node is None:
+                raise RuntimeError('snow heat link lost body or energy owner')
+            i,j=link.cell
+            if i>=staged_snow.shape[0] or j>=staged_snow.shape[1]:
+                raise ValueError('snow thermal cell outside grid')
+            x=snow.origin_xy[0]+(i+.5)*snow.dx
+            y=snow.origin_xy[1]+(j+.5)*snow.dx
+            ground=self.world.terrain.height(x,y)
+            distance=float(np.linalg.norm(body.position-np.array((x,y,ground))))
+            if not math.isfinite(distance):
+                raise FloatingPointError('invalid snow heat source position')
+            if distance>body.radius+link.reach_m:continue
+            temp=temps[link.body_id]
+            capacity=float(node.mass*node.heat_capacity)
+            if not math.isfinite(capacity) or capacity<=0 or not math.isfinite(temp) or temp<=0:
+                raise ValueError('invalid local heat capacity or temperature')
+            if temp<=FUSION_K or staged_snow[i,j]<=0:continue
+            q=min(link.conductance_w_k*(temp-FUSION_K)*seconds,
+                  capacity*(temp-FUSION_K),staged_snow[i,j]*MELT_J_PER_M3)
+            if not math.isfinite(q) or q<0:
+                raise FloatingPointError('invalid snow fusion work')
+            moved=q/MELT_J_PER_M3
+            staged_snow[i,j]-=moved
+            staged_liquid[i,j]+=moved/(self.water.dx**2)
+            temps[link.body_id]=temp-q/capacity
+            heat_total+=q
+            melt_total+=moved
+        if (not np.isfinite(staged_snow).all() or not np.isfinite(staged_liquid).all()
+            or (staged_snow< -1e-12).any() or (staged_liquid<0).any()
+            or not all(math.isfinite(x) and x>0 for x in temps.values())):
+            raise FloatingPointError('invalid staged thermal snow owners')
+        water_before=float(snow.swe_m3.sum()+self.water.depth.sum()*self.water.dx**2)
+        water_after=float(staged_snow.sum()+staged_liquid.sum()*self.water.dx**2)
+        if not math.isclose(water_before,water_after,rel_tol=1e-12,abs_tol=1e-10):
+            raise ArithmeticError('heat-driven snow melting created or lost water')
+        self.water.depth=staged_liquid
+        snow.swe_m3=staged_snow
+        snow.linked_thermal_melt_j+=heat_total
+        snow.total_melt_m3+=melt_total
+        self.diagnostics.snow_linked_thermal_melt_j+=heat_total
+        self.diagnostics.snow_melted_m3+=melt_total
+        for key,temp in temps.items():
+            self.thermal[key].temp_k=temp
+            self.world.mechanics.bodies[key].temperature=temp
+        if melt_total>0:self._refresh_mobile_terrain()
 
     def register_terrain_soil(self, *, depth_m=1., porosity=.35, saturation=.3,
                               infiltration_m_s=2e-6,
@@ -2054,6 +2139,8 @@ class CoupledSimulator:
         self._run_stage('circuit',self._circuit_step,dt)
         self._run_stage('water_soil_plants',self._water_step,dt)
         self._run_stage('thermal_first',self._thermal_step,dt*.5)
+        if self.snow_heat_links:
+            self._run_stage('snow_heat_fusion',self._snow_heat_step,dt)
         self._run_stage('phase_first',self._phase_water_step,dt*.5)
         self._run_stage('fields',self._field_step,dt)
         if self.maxwell_fields:
@@ -2110,6 +2197,7 @@ class CoupledSimulator:
                     grazing_links=[link.to_dict() for link in self.grazing_links],
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
+            snow_heat_links=[l.to_dict() for l in self.snow_heat_links],
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
             water_origin_xy=self.water_origin_xy,
             circuit=None if self.circuit is None else dict(resistors=[vars(x) for x in self.circuit.resistors],voltages=self.circuit.voltage_sources),
@@ -2174,6 +2262,13 @@ class CoupledSimulator:
                 rtol=0.,atol=1e-9):
                 raise ValueError('mobile sediment and surface-water bed mismatch')
         x.water_origin_xy=tuple(d.get('water_origin_xy',(0,0)))
+        for item in d.get('snow_heat_links',[]):
+            try:
+                link=SnowThermalLink.from_dict(item)
+                x.link_snow_thermal_melt(link.body_id,link.cell,
+                    conductance_w_k=link.conductance_w_k,reach_m=link.reach_m)
+            except (RuntimeError,ValueError,TypeError) as error:
+                raise ValueError('invalid snapshot snow thermal link') from error
         if d.get('hydrologic_cycle') is not None:
             x.hydrologic_cycle=HydrologicCycle.from_dict(d['hydrologic_cycle'])
         if d.get('soil_water') is not None:

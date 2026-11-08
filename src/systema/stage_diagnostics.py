@@ -64,6 +64,8 @@ def capture_stage_metrics(sim):
     if world.terrain is not None and world.terrain.snowpack is not None:
         metrics['snow_water_equivalent_m3']=_finite_number(
             world.terrain.snowpack.total_water_m3,'snow water equivalent')
+        metrics['linked_snow_fusion_j']=_finite_number(
+            world.terrain.snowpack.linked_thermal_melt_j,'snow fusion energy')
     if sim.local_plants is not None:
         metrics['plant_plus_atmospheric_carbon_kg']=_finite_number(
             sim.local_plants.total_carbon_kg,'plant carbon')

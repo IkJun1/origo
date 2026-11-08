@@ -14,7 +14,7 @@ import numpy as np
 class Snowpack2D:
     def __init__(self,snow_water_equivalent_m3,origin_xy,dx_m, *,
                  snow_density_kg_m3=300.,melt_rate_m_s_k=2e-7,
-                 total_snowfall_m3=0.,total_melt_m3=0.):
+                 total_snowfall_m3=0.,total_melt_m3=0.,linked_thermal_melt_j=0.):
         self.swe_m3=np.asarray(snow_water_equivalent_m3,dtype=float).copy()
         self.origin_xy=np.asarray(origin_xy,dtype=float).copy()
         self.dx=float(dx_m)
@@ -22,6 +22,7 @@ class Snowpack2D:
         self.melt_rate=float(melt_rate_m_s_k)
         self.total_snowfall_m3=float(total_snowfall_m3)
         self.total_melt_m3=float(total_melt_m3)
+        self.linked_thermal_melt_j=float(linked_thermal_melt_j)
         if (self.swe_m3.ndim!=2 or min(self.swe_m3.shape)<2
             or self.swe_m3.size>1_000_000
             or not np.isfinite(self.swe_m3).all() or (self.swe_m3<0).any()
@@ -30,7 +31,8 @@ class Snowpack2D:
             or not math.isfinite(self.snow_density) or not 50<=self.snow_density<=917
             or not math.isfinite(self.melt_rate) or self.melt_rate<0
             or not math.isfinite(self.total_snowfall_m3) or self.total_snowfall_m3<0
-            or not math.isfinite(self.total_melt_m3) or self.total_melt_m3<0):
+            or not math.isfinite(self.total_melt_m3) or self.total_melt_m3<0
+            or not math.isfinite(self.linked_thermal_melt_j) or self.linked_thermal_melt_j<0):
             raise ValueError('invalid finite snowpack')
 
     @classmethod
@@ -108,7 +110,8 @@ class Snowpack2D:
                     snow_density_kg_m3=self.snow_density,
                     melt_rate_m_s_k=self.melt_rate,
                     total_snowfall_m3=self.total_snowfall_m3,
-                    total_melt_m3=self.total_melt_m3)
+                    total_melt_m3=self.total_melt_m3,
+                    linked_thermal_melt_j=self.linked_thermal_melt_j)
 
     @classmethod
     def from_dict(cls,record):
