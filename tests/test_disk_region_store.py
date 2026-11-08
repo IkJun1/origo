@@ -380,3 +380,42 @@ def test_manifest_and_blob_reader_uses_shared_lock_against_gc(tmp_path):
     assert not writer.is_alive() and not reader.is_alive()
     assert done.is_set()
     assert not failures
+
+
+
+def test_posix_lock_serializes_an_actual_child_process(tmp_path):
+    import os
+    import select
+    import subprocess
+    import sys
+
+    if os.name != 'posix':
+        pytest.skip('Linux/POSIX fcntl file locking contract')
+    store,_=disk_and_reference(tmp_path)
+    child_script=(
+        "import fcntl,sys\n"
+        "p=sys.argv[1]\n"
+        "with open(p, 'a+b') as f:\n"
+        " print('ready',flush=True)\n"
+        " fcntl.flock(f.fileno(),fcntl.LOCK_EX)\n"
+        " print('acquired',flush=True)\n"
+        " fcntl.flock(f.fileno(),fcntl.LOCK_UN)\n"
+    )
+    child=None
+    try:
+        with store._exclusive_writer():
+            child=subprocess.Popen(
+                [sys.executable,'-c',child_script,
+                 str(store.root/'world.lock')],
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                text=True)
+            assert child.stdout.readline().strip()=='ready'
+            ready,_,_=select.select([child.stdout],[],[],.15)
+            assert ready==[], 'child acquired a second writer lock simultaneously'
+        out,err=child.communicate(timeout=5.)
+        assert child.returncode==0,err
+        assert out.strip()=='acquired'
+    finally:
+        if child is not None and child.poll() is None:
+            child.kill()
+            child.communicate()
