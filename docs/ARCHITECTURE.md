@@ -127,3 +127,11 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 - `CoupledSimulator.oxygen_links` and `reaction_heat_links` specify the respective fixed 3D cell and bounded uptake rate / reaction heat split. They are optional and do not expose privileged world state to System C.
 - Reaction heat goes either into the `ThermalNode` or the selected `HeatField3D` cell in the specified fractions; this does not transport gas enthalpy through advection.
 - Snapshot `CoupledSimulator.version=4` persists both new link collections and new diagnostic fields; v1–v3 load paths remain supported.
+
+
+## v0.9 국소 고체 표면 → 유체·화학·열 연결
+
+- `surface_coupling.py`는 구조물의 점유 복셀 노출면/움직이는 좌표계와 유한 MAC 격자 셀 간 공간 매핑 책임. 모든 표면 플럭스는 세계 좌표의 원점·셀 피치가 명시되어야 한다.
+- `CoupledSimulator.link_surface_exchange`는 산소 수급, 반응 생성물의 유한 영역 배출 및 공간 열원을 선택적 단일 구조물 링크로 결합한다. 기존 고정 셀 링크와 중복 등록은 거부한다.
+- `link_gas_heat_advection`은 정렬된 일정 체적열용량장만 보존형 이류, `link_thermal_buoyancy`는 수동적 온도장으로 유체장을 가속 후 발산 0으로 투영. 완전한 밀도/압축성 보존식과는 다르다.
+- 결합 시간 순서는 (기존 열전도/유체 압력 투영) → (현재 물체 노출면 산소·반응·열/배출) → (기체 수송) → (감열 이류) → (부력·압력 투영) → (역학/접촉)이다. 이동한 물체의 표면은 다음 결합 단계에 반영된다.

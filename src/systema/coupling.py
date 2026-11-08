@@ -17,6 +17,7 @@ from .field_solvers import HeatField3D, ElectrostaticField3D, IncompressibleMAC3
 from .reactive_objects import ReactiveObject, GASEOUS
 from .gas_transport import GasSpeciesField3D
 from .voxel_contacts import rotation_matrix, voxel_displaced_volume
+from .surface_coupling import SurfaceExchangeLink, exposed_face_area_by_cell, release_fraction
 
 @dataclass
 class CouplingDiagnostics:
@@ -32,6 +33,10 @@ class CouplingDiagnostics:
     oxygen_uptake_mol:float=0.
     oxygen_consumed_from_field_mol:float=0.
     reaction_heat_to_field_j:float=0.
+    surface_exposed_area_m2:float=0.
+    surface_oxygen_uptake_mol:float=0.
+    gas_heat_advection_substeps:int=0
+    max_buoyancy_vertical_velocity_m_s:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -64,6 +69,9 @@ class CoupledSimulator:
         self.oxygen_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
         # Optional placement of a fraction of reaction heat into a 3D heat cell.
         self.reaction_heat_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
+        self.surface_exchange_links:list[SurfaceExchangeLink]=[]
+        self.gas_heat_links:list[tuple[str,str]]=[]  # MAC flow id, aligned constant-capacity heat field id
+        self.thermal_buoyancy_links:list[tuple[str,str,float,float]]=[]
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -113,6 +121,8 @@ class CoupledSimulator:
         selected species may be released, not just new reaction products.
         A fractional release is per *coupling step*, not a rate-invariant law.
         """
+        if any(link.body_id == body_id for link in self.surface_exchange_links):
+            raise ValueError('surface exchange and fixed-cell gas emission are mutually exclusive')
         if body_id not in self.reactive_objects:
             raise ValueError('unknown reactive source')
         if fluid_id not in self.gas_fields or fluid_id not in self.fluid_fields:
@@ -136,6 +146,8 @@ class CoupledSimulator:
         The limited uptake rate is an explicit user parameter, not a resolved
         diffusion boundary layer / flame-front model.
         """
+        if any(link.body_id == body_id for link in self.surface_exchange_links):
+            raise ValueError('surface exchange and fixed-cell oxygen are mutually exclusive')
         if body_id not in self.reactive_objects or body_id not in self.thermal:
             raise ValueError('unknown reactive body')
         if fluid_id not in self.gas_fields:
@@ -154,6 +166,8 @@ class CoupledSimulator:
         The complementary fraction enters the existing lumped ThermalNode.
         Both are sensible-heat approximations; gas enthalpy is not transported.
         """
+        if any(link.body_id == body_id for link in self.surface_exchange_links):
+            raise ValueError('surface exchange and fixed-cell heat are mutually exclusive')
         if body_id not in self.reactive_objects or body_id not in self.thermal:
             raise ValueError('unknown reactive body')
         if field_id not in self.heat_fields:
@@ -172,6 +186,171 @@ class CoupledSimulator:
         if any(body == body_id for body, _, _, _ in self.reaction_heat_links):
             raise ValueError('duplicate reaction heat link for body')
         self.reaction_heat_links.append((body_id, field_id, indices, float(fraction)))
+
+    def link_surface_exchange(self, body_id, flow_id, origin_xyz,
+                              oxygen_flux_mol_m2_s, release_rate_per_s=None,
+                              product_species=('CO2','H2O'), heat_field_id=None,
+                              heat_fraction=0.):
+        """Bind a moving voxel body's exposed faces to a local closed MAC grid.
+
+        Cell assignment uses the current voxel face midpoint at every step.
+        The oxygen influx cap is exposed face area [m2] * specified flux
+        [mol/m2/s] * dt. This is a *user-supplied* phenomenological rate, NOT
+        a calibrated reaction-diffusion or heat-transfer boundary layer.
+        Gas release follows a time-invariant first-order emission rate when
+        supplied, or releases the entire available product inventory if None.
+        An optional aligned heat field receives a fixed fraction of reaction
+        heat, weighted by exposed area of each participating MAC cell.
+        """
+        if body_id not in self.reactive_objects or body_id not in self.world.geometry or body_id not in self.thermal:
+            raise ValueError('surface exchange requires a reactive voxel body with thermal node')
+        if flow_id not in self.fluid_fields or flow_id not in self.gas_fields:
+            raise ValueError('unknown surface MAC/gas flow')
+        if any(link.body_id == body_id for link in self.surface_exchange_links):
+            raise ValueError('duplicate surface exchange')
+        if (any(body == body_id for body, *_ in self.gas_source_links)
+            or any(body == body_id for body, *_ in self.oxygen_links)
+            or any(body == body_id for body, *_ in self.reaction_heat_links)):
+            raise ValueError('surface exchange cannot share a body with fixed-cell links')
+        try:
+            origin = tuple(float(v) for v in origin_xyz)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('origin requires three finite coordinates') from exc
+        if len(origin) != 3 or not all(math.isfinite(v) for v in origin):
+            raise ValueError('origin requires three finite coordinates')
+        flux = float(oxygen_flux_mol_m2_s)
+        if not math.isfinite(flux) or flux < 0:
+            raise ValueError('surface oxygen flux must be finite and nonnegative')
+        if release_rate_per_s is not None:
+            rate = float(release_rate_per_s)
+            if not math.isfinite(rate) or rate < 0:
+                raise ValueError('gas emission rate must be finite and nonnegative')
+        else:
+            rate = None
+        species = tuple(product_species)
+        if len(species) != len(set(species)) or any(s not in GASEOUS for s in species):
+            raise ValueError('invalid surface gas species')
+        hf = None if heat_field_id is None else str(heat_field_id)
+        fraction = float(heat_fraction)
+        if not math.isfinite(fraction) or not 0 <= fraction <= 1:
+            raise ValueError('reaction heat fraction must be between 0 and 1')
+        if hf is None and fraction != 0:
+            raise ValueError('heat field is required for nonzero heat fraction')
+        if hf is not None:
+            if hf not in self.heat_fields:
+                raise ValueError('unknown heat field')
+            grid = self.heat_fields[hf]
+            flow = self.fluid_fields[flow_id]
+            if grid.temperature.shape != flow.shape or not math.isclose(grid.dx, flow.dx, rel_tol=1e-12):
+                raise ValueError('surface heat field must share aligned MAC grid shape and pitch')
+        link = SurfaceExchangeLink(body_id, flow_id, origin, flux, rate, species, hf, fraction)
+        self.surface_exchange_links.append(link)
+        return link
+
+    def link_gas_heat_advection(self, flow_id, heat_field_id):
+        """One-way, constant-volumetric-capacity sensible heat transport."""
+        if flow_id not in self.fluid_fields or heat_field_id not in self.heat_fields:
+            raise ValueError('unknown MAC/heat field')
+        flow, heat = self.fluid_fields[flow_id], self.heat_fields[heat_field_id]
+        if heat.temperature.shape != flow.shape or not math.isclose(heat.dx, flow.dx, rel_tol=1e-12):
+            raise ValueError('heat advection requires aligned MAC grid')
+        cap = heat.density * heat.cp
+        if not np.allclose(cap, cap.flat[0], atol=0., rtol=1e-12):
+            raise ValueError('heat advection requires uniform volumetric heat capacity')
+        if any(fid == heat_field_id for _,fid in self.gas_heat_links):
+            raise ValueError('duplicate heat advection field')
+        self.gas_heat_links.append((flow_id, heat_field_id))
+
+    def link_thermal_buoyancy(self, flow_id, heat_field_id, reference_k=300.,
+                              thermal_expansion_per_k=None):
+        """Opt-in Boussinesq temperature -> MAC force -> pressure projection."""
+        if flow_id not in self.fluid_fields or heat_field_id not in self.heat_fields:
+            raise ValueError('unknown buoyancy MAC/heat field')
+        flow, heat = self.fluid_fields[flow_id], self.heat_fields[heat_field_id]
+        if heat.temperature.shape != flow.shape or not math.isclose(heat.dx, flow.dx, rel_tol=1e-12):
+            raise ValueError('buoyancy requires aligned MAC grid')
+        reference = float(reference_k)
+        if not math.isfinite(reference) or reference <= 0:
+            raise ValueError('invalid buoyancy reference temperature')
+        beta = 1./reference if thermal_expansion_per_k is None else float(thermal_expansion_per_k)
+        if not math.isfinite(beta) or beta < 0:
+            raise ValueError('invalid buoyancy expansion')
+        if any(fid == flow_id for fid, *_ in self.thermal_buoyancy_links):
+            raise ValueError('duplicate buoyancy flow link')
+        self.thermal_buoyancy_links.append((flow_id,heat_field_id,reference,beta))
+
+    def _buoyancy_step(self, dt):
+        for flow_id, heat_id, reference, beta in self.thermal_buoyancy_links:
+            vertical_speed = self.fluid_fields[flow_id].apply_boussinesq_buoyancy(
+                self.heat_fields[heat_id].temperature, dt, reference, beta)
+            self.diagnostics.max_buoyancy_vertical_velocity_m_s = max(
+                self.diagnostics.max_buoyancy_vertical_velocity_m_s, vertical_speed)
+
+    def _surface_areas(self, body_id, link):
+        body = self.world.mechanics.bodies[body_id]
+        flow = self.fluid_fields[link.flow_id]
+        return exposed_face_area_by_cell(body, self.world.geometry[body_id],
+                                         flow.shape, flow.dx, link.origin_xyz)
+
+    def _take_surface_oxygen(self, body_id, link, areas, dt):
+        if not areas or link.oxygen_flux_mol_m2_s == 0:
+            return []
+        field = self.gas_fields[link.flow_id]
+        withdrawals = []
+        for cell, area in sorted(areas.items()):
+            taken = field.withdraw('O2', cell, link.oxygen_flux_mol_m2_s * area * dt)
+            if taken:
+                withdrawals.append((cell, taken))
+                self.reactive_objects[body_id].gas.moles['O2'] = (
+                    self.reactive_objects[body_id].gas.moles.get('O2', 0.) + taken)
+                self.diagnostics.oxygen_uptake_mol += taken
+                self.diagnostics.surface_oxygen_uptake_mol += taken
+        return withdrawals
+
+    def _return_surface_oxygen(self, body_id, link, withdrawals):
+        if not withdrawals:
+            return
+        parcel = self.reactive_objects[body_id]
+        total = sum(q for _, q in withdrawals)
+        available = parcel.gas.moles.get('O2', 0.)
+        returned = min(total, available)
+        for cell, amount in withdrawals:
+            self.gas_fields[link.flow_id].deposit('O2', cell, returned * amount / total)
+        parcel.gas.moles['O2'] = max(0., available - returned)
+        self.diagnostics.oxygen_consumed_from_field_mol += total - returned
+
+    def _apply_surface_heat(self, body_id, link, areas, joules):
+        transferred = 0.
+        if link.heat_field_id is not None and areas:
+            transferred = joules * link.heat_fraction
+            total = sum(areas.values())
+            for cell, area in areas.items():
+                self.heat_fields[link.heat_field_id].add_cell_heat_j(cell, transferred * area / total)
+            self.diagnostics.reaction_heat_to_field_j += transferred
+        remaining = joules - transferred
+        if remaining:
+            self.thermal[body_id].add_energy(remaining)
+
+    def _release_surface_gas(self, body_id, link, areas, dt):
+        if not areas:
+            return
+        parcel = self.reactive_objects[body_id]
+        field = self.gas_fields[link.flow_id]
+        total_area = sum(areas.values())
+        fraction = release_fraction(link.release_rate_per_s, dt)
+        for species in link.product_species:
+            amount = parcel.gas.moles.get(species, 0.) * fraction
+            if amount <= 0:
+                continue
+            for cell, area in areas.items():
+                field.deposit(species, cell, amount * area / total_area)
+            parcel.gas.moles[species] = max(0., parcel.gas.moles[species] - amount)
+            self.diagnostics.gas_moles_released += amount
+
+    def _gas_heat_step(self, dt):
+        for flow_id, heat_field_id in self.gas_heat_links:
+            self.diagnostics.gas_heat_advection_substeps += (
+                self.heat_fields[heat_field_id].advect_sensible_heat(self.fluid_fields[flow_id], dt))
 
     def _take_oxygen(self, body_id, dt):
         for body, fluid, cell, rate in self.oxygen_links:
@@ -292,14 +471,29 @@ class CoupledSimulator:
             if key not in self.world.mechanics.bodies:continue
             t=self.thermal[key]
             old_mass=parcel.condensed.mass_kg
+            surface_link = next((link for link in self.surface_exchange_links if link.body_id == key), None)
+            surface_areas = self._surface_areas(key, surface_link) if surface_link is not None else {}
+            if surface_areas:
+                self.diagnostics.surface_exposed_area_m2 += sum(surface_areas.values())
+            surface_withdrawals = (self._take_surface_oxygen(key, surface_link, surface_areas, dt)
+                                   if surface_link is not None else [])
             withdrawal=self._take_oxygen(key,dt)
             events=parcel.step(t.temp_k,dt,self.reactor)
             self._return_unused_oxygen(key,withdrawal)
+            if surface_link is not None:
+                self._return_surface_oxygen(key, surface_link, surface_withdrawals)
             q=sum(e.energy_j for e in events)
             self.diagnostics.chemical_events+=len(events)
             self.diagnostics.reaction_heat_j+=q
-            if q:self._apply_reaction_heat(key,q)
-            self._release_gas(key)
+            if q:
+                if surface_link is None:
+                    self._apply_reaction_heat(key,q)
+                else:
+                    self._apply_surface_heat(key, surface_link, surface_areas, q)
+            if surface_link is None:
+                self._release_gas(key)
+            else:
+                self._release_surface_gas(key, surface_link, surface_areas, dt)
             b=self.world.mechanics.bodies[key]
             if key in self.world.geometry:
                 solid=self.world.geometry[key]
@@ -324,6 +518,7 @@ class CoupledSimulator:
                 self.oxygen_links=[link for link in self.oxygen_links if link[0]!=key]
                 self.reaction_heat_links=[link for link in self.reaction_heat_links if link[0]!=key]
                 self.gas_source_links=[link for link in self.gas_source_links if link[0]!=key]
+                self.surface_exchange_links=[link for link in self.surface_exchange_links if link.body_id!=key]
         for key,m in list(self.world.mixture.items()):
             if key not in self.thermal:continue
             t=self.thermal[key]
@@ -390,6 +585,8 @@ class CoupledSimulator:
         self._field_step(dt)
         self._chemical_step(dt)
         self._gas_transport_step(dt)
+        self._gas_heat_step(dt)
+        self._buoyancy_step(dt)
         self._thermal_step(dt*.5)
         self._fluid_forces(dt)
         self._charged_body_forces()
@@ -406,7 +603,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=4,world=self.world.to_dict(),
+        return dict(version=5,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -425,11 +622,14 @@ class CoupledSimulator:
             oxygen_links=[[body,field,list(cell),rate]
                           for body,field,cell,rate in self.oxygen_links],
             reaction_heat_links=[[body,field,list(cell),fraction]
-                                 for body,field,cell,fraction in self.reaction_heat_links])
+                                 for body,field,cell,fraction in self.reaction_heat_links],
+            surface_exchange_links=[link.to_dict() for link in self.surface_exchange_links],
+            gas_heat_links=[list(link) for link in self.gas_heat_links],
+            thermal_buoyancy_links=[list(link) for link in self.thermal_buoyancy_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -463,6 +663,12 @@ class CoupledSimulator:
             x.link_reactive_oxygen(body,fluid,cell,rate)
         for body,field,cell,fraction in d.get('reaction_heat_links',[]):
             x.link_reaction_heat(body,field,cell,fraction)
+        for link in d.get('surface_exchange_links',[]):
+            x.link_surface_exchange(**link)
+        for flow,heat in d.get('gas_heat_links',[]):
+            x.link_gas_heat_advection(flow,heat)
+        for flow,heat,reference,beta in d.get('thermal_buoyancy_links',[]):
+            x.link_thermal_buoyancy(flow,heat,reference,beta)
         return x
     def save(self,path):
         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)

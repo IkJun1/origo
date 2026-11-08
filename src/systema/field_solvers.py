@@ -22,7 +22,7 @@ def _array3(a, name, positive=False):
 
 @dataclass
 class HeatField3D:
-    """Conservative face-wise heat conduction. Fixed volume, no advection.
+    """Conservative face-wise heat conduction; optional limited passive heat advection.
 
     density [kg/m3], cp [J/(kg K)], conductivity [W/(m K)], dx [m].
     Internal energy is sum(rho * cp * dx**3 * T). Radiative and phase terms
@@ -73,6 +73,31 @@ class HeatField3D:
         if not np.isfinite(resulting) or resulting <= 0:
             raise ValueError('heat exchange produces invalid absolute temperature')
         self.temperature[indices] = resulting
+
+    def advect_sensible_heat(self, flow, seconds):
+        """Conservative passive sensible heat transport in a *uniform-capacity* gas.
+
+        Reuses the MAC donor-cell fluxes to move energy density [J/m3]. Fixed
+        rho*cp is required; treating nonuniform fixed cells as advected gas
+        would be thermodynamically inconsistent. No pressure work, compressible
+        heating, or species-specific enthalpy is modeled. The flow itself is
+        unaffected, so this is one-way coupling only.
+        """
+        if not isinstance(flow, IncompressibleMAC3D) or flow.shape != self.temperature.shape or not np.isclose(flow.dx, self.dx, atol=0, rtol=1e-12):
+            raise ValueError('heat advection requires aligned MAC flow grid')
+        if not np.isfinite(seconds) or seconds <= 0:
+            raise ValueError('heat advection time must be positive')
+        capacity_density = self.density * self.cp
+        if not np.allclose(capacity_density, capacity_density.flat[0], atol=0., rtol=1e-12):
+            raise ValueError('passive heat advection requires uniform volumetric heat capacity')
+        if flow.max_divergence > 1e-8:
+            raise ValueError('heat advection requires divergence-free MAC velocity')
+        energy_density, steps = flow.advect_density(self.temperature * capacity_density, seconds)
+        candidate = energy_density / capacity_density
+        if not np.isfinite(candidate).all() or np.any(candidate <= 0):
+            raise FloatingPointError('heat transport produced invalid temperature')
+        self.temperature[:] = candidate
+        return steps
 
     def step(self,seconds:float):
         if seconds<=0:raise ValueError('seconds must be positive')
@@ -214,6 +239,30 @@ class IncompressibleMAC3D:
         self.v[:,1:-1]-=h*(pressure[:,1:]-pressure[:,:-1])
         self.w[:,:,1:-1]-=h*(pressure[:,:,1:]-pressure[:,:,:-1])
         return pressure
+    def apply_boussinesq_buoyancy(self, temperature, seconds, reference_k=300.,
+                                  thermal_expansion_per_k=None):
+        """Add thermal buoyancy to *incompressible* MAC vertical face velocities.
+
+        For small relative temperature/density perturbations, buoyancy is
+        g*beta*(T-T_ref) on each interior Z face. A pressure projection then
+        enforces closed-box incompressibility. This does not evolve density,
+        pressure work, viscous stress or the compressible gas energy equation.
+        """
+        t = _array3(temperature, 'buoyancy temperature', positive=True)
+        if t.shape != self.shape:
+            raise ValueError('buoyancy temperature grid must match flow')
+        reference_k = float(reference_k)
+        beta = (1. / reference_k if thermal_expansion_per_k is None
+                else float(thermal_expansion_per_k))
+        if not np.isfinite(seconds) or seconds <= 0 or not np.isfinite(reference_k) or reference_k <= 0:
+            raise ValueError('invalid buoyancy duration/reference temperature')
+        if not np.isfinite(beta) or beta < 0:
+            raise ValueError('buoyancy thermal expansion must be finite and nonnegative')
+        face_temp = .5 * (t[:, :, 1:] + t[:, :, :-1])
+        self.w[:, :, 1:-1] += 9.80665 * beta * (face_temp-reference_k) * seconds
+        self.project(seconds)
+        return float(np.max(np.abs(self.w)))
+
     def _sample_components(self,xyz,u,v,w):
         """Sample old staggered velocity fields at physical coordinates xyz."""
         pos=np.asarray(xyz,dtype=np.float64)/self.dx

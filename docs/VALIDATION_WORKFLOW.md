@@ -53,3 +53,8 @@ The full profile now includes `shape_demo` in addition to the earlier advanced-d
 ## v0.8 validation scope
 
 The same `uv run python scripts/run_validation.py` command now automatically includes the new spatial oxygen intake, reaction-heat partition, and snapshot replay tests in `pytest`, plus five new advanced numeric invariants. No new flags or manual test steps are required. Inspect the resulting ZIP's `summary.json` and `logs/advanced_numeric.log`.
+
+
+## v0.9 surface and thermal transport checks
+
+The full validator now runs `surface_demo` (logs in `logs/surface_demo.log`) alongside the existing demos. Pytest includes moving voxel-face exchange, bounded O₂ uptake, surface-weighted exhaust/heat, heat advection and Boussinesq buoyancy regression tests. The advanced numeric checker now has **27** scoped checks. Optional native backends remain independently installable and are skipped when absent.

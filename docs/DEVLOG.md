@@ -101,3 +101,11 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 - User's v0.7 PC ZIP: 127 pytest, 15 advanced numeric, eight runner tasks passed, zero errors. Optional native backends skipped. No blocking regression.
 - Added inventory-bounded spatial O₂ withdrawal, unused intake return, step-rate oxygen link, reaction heat split into a 3D thermal cell, lifecycle cleanup, snapshot v4 compatibility.
 - Added tests, advanced numeric invariants and expanded demonstration. Full details `docs/V08_IMPLEMENTATION.md`.
+
+
+### v0.9 (2026-11-08)
+- PC v0.8 ZIP: pytest 138/138, advanced 20/20, numeric 11/11, 8/8 executed full checks, 3 optional engines skipped; no blocking regression.
+- Added live exposed voxel surface area mapping; per-cell finite O₂ intake and gas/heat distribution; time-invariant optional gas emission-rate law.
+- Added closed-box conservative sensible heat advection under uniform volumetric heat capacity, Boussinesq vertical buoyancy and pressure projection.
+- Coupling snapshot v5, standalone `surface-demo`, 12 new tests and 7 new advanced checks. Local 150/150 pytest, 27/27 advanced, 9/9 executed runner checks passed.
+- Limits: voxel-face centre approximation, species enthalpy/real density & EOS/fully coupled flow unimplemented. See `docs/V09_IMPLEMENTATION.md`.

@@ -41,6 +41,7 @@ uv run python -m systema serve --port 8765
 |---|---|---|
 | `uv run python -m systema demo` | 물리·열·화학·음향·수문·전기 통합 실행 | `output/demo/{before,after}.png`, `world.json`, `report.json` |
 | `uv run python -m systema shape-demo` | 점유 복셀 접촉·형상 가공·관성·OBJ 메시 검증 | `output/shape_demo/` |
+| `uv run python -m systema surface-demo` | 이동 복셀 표면·기체/열 수송·부력 피드백 시연 | `output/surface_demo/` |
 | `uv run python -m systema scenarios` | 10개 대표 물리 행동 실험 | `output/scenarios.json` |
 | `uv run python -m systema export-glb` | 생태 환경·물체 메시 GLB 생성 | `output/scene.glb` |
 | `uv run python -m systema background --days 3650` | 10년 가상 시간 후 지연 지역 상태 갱신 | `output/background.json` |
@@ -180,3 +181,18 @@ Run the all-in-one workstation validation (produces a ZIP under `verification_re
 ```bash
 uv run python scripts/run_validation.py
 ```
+
+
+## v0.9: 움직이는 물체 표면을 통한 화학·열·유동 교환
+
+- **새로운 표면 결합:** 점유 복셀의 노출된 면이 물체의 이동·회전·가공 후 실제 어떤 3D 유동 격자 셀에 속하는지 매 단계 계산. 노출 면적에 비례한 O₂ 공급 제한과 CO₂/H₂O 배출, 공간적 반응열 분배.
+- **유체 열 이동:** 일정 체적열용량의 3D 격자에 한해 보존형 감열 이류 추가. Boussinesq 부력으로 국소 온도 → 유체 수직 속도 → 온도장 이동의 제한적 피드백 지원.
+- **시연 및 검증:** v5 결합 스냅샷(v1~v4 읽기), `surface-demo`, 150개 단위 테스트 및 27개 고급 수치 검증.
+- **미구현:** 실제 화염 전선·물질별 기체 엔탈피·압축성 기체·개방 경계·정밀 표면 교차·전역 에너지 보존. **전체 System A 완성이 아님.**
+
+```bash
+uv run python -m systema surface-demo --out output/surface_demo
+uv run python scripts/run_validation.py
+```
+
+구현·검증·제약은 `docs/V09_IMPLEMENTATION.md` 참고.

@@ -16,6 +16,7 @@ from systema.coupling import CoupledSimulator
 from systema.geometry import VoxelSolid
 from systema.vec import v3
 from systema.voxel_contacts import world_centers, voxel_displaced_volume
+from systema.surface_coupling import exposed_face_area_by_cell, release_fraction
 
 checks={}
 
@@ -162,4 +163,60 @@ verify('spatial_reaction_heat_grid_energy_error_j',
        abs((local_heat.energy_j-heat_before)-.4*q),1e-9)
 verify('spatial_oxygen_nonnegative_minimum',max(0.,-float(np.min(local_gas.concentrations['O2']))),1e-12)
 
-print(json.dumps(dict(version='0.8',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.9: live voxel exposed surface mapped to finite oxygen and passive heat.
+ww = World(207)
+ww.mechanics.gravity = v3()
+ww.mechanics.ground_z = -100.
+sh = VoxelSolid.block((.2,.2,.2),.1,'wood')
+rb = ww.add_body(Body('fuel',v3(2,2,2),material='wood'),sh)
+cs = CoupledSimulator(ww)
+nt = cs.register_thermal('fuel')
+nt.temp_k=850.
+nt.area=0.
+nt.emissivity=0.
+cs.ambient_k=850.
+cs.attach_reactive_object('fuel', ReactiveObject(Mixture({'WOOD':10})))
+fl = IncompressibleMAC3D((6,6,6),.1,density=1.2)
+cs.fluid_fields['air']=fl
+sf=cs.register_gas_field('air',diffusion_m2_s=0.)
+for cell in np.ndindex(fl.shape):
+    sf.deposit('O2',cell,.02)
+th=HeatField3D(np.full(fl.shape,850.),np.full(fl.shape,1.2),
+               np.full(fl.shape,1000.),np.full(fl.shape,1e-6),.1)
+cs.heat_fields['airheat']=th
+lk=cs.link_surface_exchange('fuel','air',(1.7,1.7,1.7),.05,
+                            release_rate_per_s=5.,heat_field_id='airheat',heat_fraction=.4)
+area0=sum(cs._surface_areas('fuel',lk).values())
+verify('voxel_surface_face_area_error_m2',abs(area0-6*.2**2),1e-12)
+initial_elements=cs.tracked_reactive_elements(); initial_mass=cs.tracked_reactive_mass_kg()
+heat0=th.energy_j
+cs._chemical_step(.1)
+verify('surface_oxygen_uptake_bound_mol',
+       max(0.,cs.diagnostics.surface_oxygen_uptake_mol-area0*.05*.1),1e-10)
+verify('surface_reactive_total_mass_error_kg',
+       abs(cs.tracked_reactive_mass_kg()-initial_mass),1e-10)
+verify('surface_reactive_max_element_error_mol',
+       max(abs(cs.tracked_reactive_elements().get(e,0.)-initial_elements.get(e,0.))
+           for e in initial_elements),1e-10)
+verify('surface_reaction_grid_heat_error_j',
+       abs((th.energy_j-heat0)-cs.diagnostics.reaction_heat_to_field_j),1e-8)
+
+ht = HeatField3D(np.full((4,4,4),300.),np.full((4,4,4),1.2),
+                 np.full((4,4,4),1000.),np.full((4,4,4),1e-8),.1)
+ht.temperature[1,1,1]=600.
+ff=IncompressibleMAC3D((4,4,4),.1)
+psi=np.zeros((5,5,4));psi[2,2,1]=.01
+ff.u[1:-1]=(psi[1:-1,1:]-psi[1:-1,:-1])/.1
+ff.v[:,1:-1]=-(psi[1:,:,:][:,1:-1]-psi[:-1,:,:][:,1:-1])/.1
+heat_before=ht.energy_j
+ht.advect_sensible_heat(ff,.1)
+verify('passive_gas_heat_advection_relative_energy_error',
+       abs(ht.energy_j-heat_before)/heat_before,1e-12)
+
+bf=IncompressibleMAC3D((5,5,5),.1)
+bt=np.full((5,5,5),300.);bt[2,2,2]=310.
+bv=bf.apply_boussinesq_buoyancy(bt,.1,300.)
+assert bv>0
+verify('boussinesq_buoyancy_post_projection_divergence',bf.max_divergence,1e-10)
+
+print(json.dumps(dict(version='0.9',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

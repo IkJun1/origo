@@ -104,3 +104,12 @@ For an oxygen intake link with rate cap `R` mol/s, timestep `Δt` and O₂ cell 
 For reaction heat `Q`, a configured field fraction `f ∈ [0,1]` supplies `f Q` J to the selected heat cell, and `(1-f) Q` J to the body thermal node. This is a source-splitting identity, **not global energy conservation**: neither gas enthalpy advection nor the energy carried by reacted/removed solid mass is included in the exchange ledger.
 
 The chemical reaction itself follows the previous simplified temperature-triggered bounded first-order extent, and O₂ uptake has an externally prescribed rate cap. Single-cell coupling does not resolve oxygen diffusion to actual object surfaces or predict real ignition and spread.
+
+
+## v0.9 국소 물질/열유동 추가
+
+- 한 노출 복셀면은 `pitch²` [m²]. 이웃 복셀이 비어 있거나 구조 격자 바깥일 때 노출되며, 면 중심 월드 좌표를 `floor((face_world - field_origin)/dx)`로 셀에 연결한다. 월드/격자 바깥 면은 계산 도메인 밖이므로 교환하지 않는다.
+- 산소 최대 질량 전달: `min(n_O2, flux_mol_m2_s × exposed_area_m2 × dt)` per participating cell. 미사용 분자는 본래 도메인에 반환한다.
+- 반응 생성물 1차 배출 비율: `1 - exp(-k dt)` (`k` [1/s]), 고정된 풀에 대한 시간 간격 분할 불변. 새로운 화학 반응이 매 단계 발생하므로 전체 반응 결과의 시간적 수렴은 별도 검증해야 한다.
+- 일정 체적열용량 `C_v = ρ cp` [J/(m³ K)]을 갖는 `HeatField3D`의 `e = C_v T` [J/m³]에 MAC donor-cell 유한체적 이류를 적용한다. 도메인 닫힘, 유동의 이산 발산≈0, 고정된 균일 C_v 조건에서 `sum(e dx³)`를 보존한다. 비균일 C_v와 열화학 종별 엔탈피는 **지원하지 않는다**.
+- Boussinesq 부력은 `Δw_z = g β (T_face - T_ref) dt`, 이후 압력 투영. 실제 압축성 밀도, 온도·조성 상태방정식, 기체 팽창, 중력 퍼텐셜 및 총 에너지 장부를 계산하는 것이 아니다. 강한 온도 차에서는 정확도가 낮다.

@@ -144,3 +144,10 @@ Uploaded `verification_results_20261108T012011Z.zip` (macOS arm64, commit `37055
 - Native Chrono/Newton/Cantera: uninstalled, skipped, not verified.
 
 Development continuation v0.8 local CPU: **138/138 pytest**, **20/20 advanced numeric invariants**, eight executable runner checks pass. New checks exercise spatial O₂ element and uptake accounting, heat-source partition and field-energy increment. The macOS v0.8 run and native engine correctness remain unverified; see `docs/V08_IMPLEMENTATION.md`.
+
+
+## v0.8 uploaded PC ZIP and v0.9 local continuation (2026-11-08)
+
+Uploaded `verification_results_20261108T013457Z.zip` (SHA `3b92093`, macOS ARM64/Python 3.13.5): **138 passed**, 11 basic and 20 advanced numerical checks passed, 8/8 executed command checks passed; 3 optional native engines skipped. No blocking issue reported.
+
+v0.9 isolated CPU local tests: **150/150 pytest**, **27/27 advanced numerical checks**, basic checks, scenarios and `surface-demo` passed. The one-command validator with native checks omitted (`--skip-native`) executed **9/9 commands**, generating a ZIP. This is local reduced-order validation only; physical calibration, target Mac v0.9 run and actual external native engines remain unverified.

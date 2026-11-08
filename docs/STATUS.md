@@ -91,3 +91,11 @@
 - The chemical source's reaction heat can be divided between a body thermal node and a designated 3D heat-field cell.
 - Tracked mass/element checks and local heat-source partition tested, snapshot v4 compatible with prior versions.
 - **Still missing:** geometry-derived reaction fronts, flow density/pressure feedback, heat advection, global thermo-chemical energy balance and open-boundary mixing. The 48 strict final completion checkboxes remain unfulfilled. See `docs/V08_IMPLEMENTATION.md`.
+
+
+## v0.9 (2026-11-08) — 움직이는 표면 교환 및 열유동 피드백 (부분 진전)
+
+- 실제 점유 복셀의 노출면을 매 단계 월드 좌표의 MAC 격자 셀에 재연결. 산소와 생성물, 국소 반응열이 노출 면적에 비례해 이동하며 산소/생성물 물질량 소유권을 유지.
+- 닫힌 비압축성 영역의 일정 체적열용량 감열 수송 및 Boussinesq 근사의 온도→부력→유동 피드백 추가.
+- v5 스냅샷 호환 로딩, 150개 단위 테스트·27개 고급 수치 검증·9개 종합 검증 명령 로컬 통과.
+- **미구현/미검증:** 정밀 움직이는 경계, 외부 유동 유입·유출, 기체별 엔탈피·밀도/EOS 변화, 전역 물질/에너지 장부 및 실제 연소 CFD. 48개 최종 기준을 완료 처리하지 않음. `docs/V09_IMPLEMENTATION.md` 참고.
