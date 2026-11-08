@@ -147,3 +147,9 @@
 - 여전히 미완성: 범용 메시/CCD·다점 접촉·재료 실험 보정·응력 기반 자동 파괴·FEM/FSI 강결합·파편의 열/화학 소유권 분배. 기존 48개 엄격 기준을 완료 처리하지 않음.
 
 상세: `docs/V15_IMPLEMENTATION.md`, `docs/MASTER_MILESTONES.md`.
+
+## v0.16 (2026-11-08) — 전문 역학 주경로의 부분 구현
+
+- v0.15 PC 검증 ZIP: pytest 216/216, 수치 검증 11/11 + 50/50, 실행 작업 15/15 통과. Native Chrono/Newton/Cantera 미설치.
+- `World.advance`에서 선택적 Chrono sphere 주 적분기로 전환 가능, 외력·토크·회전 상태·추가·삭제 시 재생성 계약 구현. 상태 검증과 fail-closed 지원 범위 검사.
+- **완료 아님:** 실제 Chrono 실행 미검증, 임의 복셀/복합재/관절/접촉 이벤트와 `CoupledSimulator` 네이티브 결합 미지원, 임의 메시/가공 후 collider 동적 재등록 미구현. 상세 `docs/V16_IMPLEMENTATION.md`.

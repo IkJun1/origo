@@ -154,3 +154,8 @@ User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 
 - Added material-resolved exported triangle metadata and ack/cancel/revision handshake for future external native collision backends (actual native execution pending).
 - New composite demo and numerical invariants run automatically; local CPU 216 pytest, 50 advanced checks, 15 validation jobs passed.
 - Next: implement and verify a **real** native engine as the authoritative stepping backend with dynamic collision-body rebuild, then correctly transfer thermo-chemical owners when topology changes.
+
+### v0.16 — authoritative native sphere world path
+
+- Enabled World-level Chrono sphere-only integration (without double CPU stepping), revision-aware topology rebuild, force/torque and full rigid-state mirroring, fail-closed capability checks, isolated mock API regressions and an actual optional native World smoke probe.
+- Native contact point reports, arbitrary meshes, joints, the coupled simulation native clock and direct Chrono API verification are still outstanding; see `docs/V16_IMPLEMENTATION.md`.

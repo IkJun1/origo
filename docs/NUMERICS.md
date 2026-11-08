@@ -158,3 +158,7 @@ snapshots lack the source temperature and require explicit input for transfer.
 ## v0.15: 다중 물질 복셀 재료와 조각 역학
 
 물체의 질량은 재료 ID별 셀의 `density × pitch³`의 합으로, 무게중심은 질량 가중 셀 중심으로, 관성텐서는 평행축 정리와 각 셀의 정육면체 자기 관성으로 계산합니다. 기존 `effective_mass_kg`가 있으면 모든 셀의 기본 질량에 동일 스케일 인자를 곱하므로, 반응에 따른 *셀별* 밀도 변화는 구현하지 않습니다. 연결 성분 분리 시 기존 강체 속도장을 각 파편 COM 위치에 샘플링해 총 선운동량을 보존합니다. 제거된 재료는 재료별 부스러기 장부로 이전합니다. 이 모델은 격자 해상도 종속이며 접촉 법선·국소 마찰·마모 에너지는 실험 검증 없는 근사입니다.
+
+## v0.16 native rigid time-step ownership
+
+`World.step_mechanics` dispatches to exactly one integrator per step. Native position, velocity, orientation and angular velocity are prevalidated for completeness, finiteness and nonzero quaternion length before replacing World state; caller forces and torques are consumed only after a successful native step. The native backend is rebuilt on geometry/mass/inertia changes, external rigid-state changes, or altered gravity/ground. **Sphere-only** in the Chrono adapter; voxel collisions, distance joints, contact-event reconstruction and numerical convergence versus native are not yet implemented or measured. `CoupledSimulator.step` rejects native mode until those contact impulses are available.

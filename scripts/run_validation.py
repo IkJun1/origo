@@ -130,6 +130,7 @@ def main():
         if not args.skip_native:
             for backend in ('chrono', 'newton', 'cantera'):
                 cases.append((f'native_{backend}', [sys.executable, 'scripts/smoke_optional_backends.py', '--backend', backend], 180))
+            cases.append(('native_world_chrono', [sys.executable, 'scripts/smoke_native_world.py'], 180))
     with tempfile.TemporaryDirectory(prefix='systema_validation_') as temp:
         base = Path(temp)
         logs = base / 'logs'
@@ -150,7 +151,7 @@ def main():
                 print(f'[ERROR] {name}: {message}', flush=True)
                 continue
             if name.startswith('native_'):
-                backend = name.removeprefix('native_')
+                backend = 'chrono' if name == 'native_world_chrono' else name.removeprefix('native_')
                 if meta['packages'].get(OPTIONAL[backend]) is None and importlib.util.find_spec(OPTIONAL[backend]) is None:
                     results.append({'name': name, 'status': 'skipped', 'reason': 'optional package not installed'})
                     print(f'[SKIP] {name}: optional package not installed', flush=True)

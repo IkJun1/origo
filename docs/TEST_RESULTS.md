@@ -197,3 +197,14 @@ User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab403
 - 원클릭 `scripts/run_validation.py --skip-native`: **15/15 실행 작업 통과**, ZIP 자동 생성.
 - `composite-demo`: 두 재료가 결합한 물체의 연결부를 가공한 후 개별 강체 두 개로 분리, 물체 및 부스러기의 총질량·선운동량·재료별 질량 보존 확인. 예제에서 질량 잔차 ≈ 1.42e-14 kg, 선운동량 잔차 ≈ 1.04e-13 kg·m/s.
 - 이것은 **참고 구현의 수치 장부 검사**입니다. 실제 연소·파괴·충돌의 실측 정확도, Chrono/Newton/Cantera 네이티브 동작이나 macOS v0.15 실행을 검증한 것이 아닙니다.
+
+## v0.15 PC ZIP 확인 및 v0.16 자체 검증 — 2026-11-08
+
+- PC: `verification_results_20261108T033130Z.zip`, commit `1e73bce`; macOS arm64 Python 3.13.5; pytest 216, numeric 11, advanced numeric 50, 실행 15 **전부 통과**. Native Chrono/Newton/Cantera 3건 미설치로 skipped.
+- v0.16에서는 네이티브 월드 주적분 경로를 새로 추가. API 스텁·계약 백엔드 테스트는 네이티브 API 실제 실행과 별도임. 실제 Chrono는 미설치 및 미검증.
+
+## v0.16 로컬 CPU 및 native World 계약 검증
+
+- 전체 pytest **229/229**, 기본 11 및 고급 50 수치 검증 통과, one-command runner **15/15 executed** 통과.
+- `native_chrono`, `native_newton`, `native_cantera`, `native_world_chrono`는 설치 부재로 **4건 skipped**. 별도로 패키지 설치 환경에서 실제 Chrono World 검증 필요.
+- 네이티브 API mock 테스트(수치 일관성 포함)는 host/adapter 호출 계약만 검증하며 실제 Chrono 충돌/접촉/성능을 보증하지 않는다.

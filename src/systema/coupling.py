@@ -1084,6 +1084,8 @@ class CoupledSimulator:
     def step(self,dt,mechanics_substeps=2):
         """Explicit operator splitting. Small dt advised for strong coupling."""
         if dt<=0:raise ValueError('positive dt required')
+        if self.world._native_runtime is not None:
+            raise RuntimeError('native rigid backend has no per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
         self._circuit_step(dt)
         self._water_step(dt)
         self._thermal_step(dt*.5)
@@ -1097,7 +1099,7 @@ class CoupledSimulator:
         self._thermal_step(dt*.5)
         self._fluid_forces(dt)
         self._charged_body_forces()
-        contacts=self.world.mechanics.step(dt,substeps=mechanics_substeps)
+        contacts=self.world.step_mechanics(dt,substeps=mechanics_substeps)
         # Impacts create measurable pressure transients. Sound selection is a
         # reduced-order source model, not elastic modal vibration analysis.
         for contact in contacts:

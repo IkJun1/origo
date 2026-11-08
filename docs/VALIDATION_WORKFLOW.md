@@ -100,3 +100,7 @@ remains `uv run python scripts/run_validation.py` and reports are retained in
 ### v0.15 대규모 통합 검증
 
 `uv run python scripts/run_validation.py` 전체 프로필에서 `composite-demo`도 자동 실행합니다. 동일한 결과 ZIP에 216개 단위 테스트와 기본·고급 수치 검증, 새 데모의 예외/로그가 포함됩니다. `composite-demo`의 외부 엔진 변경 이벤트는 프로토콜만 확인하며 실제 전문 물리 엔진에 적용하지 않았습니다.
+
+## v0.16 native World probe
+
+The full validation profile additionally checks `native_world_chrono` using `scripts/smoke_native_world.py`. This performs a real `World.advance()` through PyChrono if `pychrono` is installed in the active environment, otherwise is explicitly `skipped`. A mock-based unit test is **not** a substitute for this native smoke test.

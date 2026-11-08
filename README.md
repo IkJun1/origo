@@ -270,3 +270,9 @@ uv run python scripts/run_validation.py
 ```
 
 새 고체를 만들려면 `VoxelSolid.from_material_grid(material_names, pitch)`를 사용하고, 연결부 절단 후 강체 분리가 필요하면 `World.engrave(..., split_disconnected=True)`를 사용하세요. 외부 열/화학 소유자가 등록된 물체는 자원 이동 명세가 확보되기 전까지 분리를 안전하게 거부합니다. 상세: `docs/V15_IMPLEMENTATION.md`, `docs/MASTER_MILESTONES.md`.
+
+## v0.16: 선택적 Chrono 월드 주역학 경로
+
+구형 강체·관절 없는 장면에서는 `world.use_native_mechanics('chrono')` 후 `world.advance(dt)`가 CPU 역학 적분이 아니라 설치된 PyChrono의 계산 결과를 사용한다. 물체 추가·삭제 및 물성 변경 시 재등록하며 외력/토크 및 회전 상태를 동기화한다. **복셀 메시·복합 재료·관절·네이티브 충돌 이벤트·CoupledSimulator 통합은 미지원**이며, 지원되지 않는 장면에서는 오류를 낸다. PyChrono가 설치되지 않았다면 CPU 기준 경로를 그대로 사용한다.
+
+검증 ZIP: `uv run python scripts/run_validation.py`; Chrono가 설치된 환경이라면 `native_world_chrono`가 실행된다. 자세한 구현·실측 검증의 한계는 `docs/V16_IMPLEMENTATION.md`.

@@ -22,31 +22,63 @@ class ChronoSpheres:
     Rebuild if body topology changes. World and Chrono must not integrate the
     same body in one step. Uses latest official ChBodyEasySphere API.
     """
-    def __init__(self,bodies):
+    supports_voxels = False
+    supports_joints = False
+
+    def __init__(self,bodies,gravity=None,ground_z=0.):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         self.c=c;self.system=c.ChSystemNSC()
         self.system.SetCollisionSystemType(c.ChCollisionSystem.Type_BULLET)
-        self.system.SetGravitationalAcceleration(c.ChVector3d(0,0,-9.80665))
+        self.system.SetGravitationalAcceleration(c.ChVector3d(*(np.array([0,0,-9.80665]) if gravity is None else gravity)))
         self.mat=c.ChContactMaterialNSC()
         self.mat.SetFriction(.6)
         self.map={}
-        floor=c.ChBodyEasyBox(300,300,1,2000,self.mat)
+        floor=c.ChBodyEasyBox(8192,8192,1,2000,self.mat)
         floor.SetFixed(True)
-        floor.SetPos(c.ChVector3d(0,0,-.5))
+        floor.SetPos(c.ChVector3d(4096,4096,ground_z-.5))
         self.system.Add(floor)
         for b in bodies:
             cb=c.ChBodyEasySphere(b.radius,b.mass/b.volume,self.mat)
             cb.SetPos(c.ChVector3d(*b.position.tolist()))
             cb.SetPosDt(c.ChVector3d(*b.velocity.tolist()))
             cb.SetFixed(bool(b.static))
-            self.system.Add(cb);self.map[b.id]=cb
-    def step(self,dt):self.system.DoStepDynamics(dt)
+            cb.SetRot(c.ChQuaterniond(*b.orientation.tolist()))
+            cb.SetAngVelParent(c.ChVector3d(*b.angular_velocity.tolist()))
+            self.system.Add(cb)
+            self.map[b.id]=cb
+        self.accumulators={}
+        for key,cb in self.map.items():
+            self.accumulators[key]=cb.AddAccumulator() if hasattr(cb,'AddAccumulator') else None
+
+    def step(self,dt,loads=None,substeps=1):
+        # Apply each caller load across the full dt, clearing native accumulators
+        # before every substep. Chrono API changed in the accumulator rewrite;
+        # both signatures are supported, but real versions require PC smoke tests.
+        loads=loads or {}
+        h=dt/substeps
+        for _ in range(substeps):
+            for key,cb in self.map.items():
+                force,torque=loads.get(key,(np.zeros(3),np.zeros(3)))
+                idx=self.accumulators[key]
+                if idx is None:
+                    cb.EmptyAccumulators()
+                    cb.AccumulateForce(self.c.ChVector3d(*force), cb.GetPos(), False)
+                    cb.AccumulateTorque(self.c.ChVector3d(*torque), False)
+                else:
+                    cb.EmptyAccumulator(idx)
+                    cb.AccumulateForce(idx, self.c.ChVector3d(*force), cb.GetPos(), False)
+                    cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
+            self.system.DoStepDynamics(h)
+
     def states(self):
         out={}
         for key,cb in self.map.items():
-            p=cb.GetPos();v=cb.GetPosDt()
-            out[key]=dict(position=np.array([p.x,p.y,p.z]),velocity=np.array([v.x,v.y,v.z]))
+            p,v,q,w=cb.GetPos(),cb.GetPosDt(),cb.GetRot(),cb.GetAngVelParent()
+            out[key]=dict(position=np.array([p.x,p.y,p.z]),
+                          velocity=np.array([v.x,v.y,v.z]),
+                          orientation=np.array([q.e0,q.e1,q.e2,q.e3]),
+                          angular_velocity=np.array([w.x,w.y,w.z]))
         return out
 
 class NewtonSpheres:

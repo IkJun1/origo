@@ -77,3 +77,10 @@ CPU fallback is still authoritative for the runnable baseline. Future dynamic en
 ## v0.15 native geometry handoff precondition (not a native solver)
 
 `GeometrySync.prepare(world)` creates deterministic add/update/remove intents for the current geometry; a separate native engine must actually register those shapes before `GeometrySync.acknowledge(world)` is called. Failed registrations call `cancel()`. ACK rejects geometry modified during the handoff. `export_engine_scene` adds per-triangle material IDs and material mass summaries. The installed Chrono/Newton sphere adapters are not yet authoritative for general deforming heterogeneous solids, and these changes **do not** claim to make native triangle-mesh collision or dynamic remeshing work. A follow-up must implement an engine-backed scene ownership loop and validate the actual native API on the workstation.
+
+## v0.16: 실제 월드 시간 적분 경로의 연결
+
+- `World.use_native_mechanics('chrono')`는 현재 등록된 **구형 강체만** Chrono의 주 상태로 실행하고, `World.step_mechanics`는 CPU/Chrono 중 하나만 적분한다. 표면 충돌/관절/메시에는 절대 암묵적으로 구를 대체하지 않는다.
+- `NativeMechanicsRuntime`은 `GeometrySync`와 월드 상태 fingerprint에 따라 네이티브 인스턴스를 재구성하고 전체 상태 검증 후 월드에 커밋한다. 재시작 시 재설정 필요.
+- `CoupledSimulator` 네이티브 결합은 정확한 접촉 impulse/event 입력이 없어 **현재 차단**. 앞으로의 대규모 작업: ChTriangleMesh/다중재료 형상·실제 등록, 정확한 native 물성, 관절, contact event reporting, 변형 형상 갱신, 교차 엔진 타당성 벤치마크.
+- `scripts/smoke_native_world.py`는 실제 설치된 PyChrono 환경에서 World 경로를 검사. 설치되지 않은 경우 runner에 건너뜀으로 표시. 스텁/계약 테스트 통과를 네이티브 검증으로 간주하지 말 것.

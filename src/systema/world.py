@@ -94,6 +94,32 @@ class World:
         self.model_version=3
         self.regional_flux=RegionalFluxLedger()
         self._topology_guards=[]  # runtime-only, never serialized
+        self._native_runtime=None  # opt-in authoritative engine, never serialized
+
+    def use_native_mechanics(self, backend='chrono', *, factory=None):
+        """Explicitly select an authoritative mechanics engine.
+
+        The current Chrono adapter supports only spherical, unjointed scenes.
+        Pass a factory only for a backend implementing the explicit runtime
+        contract; unsupported geometry fails before any native step.
+        """
+        if backend == 'cpu':
+            self._native_runtime=None
+            return
+        if backend != 'chrono':
+            raise ValueError('supported mechanics backends: cpu, chrono')
+        from .native_runtime import NativeMechanicsRuntime
+        self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
+
+    def step_mechanics(self, dt, substeps=1):
+        """Single integrator dispatch: never advance CPU and native together."""
+        if self._native_runtime is None:
+            return self.mechanics.step(dt, substeps=substeps)
+        return self._native_runtime.step(self, dt, substeps=substeps)
+
+    @property
+    def mechanics_backend(self):
+        return 'cpu' if self._native_runtime is None else 'chrono'
 
     def register_topology_guard(self,callback):
         """Prevent unsafe parent deletion while external state owners exist."""
@@ -342,7 +368,7 @@ class World:
         total=int(np.ceil(seconds/physics_step))
         if total>2_000_000:raise ValueError('too many active physics steps; run in epochs, use background-only world, or HPC')
         h=seconds/max(1,total)
-        for _ in range(total):self.mechanics.step(h)
+        for _ in range(total):self.step_mechanics(h)
         self.time+=seconds
         self.acoustics.gc(self.time)
     def advance_calendar(self,days:int):
