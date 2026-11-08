@@ -17,6 +17,18 @@ header h1{font-size:22px;letter-spacing:-.045em;margin:3px 0;font-weight:670}
 .stage{position:relative;min-height:660px;overflow:hidden;background:radial-gradient(ellipse at 40% 30%,#315b54,#0b2423 70%)}
 #world{display:block;width:100%;height:calc(100vh - 76px);min-height:660px;touch-action:none;cursor:grab}
 #world:active{cursor:grabbing}
+#world.character{cursor:crosshair}
+.modeBar{display:flex;gap:8px;pointer-events:auto;align-items:start;flex-wrap:wrap}
+.modeBar button{background:#102a28e8;border:1px solid #8bbfa580;color:#e9f8ef;padding:11px 15px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer}
+.modeBar button.active{background:#b7f4c8;color:#103020}
+.crosshair{display:none;position:absolute;left:50%;top:50%;width:12px;height:12px;transform:translate(-50%,-50%);pointer-events:none}
+.crosshair:before,.crosshair:after{content:"";position:absolute;background:#e5fff0;box-shadow:0 0 5px #13271a}
+.crosshair:before{width:1px;height:12px;left:5px}.crosshair:after{height:1px;width:12px;top:5px}
+.characterMode .crosshair{display:block}
+.keyHelp{position:absolute;left:22px;bottom:130px;font-size:12px;line-height:1.65;color:#e1f0e8;pointer-events:none;background:#0b201bdc;padding:10px 13px;border-radius:10px;border:1px solid #ffffff20}
+.keyHelp kbd{display:inline-block;border:1px solid #678a77;border-radius:4px;padding:0 4px;background:#28473b;font-family:inherit}
+.proxyTag{color:#ffd3a5;font-size:10px}
+@media(max-width:900px){.keyHelp{left:12px;bottom:142px;font-size:10px;padding:8px}}
 .viewportTop{position:absolute;top:20px;left:22px;right:22px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
 .tag{background:#102a28d9;border:1px solid #ffffff20;backdrop-filter:blur(10px);padding:10px 13px;border-radius:9px;color:#d8e8dc;font-size:12px}
 .tag strong{color:#fff;font-size:14px}.tag em{font-style:normal;color:#9fd3b0}
@@ -49,11 +61,13 @@ details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;backgrou
 @media(max-width:900px){header{padding:0 15px;height:70px}.status{display:none}.workspace{display:block}.stage{min-height:530px}#world{height:66vh;min-height:530px}aside{min-height:auto;border-left:0;border-top:1px solid #2d4b3b}.bottom{left:12px;right:12px;bottom:12px;padding:10px}.viewportTop{left:12px;right:12px;top:12px}}
 </style></head>
 <body>
-<header><div><div class="logo">HUMAN SIMULATION / SYSTEM A</div><h1>Living World <span style="font-size:12px;font-weight:450;color:#91afa0">· 관찰자 모드</span></h1></div><div class="status"><span><span class="dot" id="liveDot"></span><span id="runStatus">일시정지</span></span><span>CPU 기반 물리 세계 · 실제 월드 상태</span></div></header>
+<header><div><div class="logo">HUMAN SIMULATION / SYSTEM A</div><h1>Living World <span id="viewLabel" style="font-size:12px;font-weight:450;color:#91afa0">· 관찰자 모드</span></h1></div><div class="status"><span><span class="dot" id="liveDot"></span><span id="runStatus">일시정지</span></span><span>CPU 기반 물리 세계 · 실제 월드 상태</span></div></header>
 <div class="workspace">
 <section class="stage">
 <canvas id="world" aria-label="지형과 물체를 회전하여 관찰하는 3차원 시뮬레이션 화면"></canvas>
-<div class="viewportTop"><div class="tag"><strong>3D WORLD</strong><div class="micro">드래그: 회전 · 스크롤: 확대/축소</div></div><div class="tag">시뮬레이션 시간<br><strong id="clock">0.00 s</strong><br><em id="daylight">기온 계산 중</em></div></div>
+<div class="viewportTop"><div class="tag"><strong>3D WORLD · <span id="viewModeName">OBSERVER</span></strong><div class="micro" id="viewportHelp">드래그: 회전 · 스크롤: 확대/축소</div><div class="proxyTag">산·숲·강·동굴의 배경 장식은 시각 프록시</div></div><div class="modeBar"><button id="viewSwitch" title="F 키로 관찰자/캐릭터 전환">F · 캐릭터 시점</button><div class="tag">세계 시간<br><strong id="clock">0.00 s</strong><br><em id="daylight">기온 계산 중</em></div></div></div>
+<div class="crosshair" aria-hidden="true"></div>
+<div class="keyHelp" id="keyHelp"><kbd>마우스</kbd> 회전 · <kbd>W A S D</kbd> 이동 · <kbd>F</kbd> 시점 전환 · <kbd>E</kbd> 가까운 물체 밀기 · <kbd>Space</kbd> 점프</div>
 <div class="fallback" id="fallback"><p>이 브라우저에서는 WebGL을 사용할 수 없어 RGB 센서 화면으로 표시합니다.</p><img id="camera" alt="실제 월드 RGB 카메라 관찰 화면"></div>
 <div class="bottom">
  <div class="controlLine">
@@ -75,10 +89,10 @@ details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;backgrou
 <div class="section"><h2>세계 상태</h2>
 <div class="metricRow"><div class="metric"><label>활성 객체</label><strong id="bodyCount">—</strong></div><div class="metric"><label>개별 식물 / 동물</label><strong id="lifeCount">—</strong></div></div>
 <div class="metricRow"><div class="metric"><label>표면수</label><strong id="waterVolume">—</strong></div><div class="metric"><label>평균 기온</label><strong id="temp">—</strong></div></div>
-<div class="legend">지형·복셀 물체·수면의 위치는 실제 시뮬레이터 데이터입니다. 나뭇잎·풀잎·동물 외형은 알아보기 위한 <b>시각적 근사</b>이며 독립된 물리 객체가 아닙니다.</div>
+<div class="legend">실제 지형·물체·소규모 수면은 기존 물리 모델의 상태를 따릅니다. 넓어진 숲·산·강·동굴, 캐릭터 외형은 <b>시각 프록시</b>이며 해당 모형의 충돌·유체·생태 시뮬레이션 완료를 의미하지 않습니다. 캐릭터 이동과 주변 동적 물체에 가하는 힘은 실제 CPU 강체 상태에 반영됩니다.</div>
 </div>
 <div class="section"><h2>주변 개체 · 클릭하면 따라가기</h2><div id="entities"></div><div id="selected" class="details" style="margin-top:9px">개체를 선택하면 위치와 상태를 보여줍니다.</div></div>
-<div class="section"><h2>환경 상호작용</h2><div class="buttonGrid">
+<div class="section"><h2>실험실 고급 조작 · 캐릭터 조작은 키보드 사용</h2><div class="buttonGrid">
 <button id="moveDeer">사슴 이동 목표</button><button id="pushStone">돌에 힘 주기</button>
 <button id="saveButton">상태 저장</button><button id="restoreButton">저장 복원</button>
 <button id="resetButton">월드 초기화</button><button id="showSensor">RGB 센서 확인</button>
