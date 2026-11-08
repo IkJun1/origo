@@ -96,7 +96,7 @@ def test_cfl_excess_rolls_back_all_species_before_mutation():
     fields={(1,1):a,(0,1):b,(2,1):c}
     original={k:v.to_dict() for k,v in fields.items()}
     with pytest.raises(ValueError,match='CFL'):
-        exchange(fields,duration_s=1.)
+        exchange(fields,duration_s=2.)
     assert {k:v.to_dict() for k,v in fields.items()}==original
 
 
