@@ -126,6 +126,7 @@ def main():
             ('retired_gas_demo', [sys.executable, '-m', 'systema', 'retired-gas-demo', '--out', 'output/validation_retired_gas'], 240),
             ('composite_demo', [sys.executable, '-m', 'systema', 'composite-demo', '--out', 'output/validation_composite'], 240),
             ('terrain_world', [sys.executable, 'scripts/smoke_terrain_world.py'], 180),
+            ('ecohydrology', [sys.executable, 'scripts/smoke_ecohydrology.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

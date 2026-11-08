@@ -23,6 +23,7 @@ from .reactive_sensible import ReactiveSensibleLink, parcel_capacity_j_k, transf
 from .energy_reference import (CHEMICAL_POTENTIAL_J_MOL, chemical_energy_parcel, chemical_energy_gas_field,
                                validate_reference_reactions)
 from .phase_exchange import exchange_phase_water
+from .ecohydrology import SoilWaterGrid, IndividualPlant, PlantPopulation
 
 @dataclass(frozen=True)
 class RetiredReactiveEnergy:
@@ -73,6 +74,9 @@ class CouplingDiagnostics:
     retired_gas_moles_released:float=0.
     retired_gas_sensible_to_field_j:float=0.
     retired_gas_reference_to_field_j:float=0.
+    soil_infiltrated_m3:float=0.
+    plant_carbon_assimilated_kg:float=0.
+    plant_water_transpired_m3:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -85,6 +89,8 @@ class CoupledSimulator:
         self.thermal:dict[str,ThermalNode]={}
         self.thermal_edges:list[tuple[str,str,float]]=[]
         self.water:SurfaceWater|None=None
+        self.soil_water:SoilWaterGrid|None=None
+        self.local_plants:PlantPopulation|None=None
         self.circuit:DCCircuit|None=None
         self.circuit_heat_map:dict[int,str]={}
         self.water_origin_xy=(0.,0.)
@@ -153,6 +159,43 @@ class CoupledSimulator:
         self.water=SurfaceWater(np.full(bed.shape,float(initial_depth_m)),bed,float(dx))
         self.water_origin_xy=tuple(float(v) for v in origin_xy)
         return self.water
+
+    def register_terrain_soil(self, *, depth_m=1., porosity=.35, saturation=.3,
+                              infiltration_m_s=2e-6):
+        """A conserved water owner with the same XY grid as SurfaceWater."""
+        if self.world.terrain is None or self.water is None:
+            raise RuntimeError('enable terrain and register terrain water first')
+        if self.soil_water is not None:
+            raise ValueError('soil water grid already registered')
+        soil=SoilWaterGrid.uniform(self.water.depth.shape,self.water.dx,
+                                   depth_m=depth_m,porosity=porosity,
+                                   saturation=saturation,infiltration_m_s=infiltration_m_s)
+        self.soil_water=soil
+        return soil
+
+    def register_local_plants(self, atmospheric_carbon_kg=100.):
+        """Separate finite-carbon individual ecology; no aggregate biomass duplication."""
+        if self.soil_water is None or self.world.terrain is None:
+            raise RuntimeError('register terrain soil before individual plants')
+        if self.local_plants is not None:
+            raise ValueError('plant system already registered')
+        self.local_plants=PlantPopulation(atmospheric_carbon_kg)
+        return self.local_plants
+
+    def add_local_plant(self, plant_id, species, cell, initial_carbon_kg):
+        if self.local_plants is None or self.soil_water is None:
+            raise RuntimeError('register local plant system first')
+        cell=tuple(cell)
+        if (len(cell)!=2 or any(not isinstance(c,int) or c<0 or
+            c>=self.soil_water.water_m3.shape[i] for i,c in enumerate(cell))):
+            raise ValueError('plant cell outside soil grid')
+        ox,oy=self.water_origin_xy
+        x=ox+(cell[0]+.5)*self.water.dx
+        y=oy+(cell[1]+.5)*self.water.dx
+        plant=IndividualPlant(plant_id,species,cell,(x,y,self.world.terrain.height(x,y)),
+                              initial_carbon_kg)
+        self.local_plants.add_plant(plant)
+        return plant
 
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
@@ -1051,7 +1094,15 @@ class CoupledSimulator:
             # Mixture is an isolated chemical parcel incl. gases. Does not imply
             # geometry/bulk-mass update until phase transport is implemented.
     def _water_step(self,dt):
-        if self.water is not None:self.water.step(dt)
+        if self.water is None:return
+        self.water.step(dt)
+        if self.soil_water is not None:
+            amount=self.soil_water.infiltrate(self.water,dt)
+            self.diagnostics.soil_infiltrated_m3+=amount
+            if self.local_plants is not None:
+                flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k)
+                self.diagnostics.plant_carbon_assimilated_kg+=flux['assimilated_kg']
+                self.diagnostics.plant_water_transpired_m3+=flux['transpired_m3']
     def _circuit_step(self,dt):
         if self.circuit is not None:
             _,_,joule=self.circuit.solve()
@@ -1141,7 +1192,9 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=10,world=self.world.to_dict(),
+        return dict(version=11,world=self.world.to_dict(),
+                    soil_water=None if self.soil_water is None else self.soil_water.to_dict(),
+                    local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -1173,12 +1226,24 @@ class CoupledSimulator:
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4,5,6,7,8,9,10):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5,6,7,8,9,10,11):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
         x.water_origin_xy=tuple(d.get('water_origin_xy',(0,0)))
+        if d.get('soil_water') is not None:
+            x.soil_water=SoilWaterGrid.from_dict(d['soil_water'])
+            x.soil_water._check_surface(x.water)
+            if x.world.terrain is None:
+                raise ValueError('soil water requires a persisted terrain')
+        if d.get('local_plants') is not None:
+            if x.soil_water is None:
+                raise ValueError('plant owner requires soil water')
+            x.local_plants=PlantPopulation.from_dict(d['local_plants'])
+            for plant in x.local_plants.plants.values():
+                if any(c>=x.soil_water.water_m3.shape[i] for i,c in enumerate(plant.cell)):
+                    raise ValueError('plant snapshot position outside soil grid')
         if d.get('circuit') is not None:
             x.circuit=DCCircuit()
             for k,v in d['circuit']['voltages'].items():x.circuit.fix_voltage(k,v)

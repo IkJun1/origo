@@ -15,4 +15,4 @@ def test_coupling_load_previous_version_without_new_fields():
         d.pop(k)
     restored=CoupledSimulator.from_dict(d)
     assert not restored.heat_fields and not restored.fluid_fields
-    assert restored.to_dict()['version']==10
+    assert restored.to_dict()['version']==11
