@@ -14,7 +14,8 @@ from .electromagnetism import DCCircuit
 from .materials import get_material
 from .ecology import AnimalController
 from .field_solvers import HeatField3D, ElectrostaticField3D, IncompressibleMAC3D
-from .reactive_objects import ReactiveObject
+from .reactive_objects import ReactiveObject, GASEOUS
+from .gas_transport import GasSpeciesField3D
 
 @dataclass
 class CouplingDiagnostics:
@@ -25,6 +26,8 @@ class CouplingDiagnostics:
     electro_joule_j:float=0.
     eroded_mass_kg:float=0.
     steps:int=0
+    gas_moles_released:float=0.
+    gas_transport_substeps:int=0
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -50,6 +53,9 @@ class CoupledSimulator:
         self.fluid_fields:dict[str,IncompressibleMAC3D]={}
         self.heat_field_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
         self.reactive_objects:dict[str,ReactiveObject]={}
+        self.gas_fields:dict[str,GasSpeciesField3D]={}
+        # (source body, MAC field, target cell, emitted gas species, per-step fraction)
+        self.gas_source_links:list[tuple[str,str,tuple[int,int,int],tuple[str,...],float]]=[]
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -73,6 +79,76 @@ class CoupledSimulator:
         b.mass=parcel.condensed.mass_kg
         self.thermal[body_id].mass=b.mass
         self.reactive_objects[body_id]=parcel
+
+    def register_gas_field(self, fluid_id, diffusion_m2_s=1e-5):
+        """Attach a closed-domain gas species inventory to a local MAC flow.
+
+        This is a passive molar tracer: it does not yet contribute density,
+        pressure, thermal expansion or oxygen supply back to the reactor.
+        """
+        if fluid_id not in self.fluid_fields:
+            raise ValueError('unknown local fluid field')
+        if fluid_id in self.gas_fields:
+            raise ValueError('gas field already registered')
+        flow=self.fluid_fields[fluid_id]
+        field=GasSpeciesField3D(flow.shape,flow.dx,diffusion_m2_s)
+        self.gas_fields[fluid_id]=field
+        return field
+
+    def link_reactive_gas(self,body_id,fluid_id,cell,species=('CO2','H2O'),release_fraction=1.):
+        """Release a bounded fraction of selected parcel gas into a 3D cell.
+
+        The parcel loses exactly the deposited moles. Any existing gas of the
+        selected species may be released, not just new reaction products.
+        A fractional release is per *coupling step*, not a rate-invariant law.
+        """
+        if body_id not in self.reactive_objects:
+            raise ValueError('unknown reactive source')
+        if fluid_id not in self.gas_fields or fluid_id not in self.fluid_fields:
+            raise ValueError('unknown gas/flow field')
+        field=self.gas_fields[fluid_id]
+        cell=field._valid_cell(cell)
+        species=tuple(species)
+        if not species or len(set(species))!=len(species) or any(s not in GASEOUS for s in species):
+            raise ValueError('gas link requires unique supported gas species')
+        if not math.isfinite(release_fraction) or not 0<=release_fraction<=1:
+            raise ValueError('gas release fraction must be between 0 and 1')
+        if any(link[0]==body_id and link[1]==fluid_id for link in self.gas_source_links):
+            raise ValueError('duplicate gas source link')
+        self.gas_source_links.append((body_id,fluid_id,cell,species,float(release_fraction)))
+
+    def tracked_reactive_mass_kg(self):
+        """Inventory in reactive parcels plus their spatially released gas.
+
+        World.mixture and unrelated physical matter are not in this subtotal.
+        """
+        return sum(x.total_mass() for x in self.reactive_objects.values())+sum(x.total_mass_kg for x in self.gas_fields.values())
+
+    def tracked_reactive_elements(self):
+        result={}
+        for parcel in self.reactive_objects.values():
+            for element,amount in parcel.total_elements().items():
+                result[element]=result.get(element,0.)+amount
+        for field in self.gas_fields.values():
+            for element,amount in field.elemental_moles().items():
+                result[element]=result.get(element,0.)+amount
+        return result
+
+    def _release_gas(self,body_id):
+        parcel=self.reactive_objects[body_id]
+        for source,fluid_id,cell,species,fraction in self.gas_source_links:
+            if source!=body_id:continue
+            field=self.gas_fields[fluid_id]
+            for name in species:
+                amount=parcel.gas.moles.get(name,0.)*fraction
+                if amount<=0:continue
+                field.deposit(name,cell,amount)
+                parcel.gas.moles[name]-=amount
+                self.diagnostics.gas_moles_released+=amount
+
+    def _gas_transport_step(self,dt):
+        for fluid_id,field in self.gas_fields.items():
+            self.diagnostics.gas_transport_substeps+=field.step(self.fluid_fields[fluid_id],dt)
 
     def link_heat_field(self,body_id,field_id,cell,conductance_w_k):
         """Thermally couple a lumped body to a local finite-volume cell.
@@ -125,6 +201,7 @@ class CoupledSimulator:
             self.diagnostics.chemical_events+=len(events)
             self.diagnostics.reaction_heat_j+=q
             if q:t.add_energy(q)
+            self._release_gas(key)
             b=self.world.mechanics.bodies[key]
             b.mass=max(1e-12,parcel.condensed.mass_kg)
             if key in self.world.geometry:
@@ -206,6 +283,7 @@ class CoupledSimulator:
         self._thermal_step(dt*.5)
         self._field_step(dt)
         self._chemical_step(dt)
+        self._gas_transport_step(dt)
         self._thermal_step(dt*.5)
         self._fluid_forces(dt)
         self._charged_body_forces()
@@ -222,7 +300,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=2,world=self.world.to_dict(),
+        return dict(version=3,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -234,11 +312,14 @@ class CoupledSimulator:
             electro_fields={k:v.to_dict() for k,v in self.electro_fields.items()},
             fluid_fields={k:v.to_dict() for k,v in self.fluid_fields.items()},
             heat_field_links=[[b,f,list(cell),g] for b,f,cell,g in self.heat_field_links],
-            reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()})
+            reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()},
+            gas_fields={k:v.to_dict() for k,v in self.gas_fields.items()},
+            gas_source_links=[[body,field,list(cell),list(species),fraction]
+                              for body,field,cell,species,fraction in self.gas_source_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -256,6 +337,18 @@ class CoupledSimulator:
         x.fluid_fields={k:IncompressibleMAC3D.from_dict(v) for k,v in d.get('fluid_fields',{}).items()}
         x.heat_field_links=[(b,f,tuple(cell),g) for b,f,cell,g in d.get('heat_field_links',[])]
         x.reactive_objects={k:ReactiveObject.from_dict(v) for k,v in d.get('reactive_objects',{}).items()}
+        x.gas_fields={k:GasSpeciesField3D.from_dict(v) for k,v in d.get('gas_fields',{}).items()}
+        x.gas_source_links=[(body,fluid,tuple(cell),tuple(species),float(fraction))
+                            for body,fluid,cell,species,fraction in d.get('gas_source_links',[])]
+        for fluid_id,field in x.gas_fields.items():
+            if fluid_id not in x.fluid_fields or field.shape!=x.fluid_fields[fluid_id].shape or not math.isclose(field.dx,x.fluid_fields[fluid_id].dx,rel_tol=1e-12):
+                raise ValueError('gas field without compatible flow')
+        for body,fluid,cell,species,fraction in x.gas_source_links:
+            if body not in x.reactive_objects or fluid not in x.gas_fields:
+                raise ValueError('snapshot gas link has missing source or target')
+            x.gas_fields[fluid]._valid_cell(cell)
+            if not 0<=fraction<=1 or not species or any(name not in GASEOUS for name in species):
+                raise ValueError('invalid snapshot gas link')
         return x
     def save(self,path):
         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)

@@ -6,7 +6,7 @@ From the repository root, run (requires [`uv`](https://docs.astral.sh/uv/)):
 uv run python scripts/run_validation.py
 ```
 
-`uv run` synchronizes the project environment, including the default `dev` dependency group containing `pytest` and `trimesh` and `trimesh`, before launching the runner. If an existing virtual environment lacks pytest, run `uv sync` first or use the command above instead of calling Python directly.
+`uv run` synchronizes the project environment, including the default `dev` dependency group containing `pytest` and `trimesh`, before launching the runner. If an existing virtual environment lacks pytest, run `uv sync` first or use the command above instead of calling Python directly.
 
 The script executes the project's available Python tests, numeric checks, scenarios, agent process demo, advanced demo, and optional native backend smoke checks. Each command has a timeout. Missing optional backends are marked `skipped`, not failed. By default, it creates `verification_results/verification_results_YYYYMMDDTHHMMSSZ.zip` under the repository root. The `verification_results/` directory is created automatically and excluded from Git by `.gitignore`. The ZIP contains:
 
@@ -38,3 +38,8 @@ New functionality should add its automated verification to the existing test sui
 - A passing `pytest` command can still have skipped *test cases*. Check `results[].testcases.counts.skipped` in `summary.json` and `pytest-junit.xml` for the details. `trimesh` is now a default development dependency under `uv run`, so the GLB export test should normally execute; other Python invocation methods can still omit it.
 - Chrono, Newton and Cantera are optional native integrations, not installed by the default `uv` project environment; missing packages are reported as **skipped** and are **not automatically considered a product defect**. Validating them requires separate platform-compatible installations and a new ZIP.
 - Tests passing does **not** establish scientific validity or that the full System A research requirements are complete.
+
+
+## v0.6 추가 검증
+
+`tests/test_gas_transport.py`가 기본 `pytest`에 자동 포함됩니다. `scripts/validate_advanced_numeric.py`에 3D 기체 종별 질량 보존과 반응기→기체 공간장 원소 보존 검증 2개가 추가되어 총 9개입니다. `advanced-demo`도 CO₂/H₂O 공간장 방출을 실행하므로 기존 원클릭 ZIP 명령 그대로 새로운 기능의 결과를 수집합니다.

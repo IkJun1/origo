@@ -116,3 +116,12 @@ Input: `verification_results_20261108T004437Z.zip`; source revision `8f5e7072b68
 - The `building` scenario printed `joint_length_m=1.0` and `distance_m≈1.2511`. This *does not itself establish a broken joint*: `DistanceJoint` is a compliant damped spring, not a rigid fixed-distance constraint. Scenario output now makes that model and its extension explicit. A true rigid constraint is still not implemented.
 - During code review of the mechanical stepper, an independent **confirmed bug** was found: external force and torque were consumed after the first substep, incorrectly scaling their time-integrated impulse by `1/substeps`. The implementation now holds externally supplied loads across all substeps, while recomputing joint forces for each substep, and consumes loads at the end. Static bodies also clear unused accumulated torque.
 - After this fix in the isolated CPU container: **104/104 pytest tests passed**, including new force/torque/substep regressions; both 11-item basic and 7-item advanced numerical validations passed. Mac native backends were not tested here.
+
+
+## 2026-11-08 — v0.6 기능 개발 후 로컬 검증
+
+- 실행: `PYTHONPATH=src uv run --no-project python -m pytest -q tests` — **110 passed** (종전 104 + 신규 6), 격리 CPU 환경. `--no-project`는 이 환경의 사전 설치 의존성을 사용하기 위한 옵션이며 일반 PC 실행은 `uv run python ...`를 권장.
+- `PYTHONPATH=src uv run --no-project python scripts/validate_advanced_numeric.py` — **9/9**: 기존 7개 + 3D 기체 총질량 상대오차(`0.0`), 반응→가스 총 원소 오차(`1.42e-14 mol`).
+- 기본 수치 검증, 10개 시나리오, `advanced-demo` 실행 성공. Demo: `gas_co2_mol≈0.0749531`, `gas_h2o_mol≈0.0624610`, `chemically_conserved_mass=true` (격자/시간·원소량·모델 설정에 종속).
+- 스냅샷 v3 저장/복원 및 동일 초기 상태 재진행 비교 통과. 일부 가스 연산은 수동 수송으로 실제 압축성 유동/연소장 물리 수렴을 검증하지는 않음.
+- 사용자 macOS 및 native Chrono/Newton/Cantera 검증은 **아직 미실시**; 다음 `verification_results/` ZIP에서 확인 필요.

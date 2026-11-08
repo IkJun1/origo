@@ -20,6 +20,7 @@ src/systema/
   ecology.py     식생, 영양, 초식/포식, 미생물/질병, 동물 규칙
   biophysics.py  대표 생물 조직 충격, 대사
   coupling.py    실행 순서, 솔버 간 연결, 진단, 전체 스냅샷
+  gas_transport.py  반응 생성물의 종별 3D 유한체적 이류/확산 및 몰수 장부
   interfaces.py  B/C용 action/sensor 포트 (내부 상태 숨김)
   engines.py     실험용 Chrono/Newton optional sphere adapter
   visualize.py  GLB export; `server.py` 로컬 관찰자 웹 UI
@@ -99,3 +100,14 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 ## 보안
 
 `server.py`는 127.0.0.1에만 바인드하고 인증이 없습니다. 물리/내부 상태 조회와 행동 명령을 제공하므로 외부 공개 배포 금지. C 입력으로 관찰자 `/api/state`를 사용하지 않을 것.
+
+
+## v0.6 반응→3D 기체 수송 상태 소유권
+
+- `ReactiveObject.gas`: 아직 배출되지 않은, 화학 반응기가 소유하는 기체 몰수.
+- `GasSpeciesField3D`: 배출 완료 후 각 3D 셀이 소유하는 기체 몰농도 `mol/m³`.
+- `CoupledSimulator._release_gas`: `ReactiveObject.gas`에서 뺀 몰수만 공간장에 같은 종으로 더함. 차감과 입금의 원소/질량 장부를 `tracked_reactive_mass_kg`, `tracked_reactive_elements`로 검증.
+- `CoupledSimulator._gas_transport_step`: `fluid_fields`의 MAC 면속도를 이용해 각 종에 대해 닫힌 영역 보존형 이류/확산 실행.
+- 스냅샷 `CoupledSimulator.version=3`: `gas_fields`, `gas_source_links` 보존. 기존 v1/v2 로드 가능.
+
+**주의:** 이는 수동 종 수송 인터페이스로, 유동이 농도에 의해 변하거나 공간장 산소를 반응기에 공급하는 연성, 기체의 엔탈피 및 에너지 장부까지 완료한 것은 아닙니다. 세부 계약과 제한은 `docs/V06_IMPLEMENTATION.md` 참고.

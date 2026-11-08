@@ -1,6 +1,6 @@
 # 인간시뮬레이션 — System A
 
-> **통합 개발 산출물 v0.2 / 실행 가능한 연구용 기준 구현 및 추가 3D 모델.**
+> **통합 개발 산출물 v0.6 / 실행 가능한 축약 다중물리 연구용 기준 구현.**
 >
 > **중요:** 이 패키지는 8개 물리 분야의 일부 현상을 실제 계산하는 **연결된 CPU 레퍼런스**이며, 합의한 **현실 수준의 범용 3D 다중물리 세계가 완성되었다는 의미는 아닙니다.** `docs/STATUS.md`에 구현/검증/미구현을 구분했습니다. 아직 충족되지 않은 부분은 임의로 요구사항에서 제외하지 않았습니다.
 
@@ -58,20 +58,19 @@ uv run python -m systema serve --port 8765
 conda create -n system-a-chrono python=3.12 -y
 conda activate system-a-chrono
 conda install projectchrono::pychrono -c conda-forge
-uv pip install --python "$CONDA_PREFIX/bin/python" -e '.[test,visualize]'
-uv run --no-project --python "$CONDA_PREFIX/bin/python" python scripts/check_backends.py
+python -m pip install -e '.[test,visualize]'
+uv run python scripts/check_backends.py
 ```
 
 ### Newton
 
 ```bash
-uv venv --python 3.12 .venv-newton
-uv pip install --python .venv-newton/bin/python -e '.[test,visualize]'
-uv pip install --python .venv-newton/bin/python 'newton>=1.7,<1.9'
-uv run --no-project --python .venv-newton/bin/python python scripts/check_backends.py
+python3.12 -m venv .venv-newton
+source .venv-newton/bin/activate
+python -m pip install -e '.[test,visualize]'
+python -m pip install 'newton>=1.7,<1.9'
+uv run python scripts/check_backends.py
 ```
-
-`--no-project`는 네이티브 패키지를 별도 설치한 환경에서 확인하기 위한 옵션으로, 기본 `uv run`의 프로젝트 환경 동기화와 구분됩니다. 위 예시는 macOS/Linux 셸 기준입니다.
 
 Newton의 Warp 설치 조건은 드라이버·CUDA 지원 조합별로 다릅니다. NVIDIA R580 미만이면 최신 표준 Warp 휠과 충돌할 수 있어, 정확한 버전을 공식 설치 안내와 비교해야 합니다. `docs/ENGINE_INTEGRATION.md` 참고.
 
@@ -80,8 +79,8 @@ Newton의 Warp 설치 조건은 드라이버·CUDA 지원 조합별로 다릅니
 ## 저장·재시작
 
 - `World.save()/load()`는 지역, 물체, 변형 기하, 표면 패치, 물질, 동물, 이벤트, 소리 등을 JSON으로 저장합니다.
-- `CoupledSimulator.save()/load()`는 추가로 열, 표면수, DC 회로, 진단값까지 저장합니다.
-- 원자적 temp-file rename을 사용하며 스키마 `version=1`을 기록합니다.
+- `CoupledSimulator.save()/load()`는 추가로 열, 표면수, DC 회로, 기체 공간장·화학 원소 장부, 진단값까지 저장합니다.
+- 원자적 temp-file rename을 사용합니다. `World`의 스냅샷은 현재 `version=2`, `CoupledSimulator`는 현재 `version=3`이며 이전 스키마 복원 경로를 제공합니다.
 - 이 버전은 대규모 월드용 분산 DB, 바이너리 스냅샷, 전역 사건 그래프를 제공하지 않습니다.
 
 ## 문서
@@ -143,4 +142,14 @@ Run `uv run python -m systema agent-demo --steps 10` to verify JSON-lines sensor
 
 ## v0.4 workstation follow-up
 
-See `docs/V04_IMPLEMENTATION.md` for the validated agent protocol fixes and cached sparse 3D MAC pressure projection. Run `python -m pytest -q tests` and the updated `request.md` on the workstation.
+See `docs/V04_IMPLEMENTATION.md` for the validated agent protocol fixes and cached sparse 3D MAC pressure projection. Run `uv run python -m pytest -q tests` and the updated `request.md` on the workstation.
+
+
+## v0.6 기능 진척: 화학 반응 생성물의 3D 기체 수송 (2026-11-08)
+
+`gas_transport.py`의 기체 종별 몰농도 장과 `CoupledSimulator`의 반응 생성물 방출 인터페이스를 연결했습니다. 현재 축약 3D 유동을 따라 CO₂·H₂O가 보존형으로 이동·확산하고, 반응 객체의 가스 재고에서 배출량이 정확히 차감되어 이중 계산을 방지합니다. 화학/기체 원소량 통합 장부, 스냅샷 버전 3, `advanced-demo` 공간 배출, 6개 새 회귀 테스트와 2개 새 수치 체크를 추가했습니다.
+
+- **로컬 검증:** 110개 pytest 통과, 고급 수치 체크 9/9 통과 (`docs/V06_IMPLEMENTATION.md`).
+- **여전히 미구현:** 기체 밀도·압력 피드백, 산소 재공급, 고체 표면의 실제 연소 전선, 발열/가스 에너지 수송, 개방 경계 및 전체 세계 통합 보존.
+
+실행: `uv run python scripts/run_validation.py` → `verification_results/` 내부 ZIP 업로드.

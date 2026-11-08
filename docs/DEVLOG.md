@@ -79,3 +79,11 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 - v0.4 PC 검증 로그 확인: Chrono 0.5초 정착 실패 및 Newton CUDA 미검증 상태 유지.
 - 3D MAC 면속도 기반 보존형 수동 밀도 수송, 셀별 CFL 및 4개 회귀 테스트 추가.
 - 로컬 91 Pytest, 11 기본/7 고급 수치 검증 통과. 자세한 범위: docs/V05_IMPLEMENTATION.md.
+
+
+### v0.6 (2026-11-08) — feature-first physics integration
+
+- Added `GasSpeciesField3D`: conservative molar species upwind advection, explicit 6-neighbor Fick diffusion, positivity checks, persistent state.
+- `CoupledSimulator` now transfers selected reaction gas inventory into spatial gas cells without duplicate counting; tracks elements and mass across reaction + gas domain; snapshots upgraded to v3 with v1/v2 loading.
+- Added real reaction-to-flow `advanced-demo`, 6 new unit tests, 2 new advanced numeric checks.
+- Local CPU: **110/110 pytest**, **9/9 advanced numerical checks**, basic/scenario/demo pass. Native engine and realistic reacting CFD still not verified; see `docs/V06_IMPLEMENTATION.md`.

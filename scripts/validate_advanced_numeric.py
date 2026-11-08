@@ -9,6 +9,11 @@ from systema.chemistry import Mixture
 from systema.fem import TetModel
 from systema.fracture_fem import DamageableTetMesh
 from systema.regional_flux import RegionalFluxLedger
+from systema.gas_transport import GasSpeciesField3D
+from systema.world import World
+from systema.mechanics import Body
+from systema.coupling import CoupledSimulator
+from systema.geometry import VoxelSolid
 
 checks={}
 
@@ -51,5 +56,31 @@ verify('tet_debris_mass_accounting_kg',abs(damage.initial_mass_kg-damage.intact_
 q=RegionalFluxLedger();q.seed((1,1),'water_m3',100.)
 q.plan((1,1),(2,1),'water_m3',40.,3,'example');q.catch_up(10)
 verify('regional_transfer_conservation_m3',abs(q.total('water_m3')-100.),1e-12)
+
+# New reduced-order coupling: reacting solid -> closed 3D gas transport.
+flow_gas=IncompressibleMAC3D((5,4,3),.2,density=1.2)
+flow_gas.u[1:-1]=.25
+flow_gas.v[:,1:-1]=-.15
+gas=GasSpeciesField3D(flow_gas.shape,flow_gas.dx,diffusion_m2_s=1e-3)
+gas.deposit('CO2',(1,1,1),2.5)
+before_gas=gas.total_mass_kg
+gas.step(flow_gas,.3)
+verify('3d_gas_transport_relative_mass_error',abs(gas.total_mass_kg-before_gas)/before_gas,1e-12)
+
+w=World(13)
+w.add_body(Body('fuel',position=[2,2,2],material='wood'),
+           solid=VoxelSolid.block((.2,.2,.2),.02,'wood'))
+sim=CoupledSimulator(w)
+sim.register_thermal('fuel')
+sim.attach_reactive_object('fuel',ReactiveObject(Mixture({'WOOD':10}),Mixture({'O2':60})))
+sim.thermal['fuel'].temp_k=800.
+sim.ambient_k=800.
+sim.fluid_fields['air']=IncompressibleMAC3D((3,3,3),.15,density=1.2)
+sim.register_gas_field('air')
+sim.link_reactive_gas('fuel','air',(1,1,1))
+initial=sim.tracked_reactive_elements()
+sim.step(.05)
+final=sim.tracked_reactive_elements()
+verify('reactive_gas_total_element_error_mol',max(abs(final[k]-n) for k,n in initial.items()),1e-10)
 
 print(json.dumps(dict(version='0.2',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

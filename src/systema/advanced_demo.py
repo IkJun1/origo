@@ -29,28 +29,32 @@ def run(out='output/advanced_demo'):
                       np.full((3,3,3),800.),np.full((3,3,3),.8),.05)
     sim.heat_fields['local_heat']=field
     sim.link_heat_field('wood_block','local_heat',(1,1,1),2.)
-    flow=IncompressibleMAC3D((3,3,3),.1)
+    flow=IncompressibleMAC3D((3,3,3),.1,density=1.2)
     flow.u[1,1,1]=.5
-    sim.fluid_fields['local_water']=flow
+    sim.fluid_fields['local_air']=flow
+    sim.register_gas_field('local_air',diffusion_m2_s=1e-4)
+    sim.link_reactive_gas('wood_block','local_air',(1,1,1))
     eps=np.ones((3,3,3))*8.854e-12
     electrodes=np.zeros((3,3,3),bool);electrodes[0]=True;electrodes[-1]=True
     volt=np.zeros_like(eps);volt[-1]=5
     sim.electro_fields['electrostatic']=ElectrostaticField3D(eps,np.zeros_like(eps),electrodes,volt,.1)
-    total_mass_before=parcel.total_mass()
+    total_mass_before=sim.tracked_reactive_mass_kg()
     start_grid_energy=field.energy_j
     for _ in range(10):sim.step(.005)
     potential=sim.electro_fields['electrostatic'].solve()
     report=dict(model='cpu_reduced_order_advanced_v0.2',sim_time_s=sim.world.time,
-                chemical_total_mass_kg=parcel.total_mass(),
+                chemical_total_mass_kg=sim.tracked_reactive_mass_kg(),
                 chemical_start_mass_kg=total_mass_before,
-                chemically_conserved_mass=bool(np.isclose(parcel.total_mass(),total_mass_before,rtol=1e-8)),
+                chemically_conserved_mass=bool(np.isclose(sim.tracked_reactive_mass_kg(),total_mass_before,rtol=1e-8)),
+                gas_co2_mol=sim.gas_fields['local_air'].total_moles('CO2'),
+                gas_h2o_mol=sim.gas_fields['local_air'].total_moles('H2O'),
                 structural_mass_kg=sim.world.mechanics.bodies['wood_block'].mass,
                 remaining_voxel_count=g.occupied,
                 local_heat_energy_j=field.energy_j,
                 local_heat_initial_energy_j=start_grid_energy,
                 local_fluid_max_divergence_per_s=flow.max_divergence,
                 electrostatic_potential_centerline_v=potential[:,1,1].tolist(),
-                tested_domains=['rigid-body','voxel reactive mass','heat 3D','fluid projection 3D','electrostatics 3D'])
+                tested_domains=['rigid-body','voxel reactive mass','heat 3D','fluid projection 3D','electrostatics 3D','3D reaction gas transport'])
     sim.save(output/'coupled_sim.json')
     # Long-time region catch-up is demonstrated on a separate background-only
     # world because the active mechanics world must not silently skip steps.

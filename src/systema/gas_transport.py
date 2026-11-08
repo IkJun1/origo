@@ -1,0 +1,137 @@
+"""Conservative finite-volume *passive* transport of chemical gas species.
+
+Fields represent molar concentration [mol/m^3] in a closed MAC box.  Species
+are transported by the supplied flow and mixed by a stable explicit Fickian
+flux.  The flow's pressure, density, temperature and velocity are NOT affected
+by species concentration: this is not compressible reacting CFD.
+"""
+from __future__ import annotations
+
+import math
+import numpy as np
+from .chemistry import SPECIES
+from .field_solvers import IncompressibleMAC3D, _array3
+from .reactive_objects import GASEOUS
+
+
+class GasSpeciesField3D:
+    def __init__(self, shape, dx, diffusion_m2_s=1e-5, concentrations=None):
+        self.shape = tuple(map(int, shape))
+        if len(self.shape) != 3 or min(self.shape) < 2:
+            raise ValueError('gas field requires a 3D shape with each axis >= 2')
+        self.dx = float(dx)
+        self.diffusion_m2_s = float(diffusion_m2_s)
+        if not np.isfinite(self.dx) or self.dx <= 0:
+            raise ValueError('gas field cell size must be positive')
+        if not np.isfinite(self.diffusion_m2_s) or self.diffusion_m2_s < 0:
+            raise ValueError('diffusion coefficient must be finite and nonnegative')
+        self.concentrations = {}
+        for name, value in (concentrations or {}).items():
+            self._validate_species(name)
+            field = _array3(value, f'{name} molar concentration')
+            if field.shape != self.shape or np.any(field < 0):
+                raise ValueError('gas concentrations require nonnegative matching 3D arrays')
+            self.concentrations[name] = field
+
+    @staticmethod
+    def _validate_species(name):
+        if name not in GASEOUS:
+            raise ValueError(f'not a supported gas species: {name}')
+
+    @property
+    def cell_volume_m3(self):
+        return self.dx ** 3
+
+    def total_moles(self, species):
+        self._validate_species(species)
+        field = self.concentrations.get(species)
+        return 0. if field is None else float(np.sum(field) * self.cell_volume_m3)
+
+    @property
+    def total_mass_kg(self):
+        return sum(self.total_moles(name) * SPECIES[name][1] for name in self.concentrations)
+
+    def elemental_moles(self):
+        elements = {}
+        for name in self.concentrations:
+            mol = self.total_moles(name)
+            for element, count in SPECIES[name][0].items():
+                elements[element] = elements.get(element, 0.) + count * mol
+        return elements
+
+    def _valid_cell(self, cell):
+        try:
+            indices = tuple(cell)
+        except TypeError as exc:
+            raise ValueError('cell requires three integer indices') from exc
+        if len(indices) != 3 or any(not isinstance(i, (int, np.integer)) or isinstance(i, (bool, np.bool_))
+                                      or i < 0 or i >= extent for i, extent in zip(indices, self.shape)):
+            raise ValueError('cell outside gas grid')
+        return indices
+
+    def deposit(self, species, cell, amount_mol):
+        """Transfer moles from an external owner to one cell; caller debits it."""
+        self._validate_species(species)
+        cell = self._valid_cell(cell)
+        amount_mol = float(amount_mol)
+        if not np.isfinite(amount_mol) or amount_mol < 0:
+            raise ValueError('deposit amount must be finite and nonnegative')
+        if amount_mol == 0:
+            return
+        if species not in self.concentrations:
+            self.concentrations[species] = np.zeros(self.shape, dtype=float)
+        self.concentrations[species][cell] += amount_mol / self.cell_volume_m3
+
+    def _diffuse(self, field, seconds):
+        if self.diffusion_m2_s == 0 or not np.any(field):
+            return field, 0
+        alpha = self.diffusion_m2_s * seconds / self.dx**2
+        n = max(1, int(math.ceil(6 * alpha / .9)))
+        if n > 100_000:
+            raise ValueError('gas diffusion needs excessive substeps')
+        factor = alpha / n
+        for _ in range(n):
+            delta = np.zeros_like(field)
+            for axis in range(3):
+                left = [slice(None)] * 3
+                right = [slice(None)] * 3
+                left[axis] = slice(None, -1)
+                right[axis] = slice(1, None)
+                left, right = tuple(left), tuple(right)
+                exchange = factor * (field[left] - field[right])
+                delta[left] -= exchange
+                delta[right] += exchange
+            field += delta
+        if np.any(field < -1e-12 * max(1., float(np.max(field)))):
+            raise FloatingPointError('negative gas concentration after diffusion')
+        return field, n
+
+    def step(self, flow: IncompressibleMAC3D, seconds):
+        """Transport each gas, conserving each species inside a zero-flux box.
+
+        Advection is first-order upwind; diffusion is finite-volume explicit.
+        Operator split is first-order, and the MAC velocity is externally owned.
+        """
+        if not isinstance(flow, IncompressibleMAC3D) or flow.shape != self.shape or not np.isclose(flow.dx, self.dx, atol=0, rtol=1e-12):
+            raise ValueError('gas field must share MAC flow shape and pitch')
+        if not np.isfinite(seconds) or seconds <= 0:
+            raise ValueError('gas transport time must be positive')
+        total_substeps = 0
+        for name, field in self.concentrations.items():
+            advected, advection_steps = flow.advect_density(field, seconds)
+            mixed, diffusion_steps = self._diffuse(advected, seconds)
+            if np.any(mixed < 0):
+                # Roundoff at the scale of machine epsilon is allowed; loss of
+                # positivity beyond that is detected in _diffuse.
+                raise FloatingPointError('gas field is not nonnegative')
+            self.concentrations[name] = mixed
+            total_substeps += advection_steps + diffusion_steps
+        return total_substeps
+
+    def to_dict(self):
+        return dict(shape=list(self.shape), dx=self.dx, diffusion_m2_s=self.diffusion_m2_s,
+                    concentrations={name: field.tolist() for name, field in self.concentrations.items()})
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data['shape'], data['dx'], data.get('diffusion_m2_s', 1e-5), data.get('concentrations', {}))

@@ -66,3 +66,12 @@
 - Implemented out-of-process System C JSON-lines sensory/action API and example agent; local 84/84 pytest checks pass.
 - This is **API-level isolation, not a security sandbox**. Native engine fixes still require native revalidation; high-fidelity general fracture/FSI remain incomplete.
 - See `docs/V03_IMPLEMENTATION.md` and the updated `request.md` for workstation checks.
+
+
+## v0.6 기능 추가 (2026-11-08)
+
+- 화학 반응으로 발생한 `CO2`, `H2O` 생성물을 반응 객체의 `gas.moles`에서 차감하여 3D `GasSpeciesField3D`에 보존형으로 이전할 수 있음.
+- 3D MAC 격자 면속도에 대한 종별 유한체적 상류 이류 및 Fick 확산, 셀별 안정 시간 간격 세분화, 반응기 + 공간장 통합 원소/질량 장부와 스냅샷 v3 구현.
+- 로컬 축약 모델 검증: 110개 pytest 통과 / 고급 수치 검증 9개 통과, 연소·공간 이동 demo 실행.
+- **최종 요구 중 부분 진전만 해당:** 화학종 수송과 반응·열 결합, 3D 기체 이동, 다중물리 질량 장부. 기체의 실제 밀도·압력·열 피드백, 온도장과 공간적 연소 반응, 유체/구조 양방향 연동, 개방 경계, 전체 세계의 에너지 보존과 실제 물성 검증은 미구현.
+- 세부 구현·검증·제약 `docs/V06_IMPLEMENTATION.md`. 기존 48개 최종 완료 항목을 완료로 변경한 것은 아님.
