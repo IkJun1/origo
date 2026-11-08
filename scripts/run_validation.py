@@ -154,6 +154,7 @@ def main():
             ('contact_soil', [sys.executable, 'scripts/smoke_contact_soil.py'], 180),
             ('transaction_batch', [sys.executable, 'scripts/smoke_transaction_batch.py'], 180),
             ('snow_thermal', [sys.executable, 'scripts/smoke_snow_thermal.py'], 180),
+            ('voxel_dda', [sys.executable, 'scripts/smoke_voxel_dda.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

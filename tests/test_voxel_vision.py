@@ -86,8 +86,11 @@ def test_bodyport_uses_actual_world_voxel_geometry():
     assert not np.array_equal(observed,false_sphere)
 
 
-def test_unbounded_scene_fails_loudly_without_silent_sphere_fallback():
+def test_large_surface_uses_lattice_traversal_without_sphere_fallback():
     solid=VoxelSolid.block((17,17,.1),.1,'wood')
     body=Body('slab',(0,0,1),material='wood')
-    with pytest.raises(RuntimeError,match='surface budget'):
-        cast_voxel_rays((0,-3,1),np.array([[0,1,0]]),body,solid)
+    distance,normals,rgb=cast_voxel_rays(
+        (0,-20,1),np.array([[0,1,0],[0,-1,0.]]),body,solid)
+    assert np.isfinite(distance[0])
+    assert not np.isfinite(distance[1])
+    assert tuple(rgb[0])==get_material('wood').rgb

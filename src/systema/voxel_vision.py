@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 from .materials import get_material
 from .voxel_contacts import boundary_centers, rotation_matrix
+from .voxel_raymarch import cast_grid_dda
 
 
 def cast_voxel_rays(camera_origin, world_rays, body, solid, *,
@@ -31,9 +32,11 @@ def cast_voxel_rays(camera_origin, world_rays, body, solid, *,
         raise ValueError('voxel rays and camera origin must be finite')
     if isinstance(max_surface_voxels,bool) or max_surface_voxels<1:
         raise ValueError('invalid voxel camera surface budget')
+    if solid.occupied>max_surface_voxels:
+        return cast_grid_dda(camera_origin,world_rays,body,solid)
     centers=boundary_centers(solid)
     if len(centers)>max_surface_voxels:
-        raise RuntimeError('voxel RGB surface budget exceeded: use LOD or GPU renderer')
+        return cast_grid_dda(camera_origin,world_rays,body,solid)
     n=len(rays)
     depth=np.full(n,np.inf,dtype=float)
     rgb=np.zeros((n,3),dtype=np.uint8)
