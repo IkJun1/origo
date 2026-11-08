@@ -133,3 +133,14 @@ Input: `verification_results_20261108T004437Z.zip`; source revision `8f5e7072b68
 - 점유복셀 narrowphase: 포괄 구 허위 충돌 제거, 구-복셀 실제 충격량, 복셀-복셀 쌍 접촉·선운동량, 회전 물체 지면 지지, COM/관성/스냅샷, 파괴 후 관절 정리, 응집물 반응 형상 변화, 체적 부력, 가공 모멘텀을 포함해 검증.
 - `shape-demo`는 형상 가공→물리 접촉→월드 저장 및 엔진 메시 내보내기를 실제 실행. PC 원클릭 `run_validation.py`의 full 프로필에도 포함.
 - **네이티브 Chrono/Newton/Cantera, CUDA/macOS 환경 테스트는 아님**. 수치 정확도의 현실 실험 데이터 비교나 대규모 성능 검증을 대신하지 않는다.
+
+
+## 2026-11-08 — v0.7 Mac validation + v0.8 continuation
+
+Uploaded `verification_results_20261108T012011Z.zip` (macOS arm64, commit `370551d6382c730447f5ba79262ac2e49f051cb4`):
+
+- 127 passed / 0 failed / 0 skipped pytest; 11 basic + 15 advanced numeric checks passed.
+- Eight of eight executed runner tasks passed; zero failures, errors or timeouts.
+- Native Chrono/Newton/Cantera: uninstalled, skipped, not verified.
+
+Development continuation v0.8 local CPU: **138/138 pytest**, **20/20 advanced numeric invariants**, eight executable runner checks pass. New checks exercise spatial O₂ element and uptake accounting, heat-source partition and field-energy increment. The macOS v0.8 run and native engine correctness remain unverified; see `docs/V08_IMPLEMENTATION.md`.

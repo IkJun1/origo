@@ -83,3 +83,11 @@
 - `World.refresh_body_geometry`가 COM 중심 위치, 방향별 관성텐서, 속도장, 질량, 충돌 revision을 갱신. 파괴·마모·반응·저장/복원 경로에 연결. 2.5D 마모는 3D 형상 미반영이므로 근사 관성만 업데이트.
 - 점유 부피에 따른 부력 및 회전 중 가공 부스러기 선운동량 장부 개선. 127개 로컬 단위 테스트·15개 고급 수치 검증 통과. `shape-demo` 실행 추가.
 - **고충실 최종 기능 완료 아님:** 점유 복셀 해상도 한계, 충돌쌍당 단일 접점, CCD/범용 메시/구조 응력·파괴 결합 부재. 상세: `docs/V07_IMPLEMENTATION.md`.
+
+
+## v0.8 (2026-11-08): spatial oxygen and reaction-heat coupling — partial advancement
+
+- New opt-in **finite 3D cell O₂ -> chemical parcel -> CO₂/H₂O** transfer, including return of unconsumed intake.
+- The chemical source's reaction heat can be divided between a body thermal node and a designated 3D heat-field cell.
+- Tracked mass/element checks and local heat-source partition tested, snapshot v4 compatible with prior versions.
+- **Still missing:** geometry-derived reaction fronts, flow density/pressure feedback, heat advection, global thermo-chemical energy balance and open-boundary mixing. The 48 strict final completion checkboxes remain unfulfilled. See `docs/V08_IMPLEMENTATION.md`.

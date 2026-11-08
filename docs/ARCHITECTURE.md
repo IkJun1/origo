@@ -119,3 +119,11 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 - `World.refresh_body_geometry(id)`가 기하 기반 COM, 질량, 관성 텐서, 충돌 범위/리비전을 갱신하는 **단일 통합 지점**. 형상 변경 후 직접 `body.mass/radius`만 바꾸는 패턴을 금지한다.
 - `voxel_contacts.py`가 방향 인식 OBB-voxel 접촉을 제공한다. 충돌 후보 cKDTree와 한 쌍당 대표 접점 임펄스는 참고 구현이며 네이티브 솔버 대체가 아니다.
 - 자세한 수치 한계/검증: `docs/V07_IMPLEMENTATION.md`.
+
+
+### v0.8 reactive exchange contract
+
+- A linked `GasSpeciesField3D` owns spatial O₂, while a `ReactiveObject` owns O₂ only while reaction integration is occurring. No duplicated amount should be owned by both. Unused O₂ is transferred back before gas transport.
+- `CoupledSimulator.oxygen_links` and `reaction_heat_links` specify the respective fixed 3D cell and bounded uptake rate / reaction heat split. They are optional and do not expose privileged world state to System C.
+- Reaction heat goes either into the `ThermalNode` or the selected `HeatField3D` cell in the specified fractions; this does not transport gas enthalpy through advection.
+- Snapshot `CoupledSimulator.version=4` persists both new link collections and new diagnostic fields; v1–v3 load paths remain supported.

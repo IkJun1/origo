@@ -94,3 +94,10 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 - Replaced the shape-bearing body's sphere narrowphase with oriented occupied-voxel ground/sphere/voxel queries. Kept conservative bounding-sphere broadphase only.
 - Added local inertia tensor, COM recentering with rigid velocity field, synchronized mutation/reactive/snapshot paths, voxel-volume buoyancy and debris momentum for rotating carving.
 - Added the shape demo and 17 tests, expanded advanced invariants to 15. Local CPU integration passed; native backends remain unverified. See `docs/V07_IMPLEMENTATION.md`.
+
+
+### v0.8 (2026-11-08) — oxygen supplied from 3D field and local heat deposition
+
+- User's v0.7 PC ZIP: 127 pytest, 15 advanced numeric, eight runner tasks passed, zero errors. Optional native backends skipped. No blocking regression.
+- Added inventory-bounded spatial O₂ withdrawal, unused intake return, step-rate oxygen link, reaction heat split into a 3D thermal cell, lifecycle cleanup, snapshot v4 compatibility.
+- Added tests, advanced numeric invariants and expanded demonstration. Full details `docs/V08_IMPLEMENTATION.md`.

@@ -48,3 +48,8 @@ New functionality should add its automated verification to the existing test sui
 ## v0.7 geometry checks
 
 The full profile now includes `shape_demo` in addition to the earlier advanced-demo checks. The same command `uv run python scripts/run_validation.py` tests all 17 new `tests/test_voxel_dynamics.py` cases, runs 15 advanced numeric checks and emits the shape demo's logs into the ZIP. The full example geometry and OBJ files remain in `output/validation_shape/` (not included in the diagnostic ZIP by default); they can be regenerated with `uv run python -m systema shape-demo`.
+
+
+## v0.8 validation scope
+
+The same `uv run python scripts/run_validation.py` command now automatically includes the new spatial oxygen intake, reaction-heat partition, and snapshot replay tests in `pytest`, plus five new advanced numeric invariants. No new flags or manual test steps are required. Inspect the resulting ZIP's `summary.json` and `logs/advanced_numeric.log`.

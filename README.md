@@ -165,3 +165,18 @@ See `docs/V04_IMPLEMENTATION.md` for the validated agent protocol fixes and cach
 - `shape-demo`와 새 단위 테스트 17개, 고급 수치 체크 6개 추가. 실제 구현/한계는 `docs/V07_IMPLEMENTATION.md`.
 
 **전체 System A 완성이 아님:** 임의 삼각 메시 충돌, CCD, 동적 파괴·재메시, 강결합 유체-구조 연동, 세계 규모 지형 및 생태계 개체 물리는 여전히 미충족이다.
+
+
+## v0.8: 3D oxygen supply and localized reaction heat (2026-11-08)
+
+- Optional `link_reactive_oxygen(body_id, fluid_id, cell, max_moles_per_s)` draws available O₂ from a 3D gas cell and returns any unused intake.
+- Optional `link_reaction_heat(body_id, heat_field_id, cell, fraction)` places a fraction of reaction heat in a 3D heat cell instead of the object.
+- Coupled snapshots are **v4** (previous v1–v3 remain loadable).
+- These are bounded cell-to-parcel transfers, **not** physical free-front combustion CFD or a complete energy ledger.
+- See `docs/V08_IMPLEMENTATION.md` for test results and explicit limits.
+
+Run the all-in-one workstation validation (produces a ZIP under `verification_results/`):
+
+```bash
+uv run python scripts/run_validation.py
+```

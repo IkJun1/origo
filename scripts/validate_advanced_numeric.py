@@ -121,4 +121,45 @@ wcarve.engrave('rotor',(.15,0,0),.11,1e12,'iron')
 end_p=carved.mass*carved.velocity+np.array(wcarve.debris['wood']['momentum_kg_m_s'])
 verify('voxel_carving_total_linear_momentum_error_kg_m_s',np.linalg.norm(end_p-start_p),1e-10)
 
-print(json.dumps(dict(version='0.7',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.8: spatial oxygen -> bounded reactor uptake -> products + local heat.
+local_world=World(102)
+local_world.mechanics.gravity=v3()
+local_world.mechanics.ground_z=-100
+local_world.add_body(Body('wood',v3(2,2,2),material='wood'),
+                     VoxelSolid.block((.2,.2,.2),.02,'wood'))
+local_sim=CoupledSimulator(local_world)
+node=local_sim.register_thermal('wood')
+node.temp_k=850.
+local_sim.ambient_k=850.
+node.area=0.
+node.emissivity=0.
+local_sim.attach_reactive_object('wood',ReactiveObject(Mixture({'WOOD':10})))
+local_sim.fluid_fields['air']=IncompressibleMAC3D((3,3,3),.1,density=1.2)
+local_gas=local_sim.register_gas_field('air',diffusion_m2_s=0.)
+local_gas.deposit('O2',(1,1,1),.12)
+local_sim.link_reactive_oxygen('wood','air',(1,1,1),.5)
+local_sim.link_reactive_gas('wood','air',(1,1,1))
+local_heat=HeatField3D(np.full((3,3,3),850.),np.ones((3,3,3)),
+                       np.full((3,3,3),1000.),np.ones((3,3,3)),.1)
+local_sim.heat_fields['local_heat']=local_heat
+local_sim.link_reaction_heat('wood','local_heat',(1,1,1),.4)
+local_elems_before=local_sim.tracked_reactive_elements()
+heat_before=local_heat.energy_j
+oxygen_before=local_gas.total_moles('O2')
+local_sim._chemical_step(.2)
+local_elems_after=local_sim.tracked_reactive_elements()
+oxygen_after=local_gas.total_moles('O2')
+q=local_sim.diagnostics.reaction_heat_j
+assert local_sim.diagnostics.chemical_events>0 and q>0
+verify('spatial_oxygen_element_conservation_error_mol',
+       max(abs(local_elems_before.get(e,0.)-local_elems_after.get(e,0.))
+           for e in set(local_elems_before)|set(local_elems_after)),1e-10)
+verify('spatial_oxygen_uptake_accounting_error_mol',
+       abs((oxygen_before-oxygen_after)-local_sim.diagnostics.oxygen_consumed_from_field_mol),1e-10)
+verify('spatial_oxygen_heat_partition_error_j',
+       abs(local_sim.diagnostics.reaction_heat_to_field_j-.4*q),1e-10)
+verify('spatial_reaction_heat_grid_energy_error_j',
+       abs((local_heat.energy_j-heat_before)-.4*q),1e-9)
+verify('spatial_oxygen_nonnegative_minimum',max(0.,-float(np.min(local_gas.concentrations['O2']))),1e-12)
+
+print(json.dumps(dict(version='0.8',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

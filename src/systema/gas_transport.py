@@ -82,6 +82,29 @@ class GasSpeciesField3D:
             self.concentrations[species] = np.zeros(self.shape, dtype=float)
         self.concentrations[species][cell] += amount_mol / self.cell_volume_m3
 
+    def withdraw(self, species, cell, requested_mol):
+        """Take up to requested moles from a single cell without overdrawing.
+
+        The caller becomes the owner of the withdrawn quantity and is responsible
+        for conserving it (e.g. transferring it to a chemical parcel).  Returns
+        the *actual* withdrawn moles; this is not a boundary inflow source.
+        """
+        self._validate_species(species)
+        cell = self._valid_cell(cell)
+        requested_mol = float(requested_mol)
+        if not np.isfinite(requested_mol) or requested_mol < 0:
+            raise ValueError('withdraw amount must be finite and nonnegative')
+        field = self.concentrations.get(species)
+        if field is None or requested_mol == 0:
+            return 0.
+        available = float(field[cell]) * self.cell_volume_m3
+        taken = min(requested_mol, available)
+        if taken <= 0:
+            return 0.
+        # Assign rather than in-place subtract to avoid negative roundoff.
+        field[cell] = max(0., (available - taken) / self.cell_volume_m3)
+        return taken
+
     def _diffuse(self, field, seconds):
         if self.diffusion_m2_s == 0 or not np.any(field):
             return field, 0

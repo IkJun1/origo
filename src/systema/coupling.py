@@ -29,6 +29,9 @@ class CouplingDiagnostics:
     steps:int=0
     gas_moles_released:float=0.
     gas_transport_substeps:int=0
+    oxygen_uptake_mol:float=0.
+    oxygen_consumed_from_field_mol:float=0.
+    reaction_heat_to_field_j:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -57,6 +60,10 @@ class CoupledSimulator:
         self.gas_fields:dict[str,GasSpeciesField3D]={}
         # (source body, MAC field, target cell, emitted gas species, per-step fraction)
         self.gas_source_links:list[tuple[str,str,tuple[int,int,int],tuple[str,...],float]]=[]
+        # Optional oxygen uptake from a spatial cell (bounded mol/s transfer).
+        self.oxygen_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
+        # Optional placement of a fraction of reaction heat into a 3D heat cell.
+        self.reaction_heat_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -87,8 +94,8 @@ class CoupledSimulator:
     def register_gas_field(self, fluid_id, diffusion_m2_s=1e-5):
         """Attach a closed-domain gas species inventory to a local MAC flow.
 
-        This is a passive molar tracer: it does not yet contribute density,
-        pressure, thermal expansion or oxygen supply back to the reactor.
+        Species can optionally supply oxygen to a registered reactive parcel,
+        but still do not affect density, pressure or fluid velocities.
         """
         if fluid_id not in self.fluid_fields:
             raise ValueError('unknown local fluid field')
@@ -120,6 +127,91 @@ class CoupledSimulator:
         if any(link[0]==body_id and link[1]==fluid_id for link in self.gas_source_links):
             raise ValueError('duplicate gas source link')
         self.gas_source_links.append((body_id,fluid_id,cell,species,float(release_fraction)))
+
+    def link_reactive_oxygen(self, body_id, fluid_id, cell, max_moles_per_s):
+        """Allow a reactor to draw O2 from an adjacent gas cell per time step.
+
+        Oxygen not consumed by reactions is returned to the *same cell* before
+        gas transport.  This avoids accumulating unused gas inside the parcel.
+        The limited uptake rate is an explicit user parameter, not a resolved
+        diffusion boundary layer / flame-front model.
+        """
+        if body_id not in self.reactive_objects or body_id not in self.thermal:
+            raise ValueError('unknown reactive body')
+        if fluid_id not in self.gas_fields:
+            raise ValueError('unknown gas field')
+        cell = self.gas_fields[fluid_id]._valid_cell(cell)
+        rate = float(max_moles_per_s)
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError('oxygen uptake rate must be finite and positive')
+        if any(body == body_id for body, _, _, _ in self.oxygen_links):
+            raise ValueError('duplicate oxygen supply for body')
+        self.oxygen_links.append((body_id, fluid_id, cell, rate))
+
+    def link_reaction_heat(self, body_id, field_id, cell, fraction=1.):
+        """Route a fraction of reaction heat into a local 3D temperature cell.
+
+        The complementary fraction enters the existing lumped ThermalNode.
+        Both are sensible-heat approximations; gas enthalpy is not transported.
+        """
+        if body_id not in self.reactive_objects or body_id not in self.thermal:
+            raise ValueError('unknown reactive body')
+        if field_id not in self.heat_fields:
+            raise ValueError('unknown heat field')
+        field = self.heat_fields[field_id]
+        try:
+            indices = tuple(cell)
+        except TypeError as exc:
+            raise ValueError('heat cell requires three integer indices') from exc
+        if len(indices) != 3 or any(not isinstance(i, (int, np.integer))
+                                     or isinstance(i, (bool, np.bool_)) or i < 0 or i >= n
+                                     for i, n in zip(indices, field.temperature.shape)):
+            raise ValueError('heat cell outside grid')
+        if not math.isfinite(fraction) or not 0 <= fraction <= 1:
+            raise ValueError('reaction heat fraction must be between 0 and 1')
+        if any(body == body_id for body, _, _, _ in self.reaction_heat_links):
+            raise ValueError('duplicate reaction heat link for body')
+        self.reaction_heat_links.append((body_id, field_id, indices, float(fraction)))
+
+    def _take_oxygen(self, body_id, dt):
+        for body, fluid, cell, rate in self.oxygen_links:
+            if body != body_id:
+                continue
+            taken = self.gas_fields[fluid].withdraw('O2', cell, rate * dt)
+            if taken:
+                parcel = self.reactive_objects[body_id]
+                parcel.gas.moles['O2'] = parcel.gas.moles.get('O2', 0.) + taken
+                self.diagnostics.oxygen_uptake_mol += taken
+            return (fluid, cell, taken)
+        return None
+
+    def _return_unused_oxygen(self, body_id, withdrawal):
+        if withdrawal is None:
+            return
+        fluid, cell, taken = withdrawal
+        if not taken:
+            return
+        parcel = self.reactive_objects[body_id]
+        leftover = parcel.gas.moles.get('O2', 0.)
+        returned = min(taken, leftover)
+        parcel.gas.moles['O2'] = max(0., leftover - returned)
+        if returned:
+            self.gas_fields[fluid].deposit('O2', cell, returned)
+        self.diagnostics.oxygen_consumed_from_field_mol += taken - returned
+
+    def _apply_reaction_heat(self, body_id, joules):
+        remainder = joules
+        for body, field_id, cell, fraction in self.reaction_heat_links:
+            if body != body_id:
+                continue
+            transferred = joules * fraction
+            if transferred:
+                self.heat_fields[field_id].add_cell_heat_j(cell, transferred)
+                self.diagnostics.reaction_heat_to_field_j += transferred
+            remainder -= transferred
+            break
+        if remainder:
+            self.thermal[body_id].add_energy(remainder)
 
     def tracked_reactive_mass_kg(self):
         """Inventory in reactive parcels plus their spatially released gas.
@@ -200,11 +292,13 @@ class CoupledSimulator:
             if key not in self.world.mechanics.bodies:continue
             t=self.thermal[key]
             old_mass=parcel.condensed.mass_kg
+            withdrawal=self._take_oxygen(key,dt)
             events=parcel.step(t.temp_k,dt,self.reactor)
+            self._return_unused_oxygen(key,withdrawal)
             q=sum(e.energy_j for e in events)
             self.diagnostics.chemical_events+=len(events)
             self.diagnostics.reaction_heat_j+=q
-            if q:t.add_energy(q)
+            if q:self._apply_reaction_heat(key,q)
             self._release_gas(key)
             b=self.world.mechanics.bodies[key]
             if key in self.world.geometry:
@@ -225,6 +319,11 @@ class CoupledSimulator:
                 self.thermal.pop(key,None)
                 self.thermal_edges=[(a,c,g) for a,c,g in self.thermal_edges if a!=key and c!=key]
                 self.heat_field_links=[(a,f,c,g) for a,f,c,g in self.heat_field_links if a!=key]
+                # Links requiring a live structural body cannot be restored once
+                # that body has been consumed. The parcel/gas mass remains owned.
+                self.oxygen_links=[link for link in self.oxygen_links if link[0]!=key]
+                self.reaction_heat_links=[link for link in self.reaction_heat_links if link[0]!=key]
+                self.gas_source_links=[link for link in self.gas_source_links if link[0]!=key]
         for key,m in list(self.world.mixture.items()):
             if key not in self.thermal:continue
             t=self.thermal[key]
@@ -307,7 +406,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=3,world=self.world.to_dict(),
+        return dict(version=4,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -322,11 +421,15 @@ class CoupledSimulator:
             reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()},
             gas_fields={k:v.to_dict() for k,v in self.gas_fields.items()},
             gas_source_links=[[body,field,list(cell),list(species),fraction]
-                              for body,field,cell,species,fraction in self.gas_source_links])
+                              for body,field,cell,species,fraction in self.gas_source_links],
+            oxygen_links=[[body,field,list(cell),rate]
+                          for body,field,cell,rate in self.oxygen_links],
+            reaction_heat_links=[[body,field,list(cell),fraction]
+                                 for body,field,cell,fraction in self.reaction_heat_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -356,6 +459,10 @@ class CoupledSimulator:
             x.gas_fields[fluid]._valid_cell(cell)
             if not 0<=fraction<=1 or not species or any(name not in GASEOUS for name in species):
                 raise ValueError('invalid snapshot gas link')
+        for body,fluid,cell,rate in d.get('oxygen_links',[]):
+            x.link_reactive_oxygen(body,fluid,cell,rate)
+        for body,field,cell,fraction in d.get('reaction_heat_links',[]):
+            x.link_reaction_heat(body,field,cell,fraction)
         return x
     def save(self,path):
         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)

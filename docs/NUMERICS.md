@@ -95,3 +95,12 @@
 - 점유 복셀 narrowphase: cube/sphere closest point, cube/cube 15-axis SAT + cKDTree 셀 후보, ground에 대한 회전 cube support projection. 대표 접점 한 개에서 법선 임펄스 `j_n = -(1+e)v_n / [1/m_A+1/m_B + (r_A×n)ᵀ I_A⁻¹(r_A×n) + (r_B×n)ᵀ I_B⁻¹(r_B×n)]`, 접선은 쿨롱 상한으로 제한. 위치 침투 보정은 엄밀한 에너지/각운동량 보존을 보장하지 않음.
 - 잠긴 셀 체적: 회전 cube의 Z 투영 반높이에서 partial submergence 선형 보간. 완전히 잠긴 경우 `Σ occupied pitch³`. 수면 변화와 운동량 교환 없는 일방향 정수압 근사.
 - 큰 시간 간격의 연속 충돌 검출/여러 접점 접촉 안정화는 **없는 것**으로 명시한다.
+
+
+## v0.8 bounded reactive oxygen and localized heat exchange
+
+For an oxygen intake link with rate cap `R` mol/s, timestep `Δt` and O₂ cell inventory `M`, the gross import is `min(R Δt, M)`. After chemistry integration, at most that imported inventory is returned from remaining parcel O₂; the net loss equals the O₂ consumed from the spatial field (subject to existing parcel oxygen). Nonnegative concentrations are enforced without clipping negative inventory after the fact.
+
+For reaction heat `Q`, a configured field fraction `f ∈ [0,1]` supplies `f Q` J to the selected heat cell, and `(1-f) Q` J to the body thermal node. This is a source-splitting identity, **not global energy conservation**: neither gas enthalpy advection nor the energy carried by reacted/removed solid mass is included in the exchange ledger.
+
+The chemical reaction itself follows the previous simplified temperature-triggered bounded first-order extent, and O₂ uptake has an externally prescribed rate cap. Single-cell coupling does not resolve oxygen diffusion to actual object surfaces or predict real ignition and spread.

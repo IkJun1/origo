@@ -21,7 +21,7 @@ def run(out='output/advanced_demo'):
     sim=CoupledSimulator(w)
     sim.register_thermal('wood_block')
     # Keep the chemistry parcel's condensed mass separate from surrounding gas.
-    parcel=ReactiveObject(Mixture({'WOOD':10.}),Mixture({'O2':60.}))
+    parcel=ReactiveObject(Mixture({'WOOD':10.}),Mixture())
     sim.attach_reactive_object('wood_block',parcel)
     sim.thermal['wood_block'].temp_k=850.
     sim.ambient_k=850.
@@ -29,10 +29,16 @@ def run(out='output/advanced_demo'):
                       np.full((3,3,3),800.),np.full((3,3,3),.8),.05)
     sim.heat_fields['local_heat']=field
     sim.link_heat_field('wood_block','local_heat',(1,1,1),2.)
+    sim.link_reaction_heat('wood_block','local_heat',(1,1,1),fraction=.4)
     flow=IncompressibleMAC3D((3,3,3),.1,density=1.2)
     flow.u[1,1,1]=.5
     sim.fluid_fields['local_air']=flow
-    sim.register_gas_field('local_air',diffusion_m2_s=1e-4)
+    local_gas=sim.register_gas_field('local_air',diffusion_m2_s=1e-4)
+    # Representative finite oxygen stock: 9 mol/m3 in the closed MAC box.
+    for cell in np.ndindex(flow.shape):
+        local_gas.deposit('O2',cell,9.*local_gas.cell_volume_m3)
+    initial_oxygen_mol=local_gas.total_moles('O2')
+    sim.link_reactive_oxygen('wood_block','local_air',(1,1,1),max_moles_per_s=.5)
     sim.link_reactive_gas('wood_block','local_air',(1,1,1))
     eps=np.ones((3,3,3))*8.854e-12
     electrodes=np.zeros((3,3,3),bool);electrodes[0]=True;electrodes[-1]=True
@@ -42,19 +48,23 @@ def run(out='output/advanced_demo'):
     start_grid_energy=field.energy_j
     for _ in range(10):sim.step(.005)
     potential=sim.electro_fields['electrostatic'].solve()
-    report=dict(model='cpu_reduced_order_advanced_v0.2',sim_time_s=sim.world.time,
+    report=dict(model='cpu_reduced_order_advanced_v0.8',sim_time_s=sim.world.time,
                 chemical_total_mass_kg=sim.tracked_reactive_mass_kg(),
                 chemical_start_mass_kg=total_mass_before,
                 chemically_conserved_mass=bool(np.isclose(sim.tracked_reactive_mass_kg(),total_mass_before,rtol=1e-8)),
                 gas_co2_mol=sim.gas_fields['local_air'].total_moles('CO2'),
                 gas_h2o_mol=sim.gas_fields['local_air'].total_moles('H2O'),
+                spatial_oxygen_initial_mol=initial_oxygen_mol,
+                spatial_oxygen_final_mol=sim.gas_fields['local_air'].total_moles('O2'),
+                oxygen_consumed_from_field_mol=sim.diagnostics.oxygen_consumed_from_field_mol,
+                reaction_heat_to_field_j=sim.diagnostics.reaction_heat_to_field_j,
                 structural_mass_kg=sim.world.mechanics.bodies['wood_block'].mass,
                 remaining_voxel_count=g.occupied,
                 local_heat_energy_j=field.energy_j,
                 local_heat_initial_energy_j=start_grid_energy,
                 local_fluid_max_divergence_per_s=flow.max_divergence,
                 electrostatic_potential_centerline_v=potential[:,1,1].tolist(),
-                tested_domains=['rigid-body','voxel reactive mass','heat 3D','fluid projection 3D','electrostatics 3D','3D reaction gas transport'])
+                tested_domains=['rigid-body','voxel reactive mass','heat 3D','fluid projection 3D','electrostatics 3D','3D reaction gas transport','spatial oxygen uptake','localized reaction heat'])
     sim.save(output/'coupled_sim.json')
     # Long-time region catch-up is demonstrated on a separate background-only
     # world because the active mechanics world must not silently skip steps.

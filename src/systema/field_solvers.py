@@ -50,6 +50,30 @@ class HeatField3D:
         if e.shape!=self.temperature.shape:raise ValueError('heat source shape mismatch')
         self.temperature+=e/self.capacity
         if np.any(self.temperature<=0):raise ValueError('negative absolute temperature')
+    def add_cell_heat_j(self, cell, energy_j):
+        """Add a localized energy source/sink to a single fixed-volume cell.
+
+        This accounts for *sensible* heat only, not reaction-species enthalpy or
+        advection. The transfer must be paired with a caller-owned energy debit
+        or an identified external chemical energy source.
+        """
+        try:
+            indices = tuple(cell)
+        except TypeError as exc:
+            raise ValueError('heat cell requires three integer indices') from exc
+        if len(indices) != 3 or any(not isinstance(i, (int, np.integer))
+                                    or isinstance(i, (bool, np.bool_))
+                                    or i < 0 or i >= n
+                                    for i, n in zip(indices, self.temperature.shape)):
+            raise ValueError('heat cell outside grid')
+        energy_j = float(energy_j)
+        if not np.isfinite(energy_j):
+            raise ValueError('cell heat must be finite')
+        resulting = self.temperature[indices] + energy_j / self.capacity[indices]
+        if not np.isfinite(resulting) or resulting <= 0:
+            raise ValueError('heat exchange produces invalid absolute temperature')
+        self.temperature[indices] = resulting
+
     def step(self,seconds:float):
         if seconds<=0:raise ValueError('seconds must be positive')
         # For every face, the exact same transferred energy is subtracted from
