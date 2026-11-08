@@ -143,12 +143,21 @@ class PlantPopulation:
     carbon_assimilation_kg: float = 0.
     carbon_respired_kg: float = 0.
     water_transpired_m3: float = 0.
+    animal_dietary_carbon_kg: dict[str,float] = field(default_factory=dict)
+    carbon_grazed_kg: float = 0.
+    animal_respired_carbon_kg: float = 0.
 
     def __post_init__(self):
         self.atmospheric_carbon_kg=_finite_nonnegative(self.atmospheric_carbon_kg,'atmospheric carbon')
         for key, plant in self.plants.items():
             if key!=plant.id:
                 raise ValueError('plant inventory id mismatch')
+        for key,value in self.animal_dietary_carbon_kg.items():
+            if not isinstance(key,str) or not key:
+                raise ValueError('invalid dietary carbon owner')
+            self.animal_dietary_carbon_kg[key]=_finite_nonnegative(value,'animal dietary carbon')
+        self.carbon_grazed_kg=_finite_nonnegative(self.carbon_grazed_kg,'carbon grazing ledger')
+        self.animal_respired_carbon_kg=_finite_nonnegative(self.animal_respired_carbon_kg,'animal respiration ledger')
 
     def add_plant(self, plant):
         if not isinstance(plant,IndividualPlant) or plant.id in self.plants:
@@ -160,7 +169,34 @@ class PlantPopulation:
 
     @property
     def total_carbon_kg(self):
-        return self.atmospheric_carbon_kg+sum(p.carbon_kg for p in self.plants.values())
+        return (self.atmospheric_carbon_kg
+                + sum(p.carbon_kg for p in self.plants.values())
+                + sum(self.animal_dietary_carbon_kg.values()))
+
+    def graze(self, animal_id, plant_id, requested_carbon_kg):
+        """Carbon changes owner exactly once: plant -> animal dietary stock."""
+        requested=_finite_nonnegative(requested_carbon_kg,'requested grazing carbon')
+        if not isinstance(animal_id,str) or not animal_id:
+            raise ValueError('invalid animal dietary owner')
+        if plant_id not in self.plants:
+            raise ValueError('unknown individual food plant')
+        plant=self.plants[plant_id]
+        taken=min(requested,plant.carbon_kg)
+        plant.carbon_kg-=taken
+        self.animal_dietary_carbon_kg[animal_id]=(
+            self.animal_dietary_carbon_kg.get(animal_id,0.)+taken)
+        self.carbon_grazed_kg+=taken
+        return taken
+
+    def respire_animal(self, animal_id, requested_carbon_kg):
+        """Consumed dietary carbon is returned to the finite atmospheric owner."""
+        requested=_finite_nonnegative(requested_carbon_kg,'requested carbon respiration')
+        available=self.animal_dietary_carbon_kg.get(animal_id,0.)
+        taken=min(requested,available)
+        self.animal_dietary_carbon_kg[animal_id]=available-taken
+        self.atmospheric_carbon_kg+=taken
+        self.animal_respired_carbon_kg+=taken
+        return taken
 
     def step(self, soil, dt_s, *, ambient_k=293.15, insolation=1.):
         """Bounded carbon uptake, respiration and root water consumption.
@@ -225,7 +261,10 @@ class PlantPopulation:
                     plants={key:plant.to_dict() for key,plant in self.plants.items()},
                     carbon_assimilation_kg=self.carbon_assimilation_kg,
                     carbon_respired_kg=self.carbon_respired_kg,
-                    water_transpired_m3=self.water_transpired_m3)
+                    water_transpired_m3=self.water_transpired_m3,
+                    animal_dietary_carbon_kg=dict(self.animal_dietary_carbon_kg),
+                    carbon_grazed_kg=self.carbon_grazed_kg,
+                    animal_respired_carbon_kg=self.animal_respired_carbon_kg)
 
     @classmethod
     def from_dict(cls,data):

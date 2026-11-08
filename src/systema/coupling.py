@@ -28,6 +28,7 @@ from .stage_diagnostics import CouplingStageError, capture_stage_metrics
 from .transaction import TransactionFailure, closed_budgets, check_closed_budgets
 from .water_cycle import HydrologicCycle
 from .animal_physics import PhysicalAnimalState, SPECIES_BODY
+from .grazing import GrazingLink
 from .biophysics import Organism
 from .mechanics import Body
 from .ecology import Animal
@@ -86,6 +87,8 @@ class CouplingDiagnostics:
     plant_water_transpired_m3:float=0.
     atmosphere_rain_m3:float=0.
     surface_evaporation_m3:float=0.
+    dietary_carbon_grazed_kg:float=0.
+    dietary_carbon_respired_kg:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -106,6 +109,7 @@ class CoupledSimulator:
         self.water_origin_xy=(0.,0.)
         self.animal_controller=AnimalController()
         self.physical_animals:dict[str,PhysicalAnimalState]={}
+        self.grazing_links:list[GrazingLink]=[]
         self.diagnostics=CouplingDiagnostics()
         self.ambient_k=293.15
         # Optional local 3D fields. They complement, rather than overwrite,
@@ -453,6 +457,43 @@ class CoupledSimulator:
             self.world.chunk_of([*xy,0.])
         self.physical_animals[animal_id].set_goal(target_xy)
 
+    def register_grazing_link(self, animal_id, plant_id, *,
+                              carbon_rate_kg_s=2e-4, reach_m=1.5):
+        """Bind individual-food identity and physical reach; no global telefeeding."""
+        if (self.local_plants is None or animal_id not in self.physical_animals
+            or plant_id not in self.local_plants.plants):
+            raise ValueError('grazing requires a registered animal and food plant')
+        if any(link.animal_id==animal_id and link.plant_id==plant_id
+               for link in self.grazing_links):
+            raise ValueError('duplicate grazing link')
+        link=GrazingLink(animal_id,plant_id,carbon_rate_kg_s,reach_m)
+        self.grazing_links.append(link)
+        return link
+
+    def _animal_grazing_step(self,dt):
+        if not self.grazing_links:
+            return
+        import numpy as _np
+        if self.local_plants is None:
+            raise RuntimeError('grazing links lost their plant carbon owner')
+        for link in self.grazing_links:
+            state=self.physical_animals[link.animal_id]
+            if not state.organism.physically_viable:
+                continue
+            body=self.world.mechanics.bodies[state.body_id]
+            plant=self.local_plants.plants[link.plant_id]
+            distance=float(_np.linalg.norm(body.position-plant.position_m))
+            if distance>link.reach_m:
+                continue
+            taken=self.local_plants.graze(link.animal_id,link.plant_id,
+                                         link.carbon_rate_kg_s*dt)
+            state.feed_from_plant_carbon(taken)
+            self.diagnostics.dietary_carbon_grazed_kg+=taken
+            animal=self.world.animals[link.animal_id]
+            animal.energy=float(_np.clip(state.organism.stored_energy_j/
+                                         state.initial_energy_j,0.,1.))
+            if taken>0:animal.action='graze'
+
     def _animal_force_step(self,dt):
         if self.physical_animals and self.world.mechanics_backend!='cpu':
             raise RuntimeError('physical animal gait requires CPU mechanics; native not implemented')
@@ -461,7 +502,14 @@ class CoupledSimulator:
 
     def _animal_state_step(self,dt,contacts):
         for state in self.physical_animals.values():
-            state.after_mechanics(self.world,dt,self.ambient_k,contacts)
+            carbon=state.after_mechanics(self.world,dt,self.ambient_k,contacts)
+            if carbon>0:
+                if self.local_plants is None:
+                    raise RuntimeError('animal dietary carbon owner missing')
+                returned=self.local_plants.respire_animal(state.animal_id,carbon)
+                if not math.isclose(returned,carbon,rel_tol=1e-9,abs_tol=1e-12):
+                    raise RuntimeError('dietary carbon and metabolic energy ownership disagree')
+                self.diagnostics.dietary_carbon_respired_kg+=returned
 
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
@@ -1489,6 +1537,8 @@ class CoupledSimulator:
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
             if self.physical_animals:
                 self._run_stage('animal_physiology',self._animal_state_step,dt,contacts)
+                if self.grazing_links:
+                    self._run_stage('grazing',self._animal_grazing_step,dt)
         # Native mode observes real contact geometry/forces only.  Do not
         # fabricate impact impulse, sound amplitude or mechanical wear.
         observed = self.world.native_contact_observations() if native is not None else ()
@@ -1502,6 +1552,7 @@ class CoupledSimulator:
                     hydrologic_cycle=None if self.hydrologic_cycle is None else self.hydrologic_cycle.to_dict(),
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
                     physical_animals={key:value.to_dict() for key,value in self.physical_animals.items()},
+                    grazing_links=[link.to_dict() for link in self.grazing_links],
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -1561,6 +1612,11 @@ class CoupledSimulator:
             for plant in x.local_plants.plants.values():
                 if any(c>=x.soil_water.water_m3.shape[i] for i,c in enumerate(plant.cell)):
                     raise ValueError('plant snapshot position outside soil grid')
+        x.grazing_links=[GrazingLink.from_dict(link) for link in d.get('grazing_links',[])]
+        for link in x.grazing_links:
+            if (x.local_plants is None or link.animal_id not in x.physical_animals
+                or link.plant_id not in x.local_plants.plants):
+                raise ValueError('snapshot grazing link has missing animal or plant')
         if d.get('circuit') is not None:
             x.circuit=DCCircuit()
             for k,v in d['circuit']['voltages'].items():x.circuit.fix_voltage(k,v)

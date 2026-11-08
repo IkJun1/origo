@@ -10,6 +10,8 @@ import math
 import numpy as np
 from .biophysics import Organism, TissueRegion
 
+DIET_ENERGY_J_PER_KG_C = 3e7  # reduced food-energy equivalent, not calorimetric validation
+
 # Reference-only adult masses and proxy radii; users may parameterize later.
 SPECIES_BODY = {
     'deer': (110., .42, 3.),
@@ -44,15 +46,16 @@ class PhysicalAnimalState:
     goal_xy: tuple[float,float]|None=None
     last_force_xy: tuple[float,float]=(0.,0.)
     total_traction_work_j: float=0.
+    dietary_energy_j: float=0.
 
     def __post_init__(self):
         if not isinstance(self.animal_id,str) or not self.animal_id:
             raise ValueError('invalid animal id')
         if not isinstance(self.body_id,str) or not self.body_id:
             raise ValueError('invalid animal body id')
-        for name in ('max_speed_m_s','max_force_n','initial_energy_j','total_traction_work_j'):
+        for name in ('max_speed_m_s','max_force_n','initial_energy_j','total_traction_work_j','dietary_energy_j'):
             value=float(getattr(self,name))
-            if not math.isfinite(value) or value<0 or (name!='total_traction_work_j' and value<=0):
+            if not math.isfinite(value) or value<0 or (name in ('max_speed_m_s','max_force_n','initial_energy_j') and value<=0):
                 raise ValueError('invalid physical animal parameter: '+name)
             setattr(self,name,value)
         if self.goal_xy is not None:self.goal_xy=_valid_point(self.goal_xy)
@@ -98,7 +101,11 @@ class PhysicalAnimalState:
         power=max(0.,float(np.dot(traction,b.velocity[:2])))
         work=power*dt
         self.total_traction_work_j+=work
+        before_energy=self.organism.stored_energy_j
         self.organism.metabolism(dt,ambient_k,work_j=work)
+        spent=max(0.,before_energy-self.organism.stored_energy_j)
+        dietary_spent=min(self.dietary_energy_j,spent)
+        self.dietary_energy_j-=dietary_spent
         a.energy=float(np.clip(self.organism.stored_energy_j/self.initial_energy_j,0.,1.))
         a.fatigue=float(np.clip(a.fatigue+work/max(self.initial_energy_j,1.)*.05
                                 -(.00005*dt if a.action=='rest' else 0.),0.,1.))
@@ -119,6 +126,15 @@ class PhysicalAnimalState:
         if not self.organism.physically_viable:
             a.action='immobile'
         b.temperature=self.organism.temperature_k
+        return dietary_spent/DIET_ENERGY_J_PER_KG_C
+
+    def feed_from_plant_carbon(self,carbon_kg):
+        if not math.isfinite(float(carbon_kg)) or carbon_kg<0:
+            raise ValueError('invalid diet carbon transfer')
+        energy=float(carbon_kg)*DIET_ENERGY_J_PER_KG_C
+        self.organism.stored_energy_j+=energy
+        self.dietary_energy_j+=energy
+        return energy
 
     def to_dict(self):
         record=asdict(self)
