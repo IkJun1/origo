@@ -46,6 +46,7 @@
 - [x] **부분 구현·검증:** 3D 열장 간 공통 면 전도, 에너지 보존, CFL 및 롤백 — `tests/test_heat_boundary_transport.py`
 - [x] **부분 구현·검증:** 독립 기체종 `GasSpeciesField3D` 사이 실제 몰수의 인접 3D 경계 확산 및 원자적 보존 — `tests/test_gas_boundary_transport.py`
 - [x] **부분 구현·검증:** 비활성 청크에도 경계 물·열·기체 계산과 보존량을 누락하지 않는 지연 복원 — `tests/test_region_residency.py`
+- [x] **부분 구현·검증:** CPU 강체가 128m 청크 경계를 통과하면 서브스텝 시간 구간·출발/도착 지역·영속 ID를 기록하고 재시작에서 보존 — `tests/test_world_region_crossing_events.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
 
@@ -316,6 +317,14 @@
 - `tests/test_region_residency.py`: 강체가 실제 128m 경계를 넘어 압축 타일에 도착하는 재현 실험, 레거시 압축 상태에서의 강체 복구, 계산 생략 건수 정확성 및 전체 메모리 월드 동일성.
 - `scripts/validate_disk_region_store.py`: 디스크 상태의 물·열·기체와 강체 이동을 하나의 월드 시계 아래 비교하고 목적지 청크가 ACTIVE가 되는지 확인.
 - **한계:** System A의 독립 동물 및 네이티브 엔진의 비직렬화 객체까지 포함한 범용 객체 소유권 이전과 물리적 LOD는 여전히 미완성이다.
+
+## 진행 기록 — 2026-11-09 v0.82 World 강체의 청크 이동 사건
+
+- `World.advance`: 매 CPU 물리 서브스텝 전후에서 강체의 지역 변화가 있는 경우에만 `body_region_transition`을 생성해 이동한 실제 서브스텝 시간 구간을 기록.
+- `tests/test_world_region_crossing_events.py`: 이동·대각선·비이동·등록 순서·체크포인트 이어 실행·시간 오류에 대한 결정론 검증.
+- `scripts/validate_disk_region_store.py`: 청크를 넘어온 강체가 압축된 목적지 청크를 실제 활성화하고, 사건 로그가 디스크와 전역 월드 상태에 함께 저장되는지 확인.
+- `docs/V82_REGION_CROSSING_JOURNAL.md`: 연속시간 TOI 미지원, 경로 중간 다중 청크·동물/화재/전염 이동까지 자동 해결한 것은 아니라는 한계를 기록.
+- **최종 상태:** W04의 나머지 물질·동물·기후 사건 인과성 및 이종 청크 롤백은 미완료이며 본 신규 부분 구현으로 게이트를 승인하지 않는다.
 
 ## 10개 통합 실험의 상태
 
