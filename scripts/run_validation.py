@@ -137,6 +137,7 @@ def main():
             ('grazing_chain', [sys.executable, 'scripts/smoke_grazing_chain.py'], 180),
             ('maxwell_wave', [sys.executable, 'scripts/smoke_maxwell.py'], 180),
             ('acoustic_wave', [sys.executable, 'scripts/smoke_acoustic_wave.py'], 180),
+            ('acoustic_sources', [sys.executable, 'scripts/smoke_acoustic_sources.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

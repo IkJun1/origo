@@ -31,6 +31,7 @@ from .animal_physics import PhysicalAnimalState, SPECIES_BODY
 from .grazing import GrazingLink
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
+from .acoustic_sources import AcousticSourceLink
 from .biophysics import Organism
 from .mechanics import Body
 from .ecology import Animal
@@ -91,6 +92,8 @@ class CouplingDiagnostics:
     surface_evaporation_m3:float=0.
     dietary_carbon_grazed_kg:float=0.
     dietary_carbon_respired_kg:float=0.
+    acoustic_wave_source_events:int=0
+    acoustic_wave_source_energy_j:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -120,6 +123,7 @@ class CoupledSimulator:
         self.electro_fields:dict[str,ElectrostaticField3D]={}
         self.maxwell_fields:dict[str,PeriodicMaxwell3D]={}
         self.acoustic_wavefields:dict[str,AcousticWaveField3D]={}
+        self.acoustic_source_links:dict[str,AcousticSourceLink]={}
         self.fluid_fields:dict[str,IncompressibleMAC3D]={}
         self.heat_field_links:list[tuple[str,str,tuple[int,int,int],float]]=[]
         self.reactive_objects:dict[str,ReactiveObject]={}
@@ -562,8 +566,54 @@ class CoupledSimulator:
         self.acoustic_wavefields[field_id]=field
         return field
 
+    def link_world_audio_to_wavefield(self, field_id, origin_m,
+                                      *, gain_pa_per_pa_m=1.):
+        """Map new World.emit events once to pressure pulses in a finite 3D field.
+
+        Events that existed before registration are excluded by design,
+        preventing accidental replay of old audio. Both this source
+        interpretation and its conversion gain are explicit and opt-in.
+        """
+        if field_id not in self.acoustic_wavefields:
+            raise ValueError('unknown acoustic wavefield')
+        if field_id in self.acoustic_source_links:
+            raise ValueError('duplicate acoustic source link')
+        link=AcousticSourceLink(field_id,origin_m,gain_pa_per_pa_m,
+                                event_cursor=len(self.world.acoustics.events))
+        self.acoustic_source_links[field_id]=link
+        return link
+
     def _acoustic_wave_step(self,dt):
         for f in self.acoustic_wavefields.values():f.required_substeps(dt)
+        # Collect all candidate updates before advancing any acoustic field.
+        # Sources are added at the caller-step boundary. Sub-cell geometry,
+        # continuous source forcing and frequency-dependent calibrated
+        # emission remain future work.
+        for key,link in self.acoustic_source_links.items():
+            field=self.acoustic_wavefields[key]
+            events=self.world.acoustics.events
+            if len(events)<link.event_cursor:
+                raise RuntimeError('acoustic event history was pruned; cannot preserve exactly-once delivery')
+            end=link.event_cursor
+            while end<len(events) and events[end].emit_time<=self.world.time+1e-12:
+                event=events[end]
+                point=link.cell_for(event.source,field)
+                if (point is not None and math.isfinite(float(event.amplitude_pa_m))
+                    and event.amplitude_pa_m>=0 and
+                    math.isfinite(float(event.frequency_hz))
+                    and math.isfinite(float(event.duration_s))
+                    and event.frequency_hz>0 and event.duration_s>0):
+                    before=field.energy_j
+                    field.add_pressure_pulse(point,event.amplitude_pa_m*link.gain_pa_per_pa_m)
+                    delta=field.energy_j-before
+                    link.source_energy_j+=delta
+                    link.deposited_events+=1
+                    self.diagnostics.acoustic_wave_source_energy_j+=delta
+                    self.diagnostics.acoustic_wave_source_events+=1
+                elif point is not None:
+                    raise ValueError('invalid acoustic source amplitude or duration')
+                end+=1
+            link.event_cursor=end
         for f in self.acoustic_wavefields.values():f.step(dt)
 
     def register_maxwell(self, field_id, field):
@@ -1620,6 +1670,7 @@ class CoupledSimulator:
             electro_fields={k:v.to_dict() for k,v in self.electro_fields.items()},
             maxwell_fields={k:v.to_dict() for k,v in self.maxwell_fields.items()},
             acoustic_wavefields={k:v.to_dict() for k,v in self.acoustic_wavefields.items()},
+            acoustic_source_links={k:v.to_dict() for k,v in self.acoustic_source_links.items()},
             fluid_fields={k:v.to_dict() for k,v in self.fluid_fields.items()},
             heat_field_links=[[b,f,list(cell),g] for b,f,cell,g in self.heat_field_links],
             reactive_objects={k:v.to_dict() for k,v in self.reactive_objects.items()},
@@ -1686,6 +1737,12 @@ class CoupledSimulator:
         x.electro_fields={k:ElectrostaticField3D.from_dict(v) for k,v in d.get('electro_fields',{}).items()}
         x.maxwell_fields={k:PeriodicMaxwell3D.from_dict(v) for k,v in d.get('maxwell_fields',{}).items()}
         x.acoustic_wavefields={k:AcousticWaveField3D.from_dict(v) for k,v in d.get('acoustic_wavefields',{}).items()}
+        x.acoustic_source_links={k:AcousticSourceLink.from_dict(v)
+                                 for k,v in d.get('acoustic_source_links',{}).items()}
+        for key,link in x.acoustic_source_links.items():
+            if (key!=link.field_id or key not in x.acoustic_wavefields
+                or link.event_cursor>len(x.world.acoustics.events)):
+                raise ValueError('snapshot acoustic source link references an invalid field or event cursor')
         x.fluid_fields={k:IncompressibleMAC3D.from_dict(v) for k,v in d.get('fluid_fields',{}).items()}
         x.heat_field_links=[(b,f,tuple(cell),g) for b,f,cell,g in d.get('heat_field_links',[])]
         x.reactive_objects={k:ReactiveObject.from_dict(v) for k,v in d.get('reactive_objects',{}).items()}
