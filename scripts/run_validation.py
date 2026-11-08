@@ -123,6 +123,7 @@ def main():
             ('reactive_energy_demo', [sys.executable, '-m', 'systema', 'reactive-energy-demo', '--out', 'output/validation_reactive_energy'], 240),
             ('thermochemical_demo', [sys.executable, '-m', 'systema', 'thermochemical-demo', '--out', 'output/validation_thermochemical'], 240),
             ('retirement_demo', [sys.executable, '-m', 'systema', 'retirement-demo', '--out', 'output/validation_retirement'], 240),
+            ('retired_gas_demo', [sys.executable, '-m', 'systema', 'retired-gas-demo', '--out', 'output/validation_retired_gas'], 240),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

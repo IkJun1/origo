@@ -240,3 +240,21 @@ uv run python scripts/run_validation.py
 ```
 
 상세 구현, 검사 및 제약은 `docs/V13_IMPLEMENTATION.md`를 참조하세요. v0.13은 범용 열화학이나 실제 상변화의 최종 구현이 아닙니다.
+
+## v0.14 — retired material's residual gas ownership (2026-11-08)
+
+After a reactive solid retires, its retained gas inventory can now be transferred
+into its aligned 3D MAC gas field using `CoupledSimulator.release_retired_gas()`.
+Species moles, carried sensible heat and fitted chemical reference energy are
+moved as one explicit ownership transaction; the world's general matter/energy
+ledger is **not** complete.
+
+```bash
+uv run python -m systema retired-gas-demo --out output/retired_gas_demo
+uv run python scripts/run_validation.py
+```
+
+The full validator includes the new demo and new regression tests automatically.
+Snapshots v1–v9 still load; releasing gases from a **legacy v9 retired owner**
+needs the caller to provide the missing source temperature explicitly.
+See `docs/V14_IMPLEMENTATION.md` for limitations and exact evidence.

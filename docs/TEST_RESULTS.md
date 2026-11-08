@@ -182,3 +182,9 @@ User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab403
 - 사용자 ZIP `verification_results_20261108T023735Z.zip`은 **커밋 a537810 (v0.11)** 대상: macOS ARM64 Python 3.13.5, pytest 169 통과, 기본 11/11, 고급 34/34, 종합 11/11, 실패 0, 네이티브 3개 skipped. v0.12/13 Mac 검증으로 해석하지 않는다.
 - v0.13 내부 회귀 테스트: **187 passed**; 기본 수치 검증 **11 passed**, 고급 수치 검증 **42 passed**. `retirement-demo`에서 고체 소멸 전후 총 에너지·질량·원소 보존 및 저장/복원 후 계속 실행의 수치 잔차는 모두 0.
 - 누락된 선택적 네이티브 엔진(Chrono, Newton, Cantera), 현실 물성 교정, 임의 접촉/유체강결합 검증은 통과로 판정하지 않는다.
+
+## 2026-11-08 — Mac v0.13 ZIP and v0.14 local continuation
+
+- Mac upload `verification_results_20261108T025106Z.zip`: macOS ARM64, Python 3.13.5, revision `42dab5c8090a65158f65318e53b87885b13f25ed`; pytest **187/187**; basic **11/11**; advanced **42/42**; runner **13/13** pass; 0 failures and timeouts. Chrono/Newton/Cantera not installed and therefore not validated.
+- v0.14 isolated CPU: **201/201** pytest, basic **11/11**, advanced **46/46**, one-command full runner with `--skip-native`: **14/14** executed commands passed, output ZIP generated. CLI `retired-gas-demo`: mass, atom, tracked energy, and restart residuals all zero for tested closed finite owner subset.
+- These are reduced-order algebraic conservation checks, not real-world material-property calibration, external engine integration or proof of unrestricted material transformations. macOS v0.14 has not yet been tested.

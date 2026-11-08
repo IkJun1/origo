@@ -137,3 +137,11 @@ User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 
 - v0.12 코드 감사를 통해 고체 소멸 시 화학/감열/잠열 소유권 단절 및 dangling phase-water link 발견. 퇴역 에너지 소유자 기록, 전체 장부 추적, 폐쇄계 열 전달, 스냅샷 v9 추가.
 - 소모 전후, 정확히 빈 화학 재고, 저장/복원 및 legacy snapshot 회귀 검증 6개 추가. 로컬 187/187 pytest 및 42/42 고급 수치 검증.
 - 다음 계획: 퇴역 화학 물질의 공간적 재등록/물질 상태 자동 전환, 임의 재료 상변화/비열 및 전역 보존 장부.
+
+### v0.14 (2026-11-08) — post-retirement gas ownership
+
+- User Mac v0.13 validation ZIP: 187/187 pytest, 11 basic, 42 advanced, 13 executed jobs pass; native Chrono/Newton/Cantera uninstalled.
+- Added explicit `release_retired_gas` for selected finite species and grid cells. Moves retained gas/energy/chemical potentials together, validates thermal capacity before committing, audits source and destination.
+- Added source temperature to retired snapshot record, v10 schema; legacy v9 read compatibility with explicit temperature required when transferring.
+- Added 14 new parameterized regression tests, four advanced numeric checks and a `retired-gas-demo` job; isolated CPU: 201/201 pytest, 46/46 advanced, 14/14 runner jobs pass.
+- Remaining priorities: generic condensed/inert material ownership and spatial rematerialization, state-dependent physical properties and whole-world mass/energy closure; no claim of completion of the 48 acceptance requirements.

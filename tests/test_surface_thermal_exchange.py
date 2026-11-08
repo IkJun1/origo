@@ -134,7 +134,7 @@ def test_surface_exchange_save_restore_and_previous_snapshot(tmp_path):
     path = tmp_path/'surface.json'
     sim.save(path)
     restored = CoupledSimulator.load(path)
-    assert restored.to_dict()['version'] == 9
+    assert restored.to_dict()['version'] == 10
     assert restored.surface_exchange_links == sim.surface_exchange_links
     assert restored.gas_heat_links == sim.gas_heat_links
     assert restored.thermal_buoyancy_links == sim.thermal_buoyancy_links
@@ -152,7 +152,7 @@ def test_surface_exchange_save_restore_and_previous_snapshot(tmp_path):
     assert upgraded.surface_exchange_links == []
     assert upgraded.gas_heat_links == []
     assert upgraded.thermal_buoyancy_links == []
-    assert upgraded.to_dict()['version'] == 9
+    assert upgraded.to_dict()['version'] == 10
 
 
 def test_surface_rejects_duplicate_and_incompatible_fixed_links():

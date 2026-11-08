@@ -2,7 +2,7 @@
 This is an executable CPU reference coupling, not implicit high-fidelity co-simulation.
 """
 from __future__ import annotations
-from dataclasses import dataclass,field
+from dataclasses import dataclass,field,replace
 import math,json
 from pathlib import Path
 import numpy as np
@@ -20,7 +20,7 @@ from .voxel_contacts import rotation_matrix, voxel_displaced_volume
 from .surface_coupling import SurfaceExchangeLink, exposed_face_area_by_cell, release_fraction
 from .mixture_thermal import MixtureThermalLink, MOLAR_CV_J_MOL_K, mixture_capacity_density, transport_mixture_heat
 from .reactive_sensible import ReactiveSensibleLink, parcel_capacity_j_k, transfer_gas_sensible
-from .energy_reference import (chemical_energy_parcel, chemical_energy_gas_field,
+from .energy_reference import (CHEMICAL_POTENTIAL_J_MOL, chemical_energy_parcel, chemical_energy_gas_field,
                                validate_reference_reactions)
 from .phase_exchange import exchange_phase_water
 
@@ -37,10 +37,12 @@ class RetiredReactiveEnergy:
     heat_field_id: str
     sensible_j: float
     phase_water_ids: tuple[str, ...] = ()
+    temperature_k: float | None = None  # Stored at retirement; v9 lacks this field.
 
     def to_dict(self):
         return dict(flow_id=self.flow_id, heat_field_id=self.heat_field_id,
-                    sensible_j=self.sensible_j, phase_water_ids=list(self.phase_water_ids))
+                    sensible_j=self.sensible_j, phase_water_ids=list(self.phase_water_ids),
+                    temperature_k=self.temperature_k)
 
 
 @dataclass
@@ -68,6 +70,9 @@ class CouplingDiagnostics:
     reactive_sensible_energy_residual_j:float=0.
     reference_reaction_conversion_error_j:float=0.
     phase_water_transfer_j:float=0.
+    retired_gas_moles_released:float=0.
+    retired_gas_sensible_to_field_j:float=0.
+    retired_gas_reference_to_field_j:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -713,6 +718,120 @@ class CoupledSimulator:
         if remainder:
             self.thermal[body_id].add_energy(remainder)
 
+    def release_retired_gas(self, body_id, cell, species=None, fraction=1., *,
+                            source_temperature_k=None):
+        """Explicitly relocate a retired solid's gas to its linked 3D gas/heat cell.
+
+        This is a conservative *ownership transfer*, not a new reaction, a
+        transport front, or a pressure/volume equation of state. The source
+        parcel has no live rigid body: the caller chooses a spatial cell.
+        Its sensible energy leaves the retained owner's ledger and enters the
+        mixture heat cell at the original source temperature. Chemical reference
+        potential is carried by the moved species; fusion reservoirs stay owned.
+        Older (v9) snapshots without a stored temperature need an explicitly
+        supplied `source_temperature_k`, since energy alone doesn't identify T
+        when the retired solid's heat capacity is no longer known.
+
+        All inputs and the resulting cell state are checked before modification.
+        Returns a machine-readable record of the actual transfer.
+        """
+        if body_id not in self.retired_reactive_energy:
+            raise ValueError('retired gas transfer requires a retired energy owner')
+        record = self.retired_reactive_energy[body_id]
+        parcel = self.reactive_objects[body_id]
+        if body_id in self.world.mechanics.bodies or body_id in self.thermal:
+            raise ValueError('retired owner unexpectedly has a live body')
+        frac = float(fraction)
+        if not math.isfinite(frac) or not 0. <= frac <= 1.:
+            raise ValueError('release fraction must be finite and in [0, 1]')
+        if species is None:
+            selected = tuple(name for name, amount in parcel.gas.moles.items() if amount > 0)
+        elif isinstance(species, str):
+            selected = (species,)
+        else:
+            try:
+                selected = tuple(species)
+            except TypeError as exc:
+                raise ValueError('species must be gas name(s)') from exc
+        if not selected or len(set(selected)) != len(selected) or any(name not in GASEOUS for name in selected):
+            raise ValueError('release requires unique supported gaseous species')
+        gas = self.gas_fields[record.flow_id]
+        heat = self.heat_fields[record.heat_field_id]
+        mixture = next(m for m in self.mixture_thermal_links
+                       if m.flow_id == record.flow_id and m.heat_field_id == record.heat_field_id)
+        pos = gas._valid_cell(cell)
+        if heat.temperature.shape != gas.shape or not math.isclose(heat.dx, gas.dx, rel_tol=1e-12):
+            raise ValueError('retired gas and heat grid misaligned')
+        # Do not transfer into a heat grid whose composition has changed behind
+        # the mixture link's back; an invalid request leaves inventories intact.
+        from .mixture_thermal import mixture_capacity_density
+        expected = mixture_capacity_density(gas, mixture)
+        if not np.allclose(heat.density * heat.cp, expected, atol=1e-9, rtol=1e-9):
+            raise ValueError('gas and heat capacities are not synchronized')
+        t_source = record.temperature_k if source_temperature_k is None else float(source_temperature_k)
+        if record.temperature_k is not None and source_temperature_k is not None and not math.isclose(
+                float(source_temperature_k), record.temperature_k, rel_tol=1e-12):
+            raise ValueError('retired source temperature cannot be overridden')
+        if t_source is None or not math.isfinite(t_source) or t_source <= 0:
+            raise ValueError('legacy retired snapshot requires a positive source_temperature_k')
+        quantities = {}
+        for name in selected:
+            amount = float(parcel.gas.moles.get(name, 0.))
+            if not math.isfinite(amount) or amount < 0:
+                raise ValueError('invalid gas parcel inventory')
+            transfer = amount * frac
+            if not math.isfinite(transfer):
+                raise ValueError('nonfinite gas transfer')
+            if transfer > 0:
+                quantities[name] = transfer
+        if not quantities:
+            return dict(body_id=body_id, flow_id=record.flow_id, cell=list(pos),
+                        species_moles={}, sensible_to_field_j=0.,
+                        reference_to_field_j=0., source_temperature_k=t_source,
+                        stranded_heat_j=0.)
+        capacity_delta = sum(q * mixture.species_cv_j_mol_k[name]
+                             for name, q in quantities.items())
+        outgoing_j = capacity_delta * t_source
+        old_capacity = float(heat.capacity[pos])
+        old_temp = float(heat.temperature[pos])
+        remaining_j = record.sensible_j - outgoing_j
+        if (not math.isfinite(outgoing_j) or not math.isfinite(remaining_j) or
+                remaining_j < -1e-8 or not math.isfinite(old_capacity) or
+                old_capacity <= 0 or not math.isfinite(old_temp) or old_temp <= 0):
+            raise ValueError('retired sensible energy cannot support requested transfer')
+        # When all gas and condensed matter truly vanish, any tiny accumulated
+        # sensible residual no longer has a material owner. Move it to the cell.
+        last_gas = all(parcel.gas.moles.get(name, 0.) - quantities.get(name, 0.) <= 1e-15
+                       for name in parcel.gas.moles)
+        leftover_heat = max(0., remaining_j) if last_gas and parcel.condensed.mass_kg == 0 else 0.
+        to_field_j = outgoing_j + leftover_heat
+        new_capacity = old_capacity + capacity_delta
+        new_temp = (old_capacity * old_temp + to_field_j) / new_capacity
+        if not math.isfinite(new_temp) or new_temp <= 0 or not math.isfinite(new_capacity):
+            raise ValueError('invalid destination thermal state')
+        for name, amount in quantities.items():
+            concentration = float(gas.concentrations[name][pos]) if name in gas.concentrations else 0.
+            if not math.isfinite(concentration + amount / gas.cell_volume_m3):
+                raise ValueError('gas deposit would overflow destination concentration')
+        # Commit only after every precondition and candidate value was checked.
+        for name, amount in quantities.items():
+            gas.deposit(name, pos, amount)
+            parcel.gas.moles[name] = max(0., parcel.gas.moles[name] - amount)
+        heat.cp[pos] = new_capacity / (float(heat.density[pos]) * gas.cell_volume_m3)
+        heat.temperature[pos] = new_temp
+        self.retired_reactive_energy[body_id] = replace(
+            record, sensible_j=max(0., remaining_j - leftover_heat),
+            temperature_k=t_source)
+        reference_j = sum(q * CHEMICAL_POTENTIAL_J_MOL[name]
+                          for name, q in quantities.items())
+        self.diagnostics.retired_gas_moles_released += sum(quantities.values())
+        self.diagnostics.retired_gas_sensible_to_field_j += to_field_j
+        self.diagnostics.retired_gas_reference_to_field_j += reference_j
+        return dict(body_id=body_id, flow_id=record.flow_id, cell=list(pos),
+                    species_moles=quantities, sensible_to_field_j=to_field_j,
+                    reference_to_field_j=reference_j,
+                    source_temperature_k=t_source, stranded_heat_j=leftover_heat)
+
     def tracked_reactive_sensible_energy_j(self):
         """Sensible energy of opt-in reactive parcels and linked MAC heat fields.
 
@@ -866,7 +985,7 @@ class CoupledSimulator:
                     water_ids=tuple(wid for body,wid,_ in self.phase_water_links if body==key)
                     self.retired_reactive_energy[key]=RetiredReactiveEnergy(
                         live_link.flow_id,live_link.heat_field_id,
-                        capacity*t.temp_k,water_ids)
+                        capacity*t.temp_k,water_ids,temperature_k=t.temp_k)
                 # Even untracked reservoirs must not hold a dangling live link.
                 self.phase_water_links=[link for link in self.phase_water_links if link[0]!=key]
                 # No structural solid remains. Chemical gas stays in the parcel;
@@ -969,7 +1088,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=9,world=self.world.to_dict(),
+        return dict(version=10,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -1001,7 +1120,7 @@ class CoupledSimulator:
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4,5,6,7,8,9):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5,6,7,8,9,10):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -1062,15 +1181,19 @@ class CoupledSimulator:
             heat=data.get('heat_field_id')
             energy=float(data.get('sensible_j',float('nan')))
             water_ids=tuple(data.get('phase_water_ids',()))
+            temperature=data.get('temperature_k')
+            if temperature is not None:
+                temperature=float(temperature)
             if (flow not in x.gas_fields or heat not in x.heat_fields
                 or not any(link.flow_id==flow and link.heat_field_id==heat
                            for link in x.mixture_thermal_links)
                 or not math.isfinite(energy) or energy < 0
+                or (temperature is not None and (not math.isfinite(temperature) or temperature <= 0))
                 or len(set(water_ids))!=len(water_ids)
                 or any(wid not in x.phase_water or wid in retained_water for wid in water_ids)):
                 raise ValueError('invalid retired reactive energy ledger in snapshot')
             retained_water.update(water_ids)
-            x.retired_reactive_energy[body]=RetiredReactiveEnergy(flow,heat,energy,water_ids)
+            x.retired_reactive_energy[body]=RetiredReactiveEnergy(flow,heat,energy,water_ids,temperature_k=temperature)
         if d.get('reference_energy_enabled',False):
             x.enable_reactive_reference_energy()
         return x

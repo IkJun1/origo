@@ -85,3 +85,13 @@ uv run python scripts/run_validation.py
 ```
 
 결과는 기존과 동일하게 `verification_results/`에 생성된다. 이전 ZIP의 `environment.json.git_commit`과 현재 `git rev-parse HEAD`를 비교해 **낡은 버전에서 실행한 결과를 최신 검증으로 취급하지 않는다**.
+
+## v0.14 integration coverage
+
+The full profile additionally runs `retired_gas_demo`, which checks explicit
+post-retirement transfer of retained gas inventory with local sensible and
+chemical-reference energies. Parameterized regression tests cover partial and
+complete release, snapshot v10 and legacy v9, invalid transactions, heat-grid
+capacity mismatch and zero-material stranded heat. The default PC command
+remains `uv run python scripts/run_validation.py` and reports are retained in
+`verification_results/`.

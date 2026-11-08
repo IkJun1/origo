@@ -137,3 +137,19 @@ Opt-in mixture/surface chemistry: for each transferred species, `Δn` mol with c
 - `C_parcel = m_condensed * c_v,solid + Σ n_gas,i * c_v,i`를 사용한다. 고체 소멸 시 `C_parcel * T_parcel`의 소유권을 잃지 않고 퇴역 기록에 보존한다.
 - 모든 물질이 배출되어 `C_parcel=0`이면 최종 잔여 감열은 노출 표면 셀의 열장으로 배분한다. 공간 열장 대상이 없으면 조용한 에너지 폐기 대신 오류로 처리한다.
 - `U_subsystem = U_active,sensible + U_retired,sensible + U_grid,sensible + U_parcel,ref + U_grid,ref + H_linked water`에서 활성/퇴역 소유자와 공유 기체장 및 융해 저장소는 중복 없이 합산한다. 실물 전체 에너지와 다른 제한된 근사 장부다.
+
+## v0.14 finite retired-gas ownership transfer
+
+For selected species transfer Δn_i [mol] from a retired parcel at stored T_r:
+
+- ΔC = Σ Δn_i · c_v,i [J/K]
+- ΔU_sensible = T_r · ΔC [J]
+- U_grid,new = U_grid,old + ΔU_sensible (plus any no-owner residual heat)
+- U_retired,new = U_retired,old − ΔU_sensible (minus the same residual heat)
+- ΔU_reference = Σ Δn_i · ψ_i (fitted reduced-network potentials)
+
+The same Δn_i is subtracted from parcel inventory and deposited in the
+explicitly chosen gas cell. The cell's effective capacity and temperature are
+reconstructed from total pre/post sensible energy. This is **an owner-to-owner
+transfer**, not hydrodynamic/multiphase reaction closure. Legacy retired v9
+snapshots lack the source temperature and require explicit input for transfer.

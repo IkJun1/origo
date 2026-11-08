@@ -129,3 +129,10 @@
 - **새로 구현:** 반응 고체 소멸 후 남은 기체의 감열/기준 화학에너지 및 연결된 순수 물 융해 엔탈피의 소유권 유지, 고체가 더 이상 존재하지 않는 잠열 연결 정리, 소모 후 퇴역 소유자 에너지 명세/스냅샷 v9. 전량 배출 후 열용량이 0인 경우 남은 열의 지역 3D 열장 이전.
 - **검증 범위:** CPU pytest 187/187, 기본 수치 11/11, 고급 수치 42/42, retirement-demo. 사용자 마지막 ZIP은 v0.11 기준이므로 최신 macOS 시험과 구분.
 - **미구현 유지:** 퇴역 화학 기체의 일반 공간 재분배/반응 재개, 자유 임의 물체의 자동 상태 전환, 반응물별 온도 의존 비열/상변화, 일반 월드 에너지 보존, 실제 형성 엔탈피 및 네이티브 고충실 물리. 48개 최종 완료 기준의 완료 판정은 변경 없음.
+
+## 2026-11-08 — v0.14 retired gas transfer (partial completion)
+
+- PC v0.13 zip at `42dab5c`: **187 pytest**, 11 basic numeric, 42 advanced numeric, 13 executed jobs passed; 3 optional backends skipped.
+- A retired body's finite gas inventory can now explicitly transfer into its registered 3D gas/heat grid at a caller-selected cell, conserving species, atoms and paired sensible/chemical-reference energy ownership. The source temperature is retained; legacy snapshot v9 can be loaded but requires an explicit source temperature for a new transfer.
+- Local CPU: **201/201 pytest**, **46/46 advanced numeric**, **14/14 executed runner jobs** pass. See `docs/V14_IMPLEMENTATION.md` for actual limits.
+- **Not yet complete:** generic condensed material phase ownership changes, arbitrary post-retirement chemistry, real reacting CFD, moving/outflow boundaries, world-scale global mass/energy ledger or calibrated experimental accuracy. Strict final checklist items remain unmet.

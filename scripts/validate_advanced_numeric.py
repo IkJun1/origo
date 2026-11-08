@@ -277,4 +277,13 @@ verify('retired_reactive_element_conservation_error_mol',retire['max_element_err
 verify('retired_reactive_snapshot_restart_error_j',abs(retire['restart_energy_error_j']),1e-7)
 assert retire['retired_body_ids']==['fuel'] and retire['retained_fusion_ids']==['ice']
 
-print(json.dumps(dict(version='0.13',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.14: retiring a solid no longer strands transferable gas or its energy.
+from systema.retired_gas_demo import run as retired_gas_demo
+release=retired_gas_demo('output/validation_retired_gas_numeric')
+verify('retired_spatial_gas_mass_error_kg',abs(release['mass_error_kg']),1e-10)
+verify('retired_spatial_gas_max_element_error_mol',release['max_element_error_mol'],1e-10)
+verify('retired_spatial_gas_energy_error_j',abs(release['closed_subsystem_energy_error_j']),1e-7)
+verify('retired_spatial_gas_snapshot_restart_error_j',abs(release['restart_energy_error_j']),1e-7)
+assert release['total_moles_released']>.27
+
+print(json.dumps(dict(version='0.14',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
