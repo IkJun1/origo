@@ -325,7 +325,8 @@ class PagedRegionFieldWorld:
         return candidate.runtime.to_dict()
 
     def advance(self, seconds: float, *, physics_step: float = 1./120.,
-                cull_zero_flux: bool = False) -> dict:
+                cull_zero_flux: bool = False,
+                local_transport: bool = False) -> dict:
         """Atomically integrate all potentially changing regional inventories.
 
         By default materialize every archived tile and reproduce the original
@@ -337,6 +338,13 @@ class PagedRegionFieldWorld:
         """
         if type(cull_zero_flux) is not bool:
             raise ValueError('zero-face culling option must be bool')
+        if type(local_transport) is not bool:
+            raise ValueError('local transport option must be bool')
+        if local_transport and cull_zero_flux:
+            # Local cell evolution may generate boundary gradients even when
+            # the initial inter-region flux is zero. No proof of safe
+            # half-step culling currently exists, so reject this pairing.
+            raise ValueError('zero-face culling is incompatible with local transport')
         candidate = type(self).from_dict(self.to_dict())
         desired_modes = dict(candidate.modes)
         before = candidate._closed_inventory()
@@ -348,7 +356,9 @@ class PagedRegionFieldWorld:
         else:
             candidate._materialize_all()
             culled = 0
-        report = candidate.runtime.advance(seconds, physics_step=physics_step)
+        report = candidate.runtime.advance(
+            seconds, physics_step=physics_step,
+            local_transport=local_transport)
         for key in sorted(desired_modes):
             if desired_modes[key] in PAGED:
                 if key in candidate.archives:
@@ -387,7 +397,9 @@ class PagedRegionFieldWorld:
             'zero_flux_culled_tiles': culled,
             'boundary_report_scope': 'materialized-region-subset' if culled else
                                      'all-regions',
-            'physics_mode': ('proven-zero-face-flux-culling' if cull_zero_flux
+            'physics_mode': ('all-region-local-and-boundary-reference'
+                             if local_transport else
+                             'proven-zero-face-flux-culling' if cull_zero_flux
                              else 'all-region-exact-step-reference')
         })
 
