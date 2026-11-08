@@ -40,6 +40,12 @@ class Camera:
         v=(1-2*(y+.5)/self.height)*scale
         return normalized_grid(f+u[...,None]*right+v[...,None]*up)
     def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1),*,terrain=None):
+        # A zero-relief world is an exact infinite plane: do not introduce
+        # an artificial visibility horizon or ray-march error in this case.
+        if (terrain is not None and terrain.amplitude_m==0. and
+            self.position[2]>=terrain.base_height_m):
+            ground_z=terrain.base_height_m
+            terrain=None
         rays=self.rays()
         shape=(self.height,self.width)
         d=np.full(shape,np.inf)
