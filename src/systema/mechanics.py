@@ -158,6 +158,8 @@ class Mechanics:
         self.bodies:dict[str,Body]={}
         self.joints:list[DistanceJoint]=[]
         self.grasps:list[GraspConstraint]=[]
+        self.grasp_damping_heat_j=0.0
+        self.grasp_unresolved_release_energy_j=0.0
         self.last_contacts:list[Contact]=[]
         self.voxel_shapes={} # registered by World; never serialized twice
         self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
@@ -167,6 +169,9 @@ class Mechanics:
         return b
     def remove(self,body_id):
         """Remove body and all constraints referencing it, avoiding dangling joints."""
+        for g in self.grasps:
+            if g.a==body_id or g.b==body_id:
+                self.grasp_unresolved_release_energy_j+=self._grasp_elastic_energy(g)
         b=self.bodies.pop(body_id)
         self.voxel_shapes.pop(body_id,None)
         self.joints=[j for j in self.joints if j.a!=body_id and j.b!=body_id]
@@ -193,9 +198,20 @@ class Mechanics:
         self.grasps.append(j)
         return j
 
+    def _grasp_elastic_energy(self,g):
+        a=self.bodies[g.a]
+        b=self.bodies[g.b]
+        pa=a.position+rotation_matrix(a.orientation)@g.anchor_a_local
+        pb=b.position+rotation_matrix(b.orientation)@g.anchor_b_local
+        return .5*g.stiffness_n_m*float(np.dot(pb-pa,pb-pa))
+
     def release_grasp(self,grasp_id):
         for k,item in enumerate(self.grasps):
             if item.id==grasp_id:
+                # The reference does not invent an external spring-release
+                # energy destination (sound/heat/actuator); record its
+                # unresolved amount for conservation accounting.
+                self.grasp_unresolved_release_energy_j+=self._grasp_elastic_energy(item)
                 return self.grasps.pop(k)
         raise KeyError('unknown grasp ID')
 
@@ -213,15 +229,19 @@ class Mechanics:
             radial=float(relative@normal)
             force=(j.stiffness_n_m*length+
                    j.damping_n_s_m*radial)*normal
+            damping_power=j.damping_n_s_m*radial*radial
         else:
             force=j.damping_n_s_m*relative
+            damping_power=j.damping_n_s_m*float(relative@relative)
         magnitude=float(np.linalg.norm(force))
         if not np.isfinite(magnitude) or not np.isfinite(length):
             raise FloatingPointError('nonfinite grasp constraint force')
         breaks=length>j.release_gap_m or magnitude>j.release_force_n
         if magnitude>j.maximum_force_n:
-            force=force*(j.maximum_force_n/magnitude)
-        return a,b,ra,rb,force,breaks
+            scale=j.maximum_force_n/magnitude
+            force=force*scale
+            damping_power*=scale
+        return a,b,ra,rb,force,breaks,damping_power
 
     def grasp_load_n(self,actor_id):
         """Host-only scalar gripper load for body-local tactile perception.
@@ -233,15 +253,18 @@ class Mechanics:
         for grasp in self.grasps:
             if grasp.a!=actor_id:
                 continue
-            a,b,ra,rb,force,breaks=self._predict_grasp_force(grasp)
+            a,b,ra,rb,force,breaks,_=self._predict_grasp_force(grasp)
             total+=float(np.linalg.norm(force))
         return total
 
     def grasp_force(self,j,*,dt_s):
         """Apply a central, equal-and-opposite internal force and its torques."""
-        a,b,ra,rb,proposed,breaks=self._predict_grasp_force(j)
+        if not np.isfinite(dt_s) or dt_s<=0:
+            raise ValueError('grasp integration duration must be finite and positive')
+        a,b,ra,rb,proposed,breaks,damping_power=self._predict_grasp_force(j)
         if breaks:
             return True
+        self.grasp_damping_heat_j+=damping_power*dt_s
         if not a.static:
             a.force+=proposed
             a.torque+=np.cross(ra,proposed)
@@ -270,13 +293,7 @@ class Mechanics:
 
     def grasp_potential_energy(self):
         """Stored elastic Joules, excluding motors, damping and thermal heat."""
-        total=0.
-        for g in self.grasps:
-            a=self.bodies[g.a];b=self.bodies[g.b]
-            pa=a.position+rotation_matrix(a.orientation)@g.anchor_a_local
-            pb=b.position+rotation_matrix(b.orientation)@g.anchor_b_local
-            total+=.5*g.stiffness_n_m*float(np.dot(pb-pa,pb-pa))
-        return total
+        return sum(self._grasp_elastic_energy(g) for g in self.grasps)
     def contact_material(self,body,world_point):
         """Query the contacting voxel's material instead of body's fallback tag.
 
@@ -417,6 +434,9 @@ class Mechanics:
                 if self.grasp_force(grasp,dt_s=h):
                     broken_grasps.append(grasp.id)
             if broken_grasps:
+                for link in self.grasps:
+                    if link.id in broken_grasps:
+                        self.grasp_unresolved_release_energy_j+=self._grasp_elastic_energy(link)
                 self.grasps=[g for g in self.grasps if g.id not in broken_grasps]
             for b in self.bodies.values():
                 if b.static:
@@ -532,11 +552,16 @@ class Mechanics:
                 imp=self._collision(a,b,n,e,f)
                 self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel))
         return self.last_contacts
-    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps])
+    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j)
     @classmethod
     def from_dict(cls,data):
         x=cls(data.get('gravity',[0,0,-G]),data['ground_z'],data.get('ground_material','soil'))
         for b in data['bodies']:x.add(Body.from_dict(b))
         for j in data.get('joints',[]):x.joint(DistanceJoint(**j))
         for g in data.get('grasps',[]):x.add_grasp(GraspConstraint.from_dict(g))
+        for key in ('grasp_damping_heat_j','grasp_unresolved_release_energy_j'):
+            value=float(data.get(key,0.))
+            if not math.isfinite(value) or value<0:
+                raise ValueError('invalid grasp energy owner')
+            setattr(x,key,value)
         return x

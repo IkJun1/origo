@@ -42,9 +42,14 @@ def capture_stage_metrics(sim):
                  kinetic_energy_j=_finite_number(world.mechanics.kinetic_energy(),'kinetic energy'),
                  thermal_node_energy_j=_finite_number(
                      sum(node.energy_j for node in sim.thermal.values()),'thermal energy'))
-    if world.mechanics.grasps:
+    if (world.mechanics.grasps or world.mechanics.grasp_damping_heat_j
+        or world.mechanics.grasp_unresolved_release_energy_j):
         metrics['grasp_elastic_energy_j']=_finite_number(
             world.mechanics.grasp_potential_energy(),'grasp elastic energy')
+        metrics['grasp_damping_reservoir_j']=_finite_number(
+            world.mechanics.grasp_damping_heat_j,'grasp damping reservoir')
+        metrics['grasp_unresolved_release_j']=_finite_number(
+            world.mechanics.grasp_unresolved_release_energy_j,'grasp release energy')
     if sim.water is not None:
         if not np.isfinite(sim.water.depth).all() or np.min(sim.water.depth)<-1e-9:
             raise FloatingPointError('invalid surface water cells')
