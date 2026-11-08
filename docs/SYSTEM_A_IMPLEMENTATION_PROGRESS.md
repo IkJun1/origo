@@ -28,14 +28,14 @@
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
-- [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
+- [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열·선택적 기체 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
 - [ ] **최종 게이트 미충족:** 복합 네이티브 솔버의 장기 저장·복원 비교
 
 **W04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 청크 간 원자적 물량 거래 및 수동 확산 계획 — `tests/test_region_transport.py`
 - [x] **부분 구현·검증:** 실제 토양수·지표수 저장소를 사용한 인접 활성 청크 수송 및 두 수문 도메인 원자적 커밋 — `tests/test_active_region_water.py`
 - [x] **부분 구현·검증:** 물·열 3종 소유자 동시 후보 실행/총량 감사 및 해석해 시간 수렴 검사 — `tests/test_active_region_fields.py`
-- [x] **부분 구현·검증:** 실제 World 절대 시계와 결합한 활성 지역 물·열/강체 계산, 재시작 및 전역 후보 폐기 — `tests/test_active_region_runtime.py`
+- [x] **부분 구현·검증:** 실제 World 절대 시계와 결합한 활성 지역 물·열·수동 기체/강체 계산, 재시작 및 전역 후보 폐기 — `tests/test_active_region_runtime.py`
 - [x] **부분 구현·검증:** 3D 열장 간 공통 면 전도, 에너지 보존, CFL 및 롤백 — `tests/test_heat_boundary_transport.py`
 - [x] **부분 구현·검증:** 독립 기체종 `GasSpeciesField3D` 사이 실제 몰수의 인접 3D 경계 확산 및 원자적 보존 — `tests/test_gas_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
@@ -242,7 +242,7 @@
 **I01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 다중솔버 CPU 후보 실행·부분 보존량 확인·실패 원본 유지 — `tests/test_transaction_batch.py`
 - [x] **부분 구현·검증:** 지표수·토양수 청크 경계의 단일 후보 상태 검증 후 동시 커밋 — `tests/test_active_region_water.py`
-- [x] **부분 구현·검증:** 지표수·토양수·열장 세 도메인의 전체 원자적 커밋/롤백 — `tests/test_active_region_fields.py`
+- [x] **부분 구현·검증:** 지표수·토양수·열장 세 도메인 및 선택적 기체종의 전체 원자적 커밋/롤백 — `tests/test_active_region_fields.py`
 - [x] **부분 구현·검증:** CPU World.time·강체·활성 물·열 필드를 동일 스냅샷/원자적 실행으로 재현 — `tests/test_active_region_runtime.py`
 - [ ] **최종 게이트 미충족:** 모든 네이티브 포함 전역 상태·질량/열/화학 거래
 
@@ -273,6 +273,14 @@
 - `tests/test_gas_boundary_transport.py`: 종별 물량/원소 보존, 3D 공유면 주소, 120 스텝 및 동일 상태 재시작.
 - `scripts/validate_region_boundaries.py`: 수동 확산의 2-저장소 해석해 비교 및 시간 간격 세분화 검증.
 - **주요 제한:** 기존 물·열·화학 반응 공간장과 기체 엔탈피·압력/유동이 완전히 강결합되지 않았다. 최종 W04/F04 승인은 여전히 미완료.
+
+## 진행 기록 — 2026-11-08 v0.77 선택적 기체종의 World 통합
+
+- `active_region_fields.py`: surface/soil/heat에 수동 3D 기체종 소유자까지 포함한 원자적 후보 검증과 단일 커밋.
+- `active_region_runtime.py`: 단일 CPU World 시계와 네 영역 소유자 상태 저장/복원(v2), 이전 v1 스냅샷 호환.
+- `smoke_active_region_runtime.py`: 실제 지형·낙하 강체와 공유 경계 물·열·O₂ 기체를 동시 검증.
+- 보호: World에 저장 불가능한 외부 열·화학·형상 보호 콜백이 존재하면 복제 실행을 명시적으로 거부.
+- 한계: 가스 엔탈피, 반응/대류, 전역 대기, 네이티브 내부 상태 롤백 등은 아직 최종 기준에 미달.
 
 ## 10개 통합 실험의 상태
 
