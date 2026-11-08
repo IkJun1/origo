@@ -145,6 +145,9 @@ def exchange_gas_region_boundaries(
         raise ArithmeticError('negative/nonfinite gas concentration after boundary exchange')
     for key,field in fields.items():
         for name in ordered_species:
-            field.concentrations[name]=staged[key][name]
+            # Do not turn an absent zero species into a registered state on
+            # a no-flux/zero-duration call.
+            if name in field.concentrations or np.any(staged[key][name] > 0.):
+                field.concentrations[name]=staged[key][name]
     return dict(moles_before=initial,moles_after=final,
                 transported_moles=transfer,active_faces=faces)
