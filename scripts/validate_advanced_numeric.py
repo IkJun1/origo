@@ -219,4 +219,34 @@ bv=bf.apply_boussinesq_buoyancy(bt,.1,300.)
 assert bv>0
 verify('boussinesq_buoyancy_post_projection_divergence',bf.max_divergence,1e-10)
 
-print(json.dumps(dict(version='0.9',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+from systema.chemistry import SPECIES
+# v0.10: composition-dependent sensible energy in a closed gas box.
+from systema.mixture_thermal import mixture_capacity_density
+mix_flow=IncompressibleMAC3D((4,4,4),.1,density=1.2)
+mix_psi=np.zeros((5,5,4));mix_psi[2,2,1]=.01
+mix_flow.u[1:-1]=(mix_psi[1:-1,1:]-mix_psi[1:-1,:-1])/.1
+mix_flow.v[:,1:-1]=-(mix_psi[1:,1:-1]-mix_psi[:-1,1:-1])/.1
+mw=World(407);mt=CoupledSimulator(mw)
+mt.fluid_fields['air']=mix_flow
+mg=mt.register_gas_field('air',diffusion_m2_s=.002)
+mg.deposit('O2',(1,1,1),.07)
+mg.deposit('CO2',(2,2,1),.06)
+mt.heat_fields['temp']=HeatField3D(np.full((4,4,4),310.),np.ones((4,4,4)),np.full((4,4,4),90.),np.full((4,4,4),1e-12),.1)
+mt.heat_fields['temp'].temperature[1,1,1]=440.
+ml=mt.link_mixture_thermal_transport('air','temp',90.)
+mc0={sp:mg.total_moles(sp) for sp in mg.concentrations}
+me0=mt.heat_fields['temp'].energy_j
+mt.step(.05)
+verify('mixture_species_mass_conservation_error_kg',
+    abs(mg.total_mass_kg-sum(mc0[sp]*SPECIES[sp][1] for sp in mc0)),1e-12)
+verify('mixture_energy_conservation_error_j',abs(mt.heat_fields['temp'].energy_j-me0),1e-8)
+cap=mixture_capacity_density(mg,ml)
+verify('mixture_effective_heat_capacity_sync_j_m3_k',
+    float(np.max(abs(mt.heat_fields['temp'].density*mt.heat_fields['temp'].cp-cap))),1e-10)
+mold=mt.heat_fields['temp'].energy_j;tc=mt.heat_fields['temp'].temperature[1,1,1]
+mg.deposit('H2O',(1,1,1),.003)
+mt.step(.01)
+verify('mixture_source_sensible_enthalpy_accounting_error_j',
+    abs(mt.diagnostics.species_exchange_sensible_enthalpy_j-.003*25.2*tc),1e-8)
+
+print(json.dumps(dict(version='0.10',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

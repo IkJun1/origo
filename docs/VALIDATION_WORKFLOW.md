@@ -58,3 +58,8 @@ The same `uv run python scripts/run_validation.py` command now automatically inc
 ## v0.9 surface and thermal transport checks
 
 The full validator now runs `surface_demo` (logs in `logs/surface_demo.log`) alongside the existing demos. Pytest includes moving voxel-face exchange, bounded O₂ uptake, surface-weighted exhaust/heat, heat advection and Boussinesq buoyancy regression tests. The advanced numeric checker now has **27** scoped checks. Optional native backends remain independently installable and are skipped when absent.
+
+
+### v0.10
+
+`full` 프로필은 이제 `mixture-demo`를 포함해 10개 검증 작업(네이티브 3종 제외)을 실행한다. 새 테스트는 혼합물의 종별 질량·감열에너지 보존과 화학종 외부 유입의 경계 감열량을 확인한다. 실행 명령은 동일하다: `uv run python scripts/run_validation.py`. 검증 ZIP의 기본 저장 위치도 `verification_results/`로 유지된다.

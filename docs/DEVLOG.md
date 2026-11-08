@@ -109,3 +109,10 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 - Added closed-box conservative sensible heat advection under uniform volumetric heat capacity, Boussinesq vertical buoyancy and pressure projection.
 - Coupling snapshot v5, standalone `surface-demo`, 12 new tests and 7 new advanced checks. Local 150/150 pytest, 27/27 advanced, 9/9 executed runner checks passed.
 - Limits: voxel-face centre approximation, species enthalpy/real density & EOS/fully coupled flow unimplemented. See `docs/V09_IMPLEMENTATION.md`.
+
+
+### v0.10 (2026-11-08) — composition-dependent sensible energy
+
+- v0.9 macOS ARM64 검증 ZIP: 150 pytest, 27 advanced, 9 execution commands passed, 3 native optional skipped.
+- Added closed-box molar-cv species/energy joint FV transport, effective cell capacity sync, explicit boundary sensible enthalpy diagnostic, coupled snapshot v6, mixture-demo and regression/invariant checks.
+- High-fidelity formation enthalpy, owner-paired mass/enthalpy transfer, pressure/density feedback, real temperature-dependent species thermodynamics remain future work.

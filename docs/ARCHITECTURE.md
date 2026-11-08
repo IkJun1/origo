@@ -135,3 +135,8 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 - `CoupledSimulator.link_surface_exchange`는 산소 수급, 반응 생성물의 유한 영역 배출 및 공간 열원을 선택적 단일 구조물 링크로 결합한다. 기존 고정 셀 링크와 중복 등록은 거부한다.
 - `link_gas_heat_advection`은 정렬된 일정 체적열용량장만 보존형 이류, `link_thermal_buoyancy`는 수동적 온도장으로 유체장을 가속 후 발산 0으로 투영. 완전한 밀도/압축성 보존식과는 다르다.
 - 결합 시간 순서는 (기존 열전도/유체 압력 투영) → (현재 물체 노출면 산소·반응·열/배출) → (기체 수송) → (감열 이류) → (부력·압력 투영) → (역학/접촉)이다. 이동한 물체의 표면은 다음 결합 단계에 반영된다.
+
+
+### v0.10 종별 감열 에너지 결합
+
+`mixture_thermal.py`는 `GasSpeciesField3D`의 종별 몰 농도와 `HeatField3D`의 온도/용량, MAC 속도장을 합쳐 **선택적으로** 작동한다. `CoupledSimulator`는 기존 단순 기체 이류 및 일정 용량 열 이류 대신 통합 이류/확산을 **한 번만** 수행한다. `heat.cp`는 혼합 기체 농도에 따라 갱신된다. 외부 질량 유입/유출에 의한 감열 변동은 `species_exchange_sensible_enthalpy_j`로 명시적으로 드러내며, 전체 원장의 에너지 거래로 아직 연결되지 않는다. 스냅샷은 v6이며 이전 버전을 읽는다.

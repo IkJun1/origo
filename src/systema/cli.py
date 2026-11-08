@@ -25,6 +25,8 @@ def main(argv=None):
     shape.add_argument('--out',default='output/shape_demo')
     surface=sub.add_parser('surface-demo',help='v0.9 moving voxel surface and gas thermal advection')
     surface.add_argument('--out',default='output/surface_demo')
+    mixture=sub.add_parser('mixture-demo',help='v0.10 closed-box species sensible energy and heat-capacity coupling')
+    mixture.add_argument('--out',default='output/mixture_demo')
     engine_assets=sub.add_parser('export-engine',help='export physically annotated OBJ meshes for external engine')
     engine_assets.add_argument('--out',default='output/engine_scene')
     agent_demo=sub.add_parser('agent-demo',help='exercise isolated System C subprocess protocol')
@@ -84,6 +86,9 @@ def main(argv=None):
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='surface-demo':
         from .surface_demo import run
+        print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
+    elif args.cmd=='mixture-demo':
+        from .mixture_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='export-engine':
         from .mesh_interchange import export_engine_scene

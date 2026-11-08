@@ -119,6 +119,7 @@ def main():
             ('advanced_demo', [sys.executable, '-m', 'systema', 'advanced-demo', '--out', 'output/validation_advanced'], 240),
             ('shape_demo', [sys.executable, '-m', 'systema', 'shape-demo', '--out', 'output/validation_shape'], 240),
             ('surface_demo', [sys.executable, '-m', 'systema', 'surface-demo', '--out', 'output/validation_surface'], 240),
+            ('mixture_demo', [sys.executable, '-m', 'systema', 'mixture-demo', '--out', 'output/validation_mixture'], 240),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

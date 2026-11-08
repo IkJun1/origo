@@ -151,3 +151,13 @@ Development continuation v0.8 local CPU: **138/138 pytest**, **20/20 advanced nu
 Uploaded `verification_results_20261108T013457Z.zip` (SHA `3b92093`, macOS ARM64/Python 3.13.5): **138 passed**, 11 basic and 20 advanced numerical checks passed, 8/8 executed command checks passed; 3 optional native engines skipped. No blocking issue reported.
 
 v0.9 isolated CPU local tests: **150/150 pytest**, **27/27 advanced numerical checks**, basic checks, scenarios and `surface-demo` passed. The one-command validator with native checks omitted (`--skip-native`) executed **9/9 commands**, generating a ZIP. This is local reduced-order validation only; physical calibration, target Mac v0.9 run and actual external native engines remain unverified.
+
+## 2026-11-08 — 사용자 macOS v0.9 결과 분석 및 v0.10 자체 검증
+
+- 입력: `verification_results_20261108T015033Z.zip`; Git SHA `9adf460356c9aea6dafec08873f99bd6c3209f3a`.
+- 사용자 Mac ARM64, Python 3.13.5: **150 passed, 0 failed, 0 skipped**; 기본 수치 11/11, 고급 수치 27/27, 실행 작업 9/9 통과. 네이티브 Chrono/Newton/Cantera 3개는 **패키지 미설치로 건너뜀**.
+- 새 개발: 화학종별 정적 몰 열용량을 적용한 닫힌 MAC 격자의 몰수·감열에너지 동반 수송, 유효 열용량 동기화, 외부 물질 유입의 감열 장부, 스냅샷 v6.
+- 자체 검증: `PYTHONPATH=src uv run --no-project python scripts/run_validation.py --skip-native` — 실행 10개 작업 **10/10 pass**, 단위 테스트 **161/161 passed** (기존 150개 + 신규 11개), 고급 수치 **31/31 pass** (기존 27 + 신규 4), 기본 수치/시나리오/시연 정상 완료, ZIP 생성 확인.
+- 3D 혼합 기체 데모: 닫힌계 종별 총 질량 오차 `0 kg`, 감열 총에너지 오차 `0 J`, 외부 CO₂ 유입 시 감열 장부 차이 `~8.5e-14 J`. **해당 수치는 작은 기준 격자·이산식 내부 보존 확인이지 현실 정확도 검증이 아님**.
+- `--no-project`는 격리 실행 환경의 사전 설치 패키지를 사용하기 위한 선택. 사용자 PC 기본 실행 명령은 `uv run python scripts/run_validation.py`.
+- 사용자 macOS에서의 **v0.10 재검증은 아직 수행하지 않았음**. 전문가용 네이티브 엔진도 이 격리 환경에서는 검증하지 않았음.

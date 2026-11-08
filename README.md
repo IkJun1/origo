@@ -196,3 +196,12 @@ uv run python scripts/run_validation.py
 ```
 
 구현·검증·제약은 `docs/V09_IMPLEMENTATION.md` 참고.
+
+
+## v0.10 업데이트 — 혼합 기체의 화학종별 감열 수송
+
+- `MixtureThermalLink`를 통해 v0.9의 일정 열용량 열 이류와 별도로 **화학종의 몰 열용량·이류·확산에 따른 감열 이동**을 일관되게 수송하는 선택적 3D 모델 추가.
+- 같은 닫힌 격자 안에서 물질과 감열에너지가 함께 이동하며, 혼합비 변화에 따라 유효 체적 열용량이 갱신됨. 기체 외부 유입·배출의 경계 감열량은 별도 진단으로 공개.
+- `CoupledSimulator` 스냅샷 v6 및 기존 v1~v5 읽기 지원. 새 예제 명령: `uv run python -m systema mixture-demo`.
+- 전체 자동 PC 검증: `uv run python scripts/run_validation.py` (검증 ZIP은 `verification_results/`에 생성).
+- **물리적 한계:** 고정 `cv` 감열만 검증. 실제 압축성, 온도 의존 열용량, 형성/잠열, 반응 물체와 자동 양방향 에너지 소유권, 밀도/압력 유동 피드백은 미구현. 자세한 내용은 `docs/V10_IMPLEMENTATION.md`.

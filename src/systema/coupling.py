@@ -18,6 +18,7 @@ from .reactive_objects import ReactiveObject, GASEOUS
 from .gas_transport import GasSpeciesField3D
 from .voxel_contacts import rotation_matrix, voxel_displaced_volume
 from .surface_coupling import SurfaceExchangeLink, exposed_face_area_by_cell, release_fraction
+from .mixture_thermal import MixtureThermalLink, MOLAR_CV_J_MOL_K, mixture_capacity_density, transport_mixture_heat
 
 @dataclass
 class CouplingDiagnostics:
@@ -37,6 +38,8 @@ class CouplingDiagnostics:
     surface_oxygen_uptake_mol:float=0.
     gas_heat_advection_substeps:int=0
     max_buoyancy_vertical_velocity_m_s:float=0.
+    mixture_thermal_substeps:int=0
+    species_exchange_sensible_enthalpy_j:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -72,6 +75,7 @@ class CoupledSimulator:
         self.surface_exchange_links:list[SurfaceExchangeLink]=[]
         self.gas_heat_links:list[tuple[str,str]]=[]  # MAC flow id, aligned constant-capacity heat field id
         self.thermal_buoyancy_links:list[tuple[str,str,float,float]]=[]
+        self.mixture_thermal_links:list[MixtureThermalLink]=[]
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -247,10 +251,40 @@ class CoupledSimulator:
         self.surface_exchange_links.append(link)
         return link
 
+    def link_mixture_thermal_transport(self, flow_id, heat_field_id,
+                                        carrier_capacity_j_m3_k,
+                                        species_cv_j_mol_k=None):
+        """Opt into composition-dependent *sensible* energy transport.
+
+        carrier_capacity is the uniform, untracked background contribution
+        [J/(m³ K)]; chemical gas species add their own molar cv. Existing
+        temperature is retained at registration, defining the initial state.
+        Later chemical source/sink enthalpy is reported as a boundary term.
+        """
+        if flow_id not in self.fluid_fields or flow_id not in self.gas_fields or heat_field_id not in self.heat_fields:
+            raise ValueError('mixture transport requires registered gas/flow/heat fields')
+        flow, gas, heat = self.fluid_fields[flow_id], self.gas_fields[flow_id], self.heat_fields[heat_field_id]
+        if flow.shape != gas.shape or flow.shape != heat.temperature.shape or not math.isclose(flow.dx, heat.dx, rel_tol=1e-12) or not math.isclose(flow.dx, gas.dx, rel_tol=1e-12):
+            raise ValueError('mixture thermal fields must have aligned grids')
+        if any(link.flow_id == flow_id or link.heat_field_id == heat_field_id for link in self.mixture_thermal_links):
+            raise ValueError('duplicate mixture thermal link')
+        if any(fid == flow_id or hid == heat_field_id for fid, hid in self.gas_heat_links):
+            raise ValueError('mixture and constant-capacity heat transport are mutually exclusive')
+        link = MixtureThermalLink(flow_id,heat_field_id,carrier_capacity_j_m3_k,
+                                  MOLAR_CV_J_MOL_K if species_cv_j_mol_k is None else species_cv_j_mol_k)
+        new_cp = mixture_capacity_density(gas,link)/heat.density
+        if not np.all(np.isfinite(new_cp)) or np.any(new_cp <= 0):
+            raise ValueError('invalid mixture thermal capacity')
+        heat.cp[:] = new_cp
+        self.mixture_thermal_links.append(link)
+        return link
+
     def link_gas_heat_advection(self, flow_id, heat_field_id):
         """One-way, constant-volumetric-capacity sensible heat transport."""
         if flow_id not in self.fluid_fields or heat_field_id not in self.heat_fields:
             raise ValueError('unknown MAC/heat field')
+        if any(link.flow_id == flow_id or link.heat_field_id == heat_field_id for link in self.mixture_thermal_links):
+            raise ValueError('mixture and constant-capacity heat transport are mutually exclusive')
         flow, heat = self.fluid_fields[flow_id], self.heat_fields[heat_field_id]
         if heat.temperature.shape != flow.shape or not math.isclose(heat.dx, flow.dx, rel_tol=1e-12):
             raise ValueError('heat advection requires aligned MAC grid')
@@ -348,6 +382,12 @@ class CoupledSimulator:
             self.diagnostics.gas_moles_released += amount
 
     def _gas_heat_step(self, dt):
+        for link in self.mixture_thermal_links:
+            n, exchange_j = transport_mixture_heat(
+                self.gas_fields[link.flow_id], self.heat_fields[link.heat_field_id],
+                self.fluid_fields[link.flow_id], link, dt)
+            self.diagnostics.mixture_thermal_substeps += n
+            self.diagnostics.species_exchange_sensible_enthalpy_j += exchange_j
         for flow_id, heat_field_id in self.gas_heat_links:
             self.diagnostics.gas_heat_advection_substeps += (
                 self.heat_fields[heat_field_id].advect_sensible_heat(self.fluid_fields[flow_id], dt))
@@ -422,8 +462,10 @@ class CoupledSimulator:
                 self.diagnostics.gas_moles_released+=amount
 
     def _gas_transport_step(self,dt):
+        combined={link.flow_id for link in self.mixture_thermal_links}
         for fluid_id,field in self.gas_fields.items():
-            self.diagnostics.gas_transport_substeps+=field.step(self.fluid_fields[fluid_id],dt)
+            if fluid_id not in combined:
+                self.diagnostics.gas_transport_substeps+=field.step(self.fluid_fields[fluid_id],dt)
 
     def link_heat_field(self,body_id,field_id,cell,conductance_w_k):
         """Thermally couple a lumped body to a local finite-volume cell.
@@ -603,7 +645,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=5,world=self.world.to_dict(),
+        return dict(version=6,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -625,11 +667,12 @@ class CoupledSimulator:
                                  for body,field,cell,fraction in self.reaction_heat_links],
             surface_exchange_links=[link.to_dict() for link in self.surface_exchange_links],
             gas_heat_links=[list(link) for link in self.gas_heat_links],
-            thermal_buoyancy_links=[list(link) for link in self.thermal_buoyancy_links])
+            thermal_buoyancy_links=[list(link) for link in self.thermal_buoyancy_links],
+            mixture_thermal_links=[link.to_dict() for link in self.mixture_thermal_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4,5):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5,6):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -669,6 +712,8 @@ class CoupledSimulator:
             x.link_gas_heat_advection(flow,heat)
         for flow,heat,reference,beta in d.get('thermal_buoyancy_links',[]):
             x.link_thermal_buoyancy(flow,heat,reference,beta)
+        for link in d.get('mixture_thermal_links',[]):
+            x.link_mixture_thermal_transport(**link)
         return x
     def save(self,path):
         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)
