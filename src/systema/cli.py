@@ -14,7 +14,7 @@ def main(argv=None):
     demo.add_argument('--out',default='output/demo');demo.add_argument('--seconds',type=float,default=1.)
     demo.add_argument('--dt',type=float,default=1/120.)
     serve=sub.add_parser('serve',help='local observer interface');serve.add_argument('--port',type=int,default=8765)
-    serve.add_argument('--scene',choices=['reference','living','living-gripper'],default='living')
+    serve.add_argument('--scene',choices=['reference','living','living-gripper','nature'],default='nature')
     living=sub.add_parser('living-demo',help='one-file executable living-world scenario, checkpoint and RGB')
     living.add_argument('--out',default='output/living_prototype')
     living.add_argument('--seed',type=int,default=42)

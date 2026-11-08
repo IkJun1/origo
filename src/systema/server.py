@@ -11,6 +11,7 @@ from .prototype import create_living_prototype,prototype_camera,prototype_state
 from .coupling import CoupledSimulator
 from .prototype_timeline import PrototypeTimeline
 from .living_gripper_demo import make_living_gripper_world
+from .nature_showcase import create_nature_showcase
 from .scene import create_demo
 from .optics import Camera
 from .vec import v3
@@ -20,20 +21,21 @@ from .observer_page import PAGE as OBSERVER_PAGE
 UI=OBSERVER_PAGE
 
 class ObserverServer:
-    def __init__(self,host='127.0.0.1',port=8765,scene='living'):
-        if scene not in ('reference','living','living-gripper'):
-            raise ValueError('observer scene must be reference, living or living-gripper')
+    def __init__(self,host='127.0.0.1',port=8765,scene='nature'):
+        if scene not in ('reference','living','living-gripper','nature'):
+            raise ValueError('observer scene must be reference, living, nature or living-gripper')
         # Debugging endpoint intentionally listens ONLY on local loopback.
         if host not in ('127.0.0.1','localhost','::1'):
             raise ValueError('observer requires loopback binding, not a public network address')
         self.scene=scene
         self.sim=(create_living_prototype() if scene=='living' else
+                  create_nature_showcase() if scene=='nature' else
                   make_living_gripper_world() if scene=='living-gripper' else create_demo())
         self.cam=(prototype_camera(self.sim,width=240,height=160)
-                  if scene in ('living','living-gripper') else
+                  if scene in ('living','living-gripper','nature') else
                   Camera((64,59,3.2),(64.2,64.5,.65),width=320,height=220))
         self.initial=copy.deepcopy(self.sim.to_dict())
-        self.timeline=(PrototypeTimeline(self.sim) if scene in ('living','living-gripper') else None)
+        self.timeline=(PrototypeTimeline(self.sim) if scene in ('living','living-gripper','nature') else None)
         self.checkpoint=None
         self.lock=threading.RLock()
         outer=self
@@ -61,7 +63,7 @@ class ObserverServer:
                     if self.path=='/api/state':
                         with outer.lock:
                             x=outer.sim
-                            report=(prototype_state(x) if outer.scene in ('living','living-gripper')
+                            report=(prototype_state(x) if outer.scene in ('living','living-gripper','nature')
                                 else dict(time_s=x.world.time,bodies=[
                                     dict(id=b.id,position=[round(v,4) for v in b.position],
                                     mass_kg=round(b.mass,5),
@@ -144,7 +146,7 @@ class ObserverServer:
                             sec=float(data['seconds'])
                             if not math.isfinite(sec) or not .00001<=sec<=2:
                                 raise ValueError('step seconds must be within (0, 2]')
-                            if outer.scene in ('living','living-gripper'):
+                            if outer.scene in ('living','living-gripper','nature'):
                                 # All changes commit only after a completely
                                 # successful water/carbon/physics candidate.
                                 outer.sim=outer.sim.transactional_advance(
@@ -164,7 +166,7 @@ class ObserverServer:
                             if outer.timeline is not None:
                                 outer.timeline=PrototypeTimeline(outer.sim)
                         elif self.path=='/api/goal':
-                            if outer.scene not in ('living','living-gripper'):
+                            if outer.scene not in ('living','living-gripper','nature'):
                                 raise ValueError('goal requires living scene')
                             outer.sim.set_physical_animal_goal(data['animal_id'],data['target_xy'])
                         elif self.path=='/api/force':
