@@ -186,3 +186,78 @@ def test_optional_zero_flux_culling_disk_checkpoint_is_consistent(tmp_path):
     assert store.world_time_s==pytest.approx(.1)
     assert next(e['archive']['blob_sha256'] for e
                 in store.manifest['archived_tiles'])==previous_sha
+
+
+
+def test_stale_second_writer_rejected_without_overwriting_new_clock(tmp_path):
+    first,reference=disk_and_reference(tmp_path)
+    stale=DiskBackedRegionWorld.load(tmp_path/'world')
+    old_manifest_sha=stale.manifest['manifest_sha256']
+    first.advance(.02)
+    committed=first.materialized_snapshot()
+    current_bytes=first.manifest_path.read_bytes()
+    with pytest.raises(RuntimeError,match='stale world manifest generation'):
+        stale.advance(.02)
+    assert first.manifest_path.read_bytes()==current_bytes
+    assert stale.manifest['manifest_sha256']==old_manifest_sha
+    reloaded=DiskBackedRegionWorld.load(tmp_path/'world')
+    assert reloaded.materialized_snapshot()==committed
+    assert reloaded.world_time_s==pytest.approx(.02)
+
+
+def test_stale_transition_and_focus_cannot_erase_other_process_commit(tmp_path):
+    first,_=disk_and_reference(tmp_path)
+    stale=DiskBackedRegionWorld.load(tmp_path/'world')
+    first.transition((2,0),'ACTIVE')
+    old=first.manifest_path.read_bytes()
+    with pytest.raises(RuntimeError,match='stale'):
+        stale.transition((2,0),'UNLOADED')
+    with pytest.raises(RuntimeError,match='stale'):
+        stale.set_focus_residency([(1.,1.,1.)],
+                                 active_radius_chunks=0,
+                                 background_radius_chunks=1,
+                                 dormant_radius_chunks=2)
+    assert first.manifest_path.read_bytes()==old
+    reloaded=DiskBackedRegionWorld.load(tmp_path/'world')
+    assert reloaded.region_modes[(2,0)]=='ACTIVE'
+
+
+def test_missing_manifest_never_permits_stale_writer_recreation(tmp_path):
+    first,_=disk_and_reference(tmp_path)
+    old_time=first.world_time_s
+    first.manifest_path.unlink()
+    with pytest.raises(RuntimeError,match='disappeared'):
+        first.advance(.02)
+    assert not first.manifest_path.exists()
+    assert first.world_time_s==old_time
+
+
+def test_symlink_manifest_rejected_without_replacing_target(tmp_path):
+    first,_=disk_and_reference(tmp_path)
+    safe_target=tmp_path/'unrelated.txt'
+    safe_target.write_text('do not modify')
+    first.manifest_path.unlink()
+    first.manifest_path.symlink_to(safe_target)
+    with pytest.raises(ValueError,match='symbolic link'):
+        first.advance(.02)
+    assert safe_target.read_text()=='do not modify'
+
+
+def test_create_uses_same_lock_and_rejects_second_writer(tmp_path):
+    first,_=disk_and_reference(tmp_path)
+    original=first.manifest_path.read_bytes()
+    second_pager=PagedRegionFieldWorld(build())
+    with pytest.raises(FileExistsError,match='already exists'):
+        DiskBackedRegionWorld.create(tmp_path/'world',second_pager)
+    assert original==first.manifest_path.read_bytes()
+
+
+def test_corrupted_current_manifest_rejects_cached_writer_before_commit(tmp_path):
+    first,_=disk_and_reference(tmp_path)
+    doc=json.loads(first.manifest_path.read_text())
+    doc['resident_modes'][0]['mode']='DORMANT'
+    first.manifest_path.write_text(json.dumps(doc))
+    previous=first.manifest_path.read_bytes()
+    with pytest.raises(ValueError,match='checksum invalid'):
+        first.transition((2,0),'ACTIVE')
+    assert first.manifest_path.read_bytes()==previous
