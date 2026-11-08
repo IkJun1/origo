@@ -28,12 +28,14 @@
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
+- [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
 - [ ] **최종 게이트 미충족:** 복합 네이티브 솔버의 장기 저장·복원 비교
 
 **W04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 청크 간 원자적 물량 거래 및 수동 확산 계획 — `tests/test_region_transport.py`
 - [x] **부분 구현·검증:** 실제 토양수·지표수 저장소를 사용한 인접 활성 청크 수송 및 두 수문 도메인 원자적 커밋 — `tests/test_active_region_water.py`
 - [x] **부분 구현·검증:** 물·열 3종 소유자 동시 후보 실행/총량 감사 및 해석해 시간 수렴 검사 — `tests/test_active_region_fields.py`
+- [x] **부분 구현·검증:** 실제 World 절대 시계와 결합한 활성 지역 물·열/강체 계산, 재시작 및 전역 후보 폐기 — `tests/test_active_region_runtime.py`
 - [x] **부분 구현·검증:** 3D 열장 간 공통 면 전도, 에너지 보존, CFL 및 롤백 — `tests/test_heat_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
@@ -239,6 +241,7 @@
 - [x] **부분 구현·검증:** 다중솔버 CPU 후보 실행·부분 보존량 확인·실패 원본 유지 — `tests/test_transaction_batch.py`
 - [x] **부분 구현·검증:** 지표수·토양수 청크 경계의 단일 후보 상태 검증 후 동시 커밋 — `tests/test_active_region_water.py`
 - [x] **부분 구현·검증:** 지표수·토양수·열장 세 도메인의 전체 원자적 커밋/롤백 — `tests/test_active_region_fields.py`
+- [x] **부분 구현·검증:** CPU World.time·강체·활성 물·열 필드를 동일 스냅샷/원자적 실행으로 재현 — `tests/test_active_region_runtime.py`
 - [ ] **최종 게이트 미충족:** 모든 네이티브 포함 전역 상태·질량/열/화학 거래
 
 **I02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -259,6 +262,7 @@
 - 지표수·토양수의 동일 후보 검증/원자적 확정: `src/systema/active_region_water.py`.
 - 검증: `tests/test_soil_boundary_transport.py`, `tests/test_surface_boundary_transport.py`, `tests/test_active_region_water.py`, `tests/test_heat_boundary_transport.py`.
 - 추가: `active_region_fields.py`에서 세 도메인 공통 트랜잭션; `scripts/validate_region_boundaries.py`로 해석해/시간 수렴/물·열 보존 및 지표수 중력 위치에너지 확인.
+- 신규: `active_region_runtime.py`의 CPU World 단일 시계·지역 필드 전체 후보/저장/복원. `scripts/smoke_active_region_runtime.py`에서 실제 3D 지형·낙하 강체와 2개 활성 지역의 통합 실행.
 - 한계: 독립적으로 생성된 ACTIVE 타일 입력을 수용하며, World 전역의 자동 휴면/재활성화·장기 청크 사건/수두·3D 자유수면/화학 열 강결합까지 완료한 것은 아님. **최종 48개 승인은 계속 미완료.**
 
 ## 10개 통합 실험의 상태
