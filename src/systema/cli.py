@@ -44,6 +44,10 @@ def main(argv=None):
         help='two isolated process agents manipulate one real shared 3D object')
     cooperative.add_argument('--steps',type=int,default=30)
     cooperative.add_argument('--dt',type=float,default=.01)
+    audit=sub.add_parser('physics-audit',help='independently audit numerical mechanics and living-world invariants')
+    audit.add_argument('--out',default='output/physics_audit.json')
+    audit.add_argument('--seed',type=int,default=42)
+    audit.add_argument('--no-agent',action='store_true')
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -135,6 +139,10 @@ def main(argv=None):
         from .cooperative_gripper import run_cooperative_grip
         print(json.dumps(run_cooperative_grip(steps=args.steps,dt=args.dt),
                          indent=2))
+    elif args.cmd=='physics-audit':
+        from .physics_audit import run_physics_audit
+        report=run_physics_audit(args.out,seed=args.seed,include_subprocess=not args.no_agent)
+        print(json.dumps(report,indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()
