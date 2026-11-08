@@ -112,6 +112,7 @@ def main():
         ('numeric', [sys.executable, 'scripts/validate_numeric.py'], 180),
         ('advanced_numeric', [sys.executable, 'scripts/validate_advanced_numeric.py'], 180),
         ('regional_boundaries', [sys.executable, 'scripts/validate_region_boundaries.py'], 180),
+        ('region_residency', [sys.executable, 'scripts/validate_region_residency.py'], 180),
         ('scenarios', [sys.executable, '-m', 'systema', 'scenarios'], 180),
         ('agent', [sys.executable, '-m', 'systema', 'agent-demo', '--steps', '100'], 120),
     ]
