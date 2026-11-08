@@ -78,20 +78,21 @@ class DiskBackedRegionWorld:
     def load(cls, root: str | Path):
         """Read manifest and verify every referenced immutable blob."""
         instance=cls(root,{})
-        path=instance.manifest_path
-        if path.is_symlink() or path.stat().st_size>MAX_MANIFEST_BYTES:
-            raise ValueError('invalid world manifest file')
-        document=json.loads(path.read_text(encoding='utf-8'))
-        if (not isinstance(document,dict) or
-            document.get('store_version')!=STORE_VERSION or
-            not _is_digest(document.get('manifest_sha256'))):
-            raise ValueError('invalid world manifest format')
-        digest=document['manifest_sha256']
-        body={k:v for k,v in document.items() if k!='manifest_sha256'}
-        if _checksum(_canonical(body))!=digest:
-            raise ValueError('world manifest SHA256 mismatch')
-        instance.manifest=document
-        instance._inflate()  # inspect all inventory/checksum/epoch references
+        with instance._shared_reader():
+            path=instance.manifest_path
+            if path.is_symlink() or path.stat().st_size>MAX_MANIFEST_BYTES:
+                raise ValueError('invalid world manifest file')
+            document=json.loads(path.read_text(encoding='utf-8'))
+            if (not isinstance(document,dict) or
+                document.get('store_version')!=STORE_VERSION or
+                not _is_digest(document.get('manifest_sha256'))):
+                raise ValueError('invalid world manifest format')
+            digest=document['manifest_sha256']
+            body={k:v for k,v in document.items() if k!='manifest_sha256'}
+            if _checksum(_canonical(body))!=digest:
+                raise ValueError('world manifest SHA256 mismatch')
+            instance.manifest=document
+            instance._inflate()  # guard immutable blobs until checksum verified
         return instance
 
     def _read_blob(self, digest):
@@ -162,6 +163,35 @@ class DiskBackedRegionWorld:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
         return digest
+
+    @contextmanager
+    def _shared_reader(self):
+        """Hold the same POSIX lock as writers while reading referenced blobs.
+
+        Without it, garbage collection could remove an old blob after a
+        reader loads its manifest but before its referenced data is decoded.
+        """
+        if self.root.is_symlink():
+            raise ValueError('world root may not be a symbolic link')
+        self.root.mkdir(parents=True,exist_ok=True)
+        fd=os.open(self.root/'world.lock',
+                   os.O_RDWR | os.O_CREAT | getattr(os,'O_NOFOLLOW',0),0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError('world lock is not a regular file')
+            fcntl.flock(fd,fcntl.LOCK_SH)
+            try:
+                yield
+            finally:
+                fcntl.flock(fd,fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _read_snapshot(self):
+        """Return a coherent current copy without racing with blob pruning."""
+        with self._shared_reader():
+            self._verify_manifest_generation()
+            return self._inflate()
 
     @contextmanager
     def _exclusive_writer(self):
@@ -324,11 +354,11 @@ class DiskBackedRegionWorld:
 
     def materialized_snapshot(self):
         """Read full physical state without changing the persistent manifest."""
-        return self._inflate().materialized_snapshot()
+        return self._read_snapshot().materialized_snapshot()
 
     def advance(self, seconds, *, physics_step=1./120.,
                 cull_zero_flux=False, local_transport=False):
-        candidate=self._inflate()
+        candidate=self._read_snapshot()
         report=candidate.advance(
             seconds,physics_step=physics_step,
             cull_zero_flux=cull_zero_flux,
@@ -344,12 +374,12 @@ class DiskBackedRegionWorld:
         })
 
     def transition(self, key, target):
-        candidate=self._inflate()
+        candidate=self._read_snapshot()
         candidate.transition(key,target)
         self._commit(candidate)
 
     def set_focus_residency(self, positions_m, **kwargs):
-        candidate=self._inflate()
+        candidate=self._read_snapshot()
         report=candidate.set_focus_residency(positions_m,**kwargs)
         self._commit(candidate)
         return report
