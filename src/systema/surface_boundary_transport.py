@@ -19,7 +19,7 @@ from .units import G
 
 def exchange_surface_region_boundaries(
     grids: Mapping[tuple[int, int], SurfaceWater], *,
-    duration_s: float,
+    duration_s: float, density_kg_m3: float = 1000.,
 ) -> dict[str, int | float]:
     """Exchange stored surface-water volumes across 4-neighbor tile interfaces.
 
@@ -41,6 +41,15 @@ def exchange_surface_region_boundaries(
         raise ValueError('invalid surface boundary duration') from exc
     if not math.isfinite(dt) or dt < 0:
         raise ValueError('surface boundary duration must be finite and nonnegative')
+
+    if isinstance(density_kg_m3, (bool, np.bool_)):
+        raise ValueError('surface water density must be positive and finite')
+    try:
+        density = float(density_kg_m3)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError('surface water density must be positive and finite') from exc
+    if not math.isfinite(density) or density <= 0:
+        raise ValueError('surface water density must be positive and finite')
 
     tiles: dict[tuple[int, int], SurfaceWater] = {}
     shape: tuple[int, int] | None = None
@@ -75,6 +84,7 @@ def exchange_surface_region_boundaries(
     beds = {k: g.terrain for k,g in tiles.items()}
     initial = math.fsum(float(v.sum()*dx**2) for v in depth.values())
     outflow = {k: np.zeros_like(v) for k,v in depth.items()}
+    courant = {k: np.zeros_like(v) for k,v in depth.items()}
     faces = []
     for a in sorted(tiles):
         for b, axis in (((a[0]+1,a[1]), 0), ((a[0],a[1]+1), 1)):
@@ -97,9 +107,15 @@ def exchange_surface_region_boundaries(
                 if difference == 0. or coeff == 0. or dt == 0.:
                     continue
                 speed = math.sqrt(2.*G*abs(difference))
+                # Head-gradient CFL per cell: lambda=Q*dt/(area*delta_head).
+                # Sum <= .45 prevents one explicit boundary update from
+                # reversing a two-cell water-surface head difference.
+                c = coeff * (dt / dx) * speed
                 proposed = coeff * dx * speed * abs(difference) * dt
-                if not math.isfinite(proposed):
+                if not math.isfinite(proposed) or not math.isfinite(c):
                     raise ValueError('surface water face flux overflow')
+                courant[a][ia] += c
+                courant[b][ib] += c
                 if proposed == 0.:
                     continue
                 src, si, dst, di = (a, ia, b, ib) if difference > 0 else (b, ib, a, ia)
@@ -107,6 +123,10 @@ def exchange_surface_region_boundaries(
                 if not math.isfinite(outflow[src][si]):
                     raise ValueError('surface water outgoing flux overflow')
                 faces.append((src, si, dst, di, proposed))
+    if any(not np.isfinite(c).all() or (c > .45 + 1e-12).any()
+           for c in courant.values()):
+        raise ValueError('surface boundary CFL limit exceeded; reduce duration')
+
     limit = {}
     for k in tiles:
         available = depth[k]*dx**2
@@ -127,12 +147,31 @@ def exchange_surface_region_boundaries(
         moved_total += moved
 
     final = math.fsum(float(v.sum()*dx**2) for v in staged.values())
+    def potential_energy(depths):
+        # Reference gravitational potential of a shallow, hydrostatic
+        # column: rho*g*area*(bed*h + h**2/2). No kinetic energy owner here.
+        return math.fsum(float((density*G*dx**2*
+                   (beds[k]*h + .5*h*h)).sum())
+                         for k,h in depths.items())
+    potential_before = potential_energy(depth)
+    potential_after = potential_energy(staged)
     if (any(not np.isfinite(v).all() or (v < -1e-12).any()
             for v in staged.values()) or not math.isfinite(final) or
-            not math.isclose(initial,final,rel_tol=2e-12,abs_tol=1e-11)):
+            not math.isclose(initial,final,rel_tol=2e-12,abs_tol=1e-11) or
+            not math.isfinite(potential_before) or
+            not math.isfinite(potential_after)):
         raise ArithmeticError('surface boundary volume conservation failed')
+    # Gravity-driven overland routing without external forcing must not
+    # spontaneously increase gravitational potential. Lost potential is
+    # DIAGNOSTIC dissipation, not credited to a thermal energy owner.
+    if potential_after - potential_before > max(1e-7,
+            1e-12*max(abs(potential_before),abs(potential_after))):
+        raise ArithmeticError('surface boundary gravitational energy increased')
     for k,tile in tiles.items():
         tile.depth = staged[k]
     return dict(transferred_m3=moved_total, active_faces=len(faces),
                 donor_limited_faces=clipped, total_before_m3=initial,
-                total_after_m3=final)
+                total_after_m3=final,
+                potential_before_j=potential_before,
+                potential_after_j=potential_after,
+                unresolved_gravitational_dissipation_j=max(0.,potential_before-potential_after))
