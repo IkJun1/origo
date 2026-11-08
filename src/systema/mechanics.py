@@ -230,6 +230,11 @@ class Mechanics:
                     b.angular_velocity+=inverse_b @ np.cross(rb,impulse)
         return float(jn),speed
 
+    def step_ballistic_ccd(self,dt,*,max_events=128):
+        """Analytic event-driven sphere impacts in restricted ballistic worlds."""
+        from .continuous_collisions import step_ballistic_spheres
+        return step_ballistic_spheres(self,dt,max_events=max_events)
+
     def step(self,dt,substeps=1):
         positive(dt,'dt')
         if isinstance(substeps, (bool, np.bool_)) or not isinstance(substeps, (int, np.integer)) or substeps < 1:

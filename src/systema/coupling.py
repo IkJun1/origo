@@ -173,7 +173,8 @@ class CoupledSimulator:
         self.world.register_geometry_edit_guard(self._guard_geometry_edit)
 
     def transactional_step(self, dt, mechanics_substeps=2, *,
-                           trace_entries=256, native_contact_mode='reject'):
+                           trace_entries=256, native_contact_mode='reject',
+                           ballistic_ccd=False):
         """Return a NEW committed candidate, leaving this simulator untouched.
 
         This is a copy-on-write CPU or default PyChrono integration step. Callers must
@@ -207,7 +208,8 @@ class CoupledSimulator:
                 candidate.world.use_native_mechanics('chrono')
             initial=closed_budgets(candidate)
             candidate.step(dt, mechanics_substeps=mechanics_substeps,
-                           native_contact_mode=native_contact_mode)
+                           native_contact_mode=native_contact_mode,
+                           ballistic_ccd=ballistic_ccd)
             capture_stage_metrics(candidate)
             check_closed_budgets(initial,closed_budgets(candidate))
         except Exception as exc:
@@ -1898,7 +1900,8 @@ class CoupledSimulator:
                 removed=self.world.engrave(key,center,max(.02,body.radius*.25),
                                            total_energy*fraction,toolmat.name)
                 self.diagnostics.eroded_mass_kg+=removed
-    def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject'):
+    def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject',
+             ballistic_ccd=False):
         """Explicit operator splitting. Small dt advised for strong coupling."""
         if dt<=0:raise ValueError('positive dt required')
         if self._stage_trace_enabled:
@@ -1917,6 +1920,16 @@ class CoupledSimulator:
             self._run_stage('native_preflight',native.synchronize,self.world)
             if not getattr(native.backend,'contact_reporting_available',False):
                 raise RuntimeError('native contact observer is unavailable; coupled step rejected before field mutation')
+        if ballistic_ccd:
+            if native is not None:
+                raise RuntimeError('ballistic CCD requires CPU mechanics')
+            if (self.world.mechanics.terrain_sampler is not None
+                or self.world.mechanics.voxel_shapes or self.world.mechanics.joints
+                or self.physical_animals):
+                raise RuntimeError('ballistic CCD needs jointless, unactuated spheres on flat ground')
+            if any(np.any(b.force) or np.any(b.torque)
+                   for b in self.world.mechanics.bodies.values()):
+                raise RuntimeError('ballistic CCD cannot share an active external actuator')
         # Physical light speed requires nanosecond-scale EM substeps at metre
         # resolution. Reject impossible windows BEFORE modifying other owners.
         for field in self.maxwell_fields.values():
@@ -1943,7 +1956,13 @@ class CoupledSimulator:
         self._run_stage('fluid_forces',self._fluid_forces,dt)
         self._run_stage('electric_forces',self._charged_body_forces)
         self._run_stage('animal_motor',self._animal_force_step,dt)
-        contacts=self._run_stage('mechanics',self.world.step_mechanics,dt,substeps=mechanics_substeps)
+        if ballistic_ccd:
+            contacts=self._run_stage('ballistic_mechanics',
+                self.world.step_mechanics,dt,substeps=mechanics_substeps,
+                ballistic_ccd=True)
+        else:
+            contacts=self._run_stage('mechanics',self.world.step_mechanics,
+                                     dt,substeps=mechanics_substeps)
         # Impacts create measurable pressure transients. Sound selection is a
         # reduced-order source model, not elastic modal vibration analysis.
         for contact in contacts:

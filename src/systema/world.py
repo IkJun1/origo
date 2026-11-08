@@ -155,8 +155,12 @@ class World:
             return ()
         return tuple(self._native_runtime.last_contact_observations)
 
-    def step_mechanics(self, dt, substeps=1):
-        """Single integrator dispatch: never advance CPU and native together."""
+    def step_mechanics(self, dt, substeps=1, *, ballistic_ccd=False):
+        """Single integrator dispatch; optional true TOI for ballistic spheres."""
+        if ballistic_ccd:
+            if self._native_runtime is not None:
+                raise RuntimeError('ballistic CCD path requires CPU mechanics')
+            return self.mechanics.step_ballistic_ccd(dt)
         if self._native_runtime is None:
             return self.mechanics.step(dt, substeps=substeps)
         return self._native_runtime.step(self, dt, substeps=substeps)
