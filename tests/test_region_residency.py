@@ -250,13 +250,16 @@ def test_optional_culling_skips_only_proven_zero_flux_archived_region():
 
 
 def test_zero_flux_at_start_can_become_nonzero_on_next_world_tick():
-    reference=uniform_reference(size=(3,1))
-    # Two active regions (1,0),(2,0), first archived tile (0,0)
-    # initially shares exactly identical face state with (1,0).
-    reference.surface_tiles[(2,0)].depth[:]=.4
-    reference.soil_tiles[(2,0)].water_m3[:]=.7
-    reference.heat_tiles[(2,0)].temperature[:]=350.
-    reference.gas_tiles[(2,0)].concentrations['O2'][:]=.3
+    reference=uniform_reference(size=(2,2))
+    # (0,0) is archived. (1,1) drives flow into active (1,0)
+    # along the Y interface. Those cells overlap (1,0)'s LEFT
+    # X interface toward (0,0), so a new flux can arise next tick.
+    # A straight 3-tile line cannot test this: without local PDE
+    # transport, its left/right cells are separate.
+    reference.surface_tiles[(1,1)].depth[:]=.4
+    reference.soil_tiles[(1,1)].water_m3[:]=.7
+    reference.heat_tiles[(1,1)].temperature[:]=350.
+    reference.gas_tiles[(1,1)].concentrations['O2'][:]=.3
     pager=PagedRegionFieldWorld(
         ActiveRegionFieldWorld.from_dict(reference.to_dict()))
     pager.transition((0,0),'UNLOADED')
