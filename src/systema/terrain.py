@@ -83,6 +83,40 @@ class TerrainHeightfield:
     def height(self,x_m,y_m):
         return self.sample(x_m,y_m).height_m
 
+    def height_many(self, x_m, y_m):
+        """Vectorized globally consistent heights for camera ray evaluation.
+
+        Hash each DISTINCT lattice node once, even for thousands of rays.
+        Identical global coordinates always yield the same terrain value
+        regardless of region/chunk loading order.
+        """
+        xx,yy=np.broadcast_arrays(np.asarray(x_m,dtype=float),
+                                   np.asarray(y_m,dtype=float))
+        if xx.size>1_000_000 or not np.isfinite(xx).all() or not np.isfinite(yy).all():
+            raise ValueError('terrain query must be finite and bounded')
+        out=np.full(xx.shape,self.base_height_m,dtype=float)
+        weights=(1.,.45,.2)
+        scale=self.amplitude_m/sum(weights)
+        for octave,weight in enumerate(weights):
+            period=self.cell_m*(2**octave)
+            gx=xx/period;gy=yy/period
+            ix=np.floor(gx).astype(np.int64);iy=np.floor(gy).astype(np.int64)
+            tx=gx-ix;ty=gy-iy
+            sx=tx*tx*(3.-2.*tx);sy=ty*ty*(3.-2.*ty)
+            xi=ix.ravel();yi=iy.ravel();n=xi.size
+            positions=np.stack((
+                np.concatenate((xi,xi+1,xi,xi+1)),
+                np.concatenate((yi,yi,yi+1,yi+1))
+            ),axis=1)
+            unique,inverse=np.unique(positions,axis=0,return_inverse=True)
+            values=np.fromiter((self._node(octave,int(i),int(j)) for i,j in unique),
+                               dtype=float,count=len(unique))
+            a,b,c,d=(part.reshape(xx.shape) for part in np.split(values[inverse],4))
+            low=a+(b-a)*sx
+            high=c+(d-c)*sx
+            out+=scale*weight*(low+(high-low)*sy)
+        return out
+
     def grid(self, origin_xy, shape, dx):
         """Sample the shared terrain at SurfaceWater cell centers.
 

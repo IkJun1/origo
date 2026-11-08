@@ -39,7 +39,7 @@ class Camera:
         u=(2*(x+.5)/self.width-1)*scale*aspect
         v=(1-2*(y+.5)/self.height)*scale
         return normalized_grid(f+u[...,None]*right+v[...,None]*up)
-    def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1)):
+    def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1),*,terrain=None):
         rays=self.rays()
         shape=(self.height,self.width)
         d=np.full(shape,np.inf)
@@ -47,11 +47,12 @@ class Camera:
         rgb[:]=[146,187,219] # sky
         normal=np.zeros((*shape,3))
         origin=self.position
-        # infinite ground-plane geometry
-        dz=rays[...,2]
-        tg=np.where(np.abs(dz)>1e-10,(ground_z-origin[2])/np.where(abs_grid(dz)>1e-10,dz,1.),np.inf)
-        ground=(tg>1e-6)&np.isfinite(tg)
-        d[ground]=tg[ground];rgb[ground]=[94,116,73];normal[ground]=[0,0,1]
+        if terrain is None:
+            # Historical flat ground-plane behavior remains exact by default.
+            dz=rays[...,2]
+            tg=np.where(np.abs(dz)>1e-10,(ground_z-origin[2])/np.where(abs_grid(dz)>1e-10,dz,1.),np.inf)
+            ground=(tg>1e-6)&np.isfinite(tg)
+            d[ground]=tg[ground];rgb[ground]=[94,116,73];normal[ground]=[0,0,1]
         for b in bodies:
             center=np.asarray(b.position,dtype=float)
             oc=origin-center
@@ -68,12 +69,77 @@ class Camera:
             normal[update]=norm[update]
             rgb[update]=get_material(b.material).rgb
             d[update]=t[update]
+        if terrain is not None:
+            self._render_terrain(rays,terrain,d,rgb,normal)
         light=normalized(np.asarray(sun_dir,dtype=float))
         shade=np.clip(.35+.65*np.maximum(0.,np.sum(normal*light,axis=-1)),.1,1.)
         rgb[normal.any(axis=-1)]=np.clip(rgb[normal.any(axis=-1)]*shade[normal.any(axis=-1),None],0,255).astype('uint8')
         return rgb
-    def save(self,bodies,path,ground_z=0.):
-        Image.fromarray(self.render(bodies,ground_z)).save(path)
+    def _render_terrain(self,rays,terrain,depth,rgb,normal,
+                        *,max_distance_m=80.,march_steps=128):
+        """Ray march the actual World ground, refining the FIRST crossing.
+
+        This bounded CPU reference uses signed height differences and a
+        bracketed bisection, not an exact analytic ray-surface intersection.
+        The sphere depth buffer already masks occluded terrain.
+        """
+        origin=self.position
+        if origin[2]<terrain.height(float(origin[0]),float(origin[1]))-1e-9:
+            raise ValueError('optical camera is below procedural terrain')
+        flat_rays=rays.reshape(-1,3)
+        dep=depth.ravel()
+        image=rgb.reshape(-1,3)
+        normals=normal.reshape(-1,3)
+        active=np.ones(len(flat_rays),dtype=bool)
+        prev_gap=np.full(len(flat_rays),
+                         origin[2]-terrain.height(float(origin[0]),float(origin[1])))
+        prev_t=np.zeros(len(flat_rays))
+        t_step=max_distance_m/march_steps
+        for step in range(1,march_steps+1):
+            t=step*t_step
+            active &= t<=dep
+            # Upward rays from above the global terrain maximum cannot hit it.
+            active &= ~((flat_rays[:,2]>=0) &
+                        (origin[2]>=terrain.base_height_m+terrain.amplitude_m))
+            if not active.any():
+                break
+            ids=np.flatnonzero(active)
+            coords=origin[:2]+flat_rays[ids,:2]*t
+            gap=origin[2]+flat_rays[ids,2]*t-terrain.height_many(coords[:,0],coords[:,1])
+            crossing=gap<=0
+            if crossing.any():
+                hits=ids[crossing]
+                lo=prev_t[hits].copy()
+                hi=np.full(len(hits),t)
+                for _ in range(9):
+                    mid=(lo+hi)*.5
+                    x=origin[0]+flat_rays[hits,0]*mid
+                    y=origin[1]+flat_rays[hits,1]*mid
+                    signed=origin[2]+flat_rays[hits,2]*mid-terrain.height_many(x,y)
+                    lo=np.where(signed>0,mid,lo)
+                    hi=np.where(signed>0,hi,mid)
+                hit_t=(lo+hi)*.5
+                hx=origin[0]+flat_rays[hits,0]*hit_t
+                hy=origin[1]+flat_rays[hits,1]*hit_t
+                h=.02
+                grad_x=(terrain.height_many(hx+h,hy)-terrain.height_many(hx-h,hy))/(2*h)
+                grad_y=(terrain.height_many(hx,hy+h)-terrain.height_many(hx,hy-h))/(2*h)
+                norm=np.stack((-grad_x,-grad_y,np.ones_like(grad_x)),axis=1)
+                norm/=np.linalg.norm(norm,axis=1,keepdims=True)
+                # Nearer sphere hits are already excluded by active mask.
+                dep[hits]=hit_t
+                normals[hits]=norm
+                image[hits]=np.where(
+                    np.hypot(grad_x,grad_y)[:,None]>.38,
+                    np.array([125,125,135],dtype=np.uint8),
+                    np.array([94,116,73],dtype=np.uint8))
+                active[hits]=False
+            others=ids[~crossing]
+            prev_t[others]=t
+            prev_gap[others]=gap[~crossing]
+
+    def save(self,bodies,path,ground_z=0.,*,terrain=None):
+        Image.fromarray(self.render(bodies,ground_z,terrain=terrain)).save(path)
         return path
 
 def abs_grid(a):return np.abs(a)
