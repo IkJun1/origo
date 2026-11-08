@@ -6,7 +6,7 @@ from systema.coupling import CoupledSimulator
 
 world=World(87);world.enable_terrain(amplitude_m=.2)
 sim=CoupledSimulator(world)
-sim.register_physical_animal('horse','horse',position=(66,66),stored_energy_j=1e6)
+sim.register_physical_animal('horse',species='horse',position=(66,66),stored_energy_j=1e6)
 sim.set_physical_animal_goal('horse',(70,66))
 body=world.mechanics.bodies['animal:horse']
 start=body.position.copy()
