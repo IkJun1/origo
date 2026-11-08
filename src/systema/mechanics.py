@@ -4,6 +4,7 @@ Not an engineering-grade universal convex/concave collision solver.
 """
 from __future__ import annotations
 from dataclasses import dataclass,field
+import math
 import numpy as np
 from .vec import v3,normalized,serial
 from .materials import get_material
@@ -88,6 +89,57 @@ class DistanceJoint:
     damping:float=30.
 
 @dataclass
+class GraspConstraint:
+    """Finite-force, equal-and-opposite body-to-body anchor spring.
+
+    NOT a rigid weld or anatomical hand. Both contact anchors are expressed
+    in local coordinates of their respective bodies. Strain is allowed and
+    maximum spring force or extension can cause a deterministic release.
+    """
+    id:str
+    a:str
+    b:str
+    anchor_a_local:tuple[float,float,float]
+    anchor_b_local:tuple[float,float,float]
+    stiffness_n_m:float=600.
+    damping_n_s_m:float=45.
+    maximum_force_n:float=1200.
+    release_force_n:float=1800.
+    release_gap_m:float=.30
+
+    def __post_init__(self):
+        if not isinstance(self.id,str) or not self.id or not isinstance(self.a,str) or not self.a or not isinstance(self.b,str) or not self.b or self.a==self.b:
+            raise ValueError('grasp must link distinct named bodies')
+        for key in ('anchor_a_local','anchor_b_local'):
+            arr=np.asarray(getattr(self,key),dtype=float)
+            if arr.shape!=(3,) or not np.isfinite(arr).all():
+                raise ValueError('grasp anchors must be finite XYZ coordinates')
+            setattr(self,key,tuple(map(float,arr)))
+        for key in ('stiffness_n_m','damping_n_s_m','maximum_force_n',
+                    'release_force_n','release_gap_m'):
+            v=float(getattr(self,key))
+            if not math.isfinite(v) or v<=0:
+                raise ValueError('grasp spring and failure limits must be positive')
+            setattr(self,key,v)
+        if self.release_force_n<self.maximum_force_n:
+            raise ValueError('break force must not be below permitted force cap')
+
+    def to_dict(self):
+        return dict(id=self.id,a=self.a,b=self.b,
+                    anchor_a_local=list(self.anchor_a_local),
+                    anchor_b_local=list(self.anchor_b_local),
+                    stiffness_n_m=self.stiffness_n_m,
+                    damping_n_s_m=self.damping_n_s_m,
+                    maximum_force_n=self.maximum_force_n,
+                    release_force_n=self.release_force_n,
+                    release_gap_m=self.release_gap_m)
+
+    @classmethod
+    def from_dict(cls,data):
+        return cls(**data)
+
+
+@dataclass
 class Contact:
     a:str
     b:str|None
@@ -105,6 +157,7 @@ class Mechanics:
         self.ground_material=ground_material
         self.bodies:dict[str,Body]={}
         self.joints:list[DistanceJoint]=[]
+        self.grasps:list[GraspConstraint]=[]
         self.last_contacts:list[Contact]=[]
         self.voxel_shapes={} # registered by World; never serialized twice
         self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
@@ -117,6 +170,7 @@ class Mechanics:
         b=self.bodies.pop(body_id)
         self.voxel_shapes.pop(body_id,None)
         self.joints=[j for j in self.joints if j.a!=body_id and j.b!=body_id]
+        self.grasps=[j for j in self.grasps if j.a!=body_id and j.b!=body_id]
         return b
     def register_voxel(self,body_id,solid):
         if body_id not in self.bodies:raise KeyError(body_id)
@@ -125,6 +179,52 @@ class Mechanics:
     def joint(self,j:DistanceJoint):
         if j.a not in self.bodies or j.b not in self.bodies:raise ValueError('unknown joint body')
         self.joints.append(j)
+    def add_grasp(self,j:GraspConstraint):
+        if not isinstance(j,GraspConstraint):
+            raise TypeError('expected GraspConstraint')
+        if j.a not in self.bodies or j.b not in self.bodies:
+            raise ValueError('grasp bodies must exist')
+        if self.bodies[j.a].static and self.bodies[j.b].static:
+            raise ValueError('cannot grasp two static bodies')
+        if any(x.id==j.id for x in self.grasps):
+            raise ValueError('duplicate grasp identifier')
+        if any(x.a==j.a for x in self.grasps):
+            raise ValueError('actor already has a grasp')
+        self.grasps.append(j)
+        return j
+
+    def release_grasp(self,grasp_id):
+        for k,item in enumerate(self.grasps):
+            if item.id==grasp_id:
+                return self.grasps.pop(k)
+        raise KeyError('unknown grasp ID')
+
+    def grasp_force(self,j,*,dt_s):
+        """Return an internal force pair, torques and a break decision."""
+        a=self.bodies[j.a];b=self.bodies[j.b]
+        ra=rotation_matrix(a.orientation)@j.anchor_a_local
+        rb=rotation_matrix(b.orientation)@j.anchor_b_local
+        pa=a.position+ra;pb=b.position+rb
+        separation=pb-pa
+        distance=float(np.linalg.norm(separation))
+        va=a.velocity+np.cross(a.angular_velocity,ra)
+        vb=b.velocity+np.cross(b.angular_velocity,rb)
+        proposed=j.stiffness_n_m*separation+j.damping_n_s_m*(vb-va)
+        magnitude=float(np.linalg.norm(proposed))
+        if not np.isfinite(magnitude) or not np.isfinite(distance):
+            raise FloatingPointError('nonfinite grasp constraint force')
+        if distance>j.release_gap_m or magnitude>j.release_force_n:
+            return True
+        if magnitude>j.maximum_force_n:
+            proposed*=j.maximum_force_n/magnitude
+        if not a.static:
+            a.force+=proposed
+            a.torque+=np.cross(ra,proposed)
+        if not b.static:
+            b.force-=proposed
+            b.torque-=np.cross(rb,proposed)
+        return False
+
     def kinetic_energy(self):
         return sum(.5*b.mass*np.dot(b.velocity,b.velocity)
                    +.5*b.angular_velocity @ b.inertia_world @ b.angular_velocity
@@ -241,6 +341,12 @@ class Mechanics:
             raise ValueError('substeps must be a positive integer')
         self.last_contacts=[]
         h=dt/substeps
+        for grasp in self.grasps:
+            im=self.bodies[grasp.a].inv_mass+self.bodies[grasp.b].inv_mass
+            # Explicit spring stability bound. The model permits very soft
+            # grasps at coarse steps, but refuses silently exploding springs.
+            if h*math.sqrt(grasp.stiffness_n_m*im)>.4:
+                raise RuntimeError('grasp spring requires more mechanics substeps')
         # A force/torque supplied before step() acts over the full caller time step,
         # not only the first numerical substep. Joint forces are recalculated at
         # every substep, while externally accumulated loads are consumed once.
@@ -259,6 +365,12 @@ class Mechanics:
                 f=(j.stiffness*(d-j.length)+j.damping*v)*n
                 if not a.static:a.force+=f
                 if not b.static:b.force-=f
+            broken_grasps=[]
+            for grasp in self.grasps:
+                if self.grasp_force(grasp,dt_s=h):
+                    broken_grasps.append(grasp.id)
+            if broken_grasps:
+                self.grasps=[g for g in self.grasps if g.id not in broken_grasps]
             for b in self.bodies.values():
                 if b.static:
                     b.force[:]=0;b.torque[:]=0;continue
@@ -361,10 +473,11 @@ class Mechanics:
                 imp=self._collision(a,b,n,e,f)
                 self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel))
         return self.last_contacts
-    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints])
+    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps])
     @classmethod
     def from_dict(cls,data):
         x=cls(data.get('gravity',[0,0,-G]),data['ground_z'],data.get('ground_material','soil'))
         for b in data['bodies']:x.add(Body.from_dict(b))
         for j in data.get('joints',[]):x.joint(DistanceJoint(**j))
+        for g in data.get('grasps',[]):x.add_grasp(GraspConstraint.from_dict(g))
         return x

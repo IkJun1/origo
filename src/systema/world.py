@@ -113,6 +113,8 @@ class World:
             return
         if backend != 'chrono':
             raise ValueError('supported mechanics backends: cpu, chrono')
+        if self.mechanics.grasps:
+            raise RuntimeError('physical grasp constraints currently require CPU mechanics')
         if (self.terrain is not None and
             (self.terrain.sediment_layer is not None or self.terrain.snowpack is not None)):
             raise RuntimeError('dynamic sediment/snow requires CPU terrain; native collision cache cannot update')
@@ -169,6 +171,53 @@ class World:
     def mechanics_backend(self):
         return 'cpu' if self._native_runtime is None else 'chrono'
 
+    def attach_grasp(self, actor_id, target_id, *, actor_anchor_local,
+                     target_anchor_local, id=None, stiffness_n_m=600.,
+                     damping_n_s_m=45., maximum_force_n=1200.,
+                     release_force_n=1800., release_gap_m=.30,
+                     initial_gap_m=.06):
+        """Make a finite force-pair spring between *nearby physical surfaces*.
+
+        An actor cannot pick up a distant object: BOTH anchors must touch
+        their own occupied-body boundary and be within a bounded gap.
+        Only CPU dynamics can currently integrate this constraint.
+        """
+        if self._native_runtime is not None:
+            raise RuntimeError('physical grasps require CPU mechanics')
+        from .mechanics import GraspConstraint
+        from .voxel_contacts import exposed_voxel_surface_point,rotation_matrix
+        import math
+        if actor_id not in self.mechanics.bodies or target_id not in self.mechanics.bodies:
+            raise ValueError('grasp body identity is unknown')
+        actor=self.mechanics.bodies[actor_id]
+        target=self.mechanics.bodies[target_id]
+        if actor.static:
+            raise ValueError('grasping actor must be dynamically simulated')
+        grasp=GraspConstraint(id or ('grasp:'+actor_id),actor_id,target_id,
+                              actor_anchor_local,target_anchor_local,
+                              stiffness_n_m,damping_n_s_m,maximum_force_n,
+                              release_force_n,release_gap_m)
+        def check_anchor(body,point):
+            if body.id in self.geometry:
+                return exposed_voxel_surface_point(self.geometry[body.id],point)
+            return abs(np.linalg.norm(point)-body.radius)<=max(1e-7,.02*body.radius)
+        if not check_anchor(actor,grasp.anchor_a_local):
+            raise ValueError('actor grasp anchor is not on its physical body surface')
+        if not check_anchor(target,grasp.anchor_b_local):
+            raise ValueError('target grasp anchor is not on its physical body surface')
+        gap=float(np.linalg.norm(actor.position+
+                rotation_matrix(actor.orientation)@grasp.anchor_a_local-
+                target.position-
+                rotation_matrix(target.orientation)@grasp.anchor_b_local))
+        if not math.isfinite(float(initial_gap_m)) or not 0<=initial_gap_m<=.2:
+            raise ValueError('initial grasp tolerance out of range')
+        if gap>initial_gap_m:
+            raise ValueError('grasp requires real proximity between surface anchors')
+        return self.mechanics.add_grasp(grasp)
+
+    def release_grasp(self, grasp_id):
+        return self.mechanics.release_grasp(grasp_id)
+
     def register_topology_guard(self,callback):
         """Prevent unsafe parent deletion while external state owners exist."""
         self._topology_guards.append(callback)
@@ -178,10 +227,14 @@ class World:
         self._geometry_edit_guards.append(callback)
 
     def _check_geometry_edit(self,entity):
+        if any(g.a==entity or g.b==entity for g in self.mechanics.grasps):
+            raise RuntimeError('release the attached grasp before changing object topology')
         for callback in self._geometry_edit_guards:
             callback(entity)
 
     def _check_topology_change(self,entity):
+        if any(g.a==entity or g.b==entity for g in self.mechanics.grasps):
+            raise RuntimeError('release the attached grasp before splitting object topology')
         for guard in self._topology_guards:
             guard(entity)
     def chunk_of(self,position):
