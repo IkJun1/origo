@@ -65,6 +65,7 @@ def exchange_soil_region_boundaries(
     if len(grids) > 4096:
         raise ValueError('too many soil regions')
     owners: dict[tuple[int, int], SoilWaterGrid] = {}
+    shared_shape = None
     for raw_key, grid in grids.items():
         key = _key(raw_key)
         if key in owners:
@@ -73,6 +74,10 @@ def exchange_soil_region_boundaries(
             raise ValueError('each region must own SoilWaterGrid')
         if any(grid is old for old in owners.values()):
             raise ValueError('one soil grid cannot be owned by multiple regions')
+        if shared_shape is None:
+            shared_shape = grid.water_m3.shape
+        elif grid.water_m3.shape != shared_shape:
+            raise ValueError('mismatched physical soil region extent/resolution')
         if (not np.isfinite(grid.water_m3).all() or
                 not np.isfinite(grid.capacity_m3).all() or
                 (grid.water_m3 < 0).any() or (grid.capacity_m3 <= 0).any() or
