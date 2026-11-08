@@ -24,11 +24,15 @@
 
 **W02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 지연 청크 로딩 및 방문 순서 독립인 지형 생성 — `tests/test_terrain_world.py`
-- [ ] **최종 게이트 미충족:** ACTIVE/BACKGROUND/DORMANT/UNLOADED 전환과 경계 소유권
+- [x] **부분 구현·검증:** 4상태 활성/배경/휴면/압축 청크 소유권 전환·체크섬·월드 시점 검사·정확 재생 — `tests/test_region_residency.py`
+- [x] **부분 구현·검증:** 경계 수면/포화도/열/기체 구배가 정확히 0일 때 한정된 계산 생략, 다음 틱 재판정 — `tests/test_region_residency.py`
+- [x] **부분 구현·검증:** 3D 관찰자 위치 기반 청크 모드 정책·강체 위치 보호·이동 순서 독립 — `tests/test_region_residency.py`
+- [ ] **최종 게이트 미충족:** 물리적으로 교정된 진짜 다중률 LOD·비활성 지역 장기 진화·외부 저장 스트리밍·활성 메모리/시간 상한
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
 - [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열·선택적 기체 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
+- [x] **부분 구현·검증:** 지역 내부 반 스텝–경계 전 스텝–내부 반 스텝 연산자 분할과 World 시간 동시 커밋 — `tests/test_local_region_fields.py`
 - [ ] **최종 게이트 미충족:** 복합 네이티브 솔버의 장기 저장·복원 비교
 
 **W04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -38,6 +42,7 @@
 - [x] **부분 구현·검증:** 실제 World 절대 시계와 결합한 활성 지역 물·열·수동 기체/강체 계산, 재시작 및 전역 후보 폐기 — `tests/test_active_region_runtime.py`
 - [x] **부분 구현·검증:** 3D 열장 간 공통 면 전도, 에너지 보존, CFL 및 롤백 — `tests/test_heat_boundary_transport.py`
 - [x] **부분 구현·검증:** 독립 기체종 `GasSpeciesField3D` 사이 실제 몰수의 인접 3D 경계 확산 및 원자적 보존 — `tests/test_gas_boundary_transport.py`
+- [x] **부분 구현·검증:** 비활성 청크에도 경계 물·열·기체 계산과 보존량을 누락하지 않는 지연 복원 — `tests/test_region_residency.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
 
@@ -113,11 +118,13 @@
 - [x] **부분 구현·검증:** 실제 토양수 격자 포화도 경계 이동과 지표수 수면/지형에 의한 중력 경계 이동 — `tests/test_soil_boundary_transport.py` 및 `tests/test_surface_boundary_transport.py`
 - [x] **부분 구현·검증:** 지표수 경계 수면 CFL 및 중력 위치에너지 비증가 검사 — `tests/test_surface_boundary_transport.py`
 - [x] **부분 구현·검증:** 표면·토양 경계 수송의 통합 보존량과 원자적 실패 복원 — `tests/test_active_region_water.py`
+- [x] **부분 구현·검증:** 실제 수면 내부 유량·공극 제한 침투·토양 수평 확산과 경계 수송의 원자적 분할 — `tests/test_local_region_fields.py`
 - [ ] **최종 게이트 미충족:** 지하수 수두 기반 유동·청크 물리 경계·현실 교정
 
 **F04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 기체종 유한체적 이류/확산과 반응 생성물 방출 — `tests/test_gas_transport.py`
 - [x] **부분 구현·검증:** 활성 청크 사이 3D O₂·CO₂ 등 종별/원소별 보존 경계 확산, 수치 CFL·시간 수렴 — `tests/test_gas_boundary_transport.py`
+- [x] **부분 구현·검증:** 개별 청크 3D 기체 수동 확산의 종별 몰수·시간 세분화 수렴 검사 — `tests/test_local_region_fields.py`
 - [ ] **최종 게이트 미충족:** 토사·용질·기체/열의 실제 강결합과 경계 거래
 
 
@@ -126,6 +133,7 @@
 **T01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 유한 체적 3D 열전도/물체 열교환 참조 — `tests/test_advanced_fields.py`
 - [x] **부분 구현·검증:** 인접 활성 지역의 3D HeatField 실제 셀 사이 전도, 열용량·전도도 이종 물질·에너지 보존 — `tests/test_heat_boundary_transport.py`
+- [x] **부분 구현·검증:** 청크 내부 3D 감열 전도·해석해/시간 간격 수렴, 경계와의 분할 결합 — `tests/test_local_region_fields.py`
 - [ ] **최종 게이트 미충족:** 다양한 재료·이동 경계와 복사/대류 강결합
 
 **T02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -244,6 +252,7 @@
 - [x] **부분 구현·검증:** 지표수·토양수 청크 경계의 단일 후보 상태 검증 후 동시 커밋 — `tests/test_active_region_water.py`
 - [x] **부분 구현·검증:** 지표수·토양수·열장 세 도메인 및 선택적 기체종의 전체 원자적 커밋/롤백 — `tests/test_active_region_fields.py`
 - [x] **부분 구현·검증:** CPU World.time·강체·활성 물·열 필드를 동일 스냅샷/원자적 실행으로 재현 — `tests/test_active_region_runtime.py`
+- [x] **부분 구현·검증:** 내부 로컬/경계 수송·CPU 강체·휴면 청크 아카이브의 재생/실패 후 전체 원본 유지 — `tests/test_local_region_fields.py` 및 `tests/test_region_residency.py`
 - [ ] **최종 게이트 미충족:** 모든 네이티브 포함 전역 상태·질량/열/화학 거래
 
 **I02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -281,6 +290,14 @@
 - `smoke_active_region_runtime.py`: 실제 지형·낙하 강체와 공유 경계 물·열·O₂ 기체를 동시 검증.
 - 보호: World에 저장 불가능한 외부 열·화학·형상 보호 콜백이 존재하면 복제 실행을 명시적으로 거부.
 - 한계: 가스 엔탈피, 반응/대류, 전역 대기, 네이티브 내부 상태 롤백 등은 아직 최종 기준에 미달.
+
+## 진행 기록 — 2026-11-08 v0.78~v0.79 지역 상주/로컬 다중솔버
+
+- W02: `region_residency.py`의 네 가지 청크 상주 상태, 압축 스냅샷과 시간/무결성 검사, 관찰자/강체 기반 정책, 엄격한 0유량 스텝 생략. `tests/test_region_residency.py`.
+- W03/F03/T01/F04/I01: `local_region_fields.py`의 지표수 내부 이동·침투·토양 확산·3D 열전도·기체 확산 및 `active_region_runtime.py`의 로컬 반 스텝/지역 경계/로컬 반 스텝을 단일 World 시계 후보로 실행. `tests/test_local_region_fields.py`.
+- 정량 실험: `scripts/validate_region_residency.py`(12개 청크, 정확한 전체 계산 동일성/저온 상태 배열 저장 감소), `scripts/validate_local_region_fields.py`(열·토양·기체의 해석해 시간 수렴), `scripts/smoke_local_region_runtime.py`(실제 3D 지형 2청크+강체).
+- 문서: `docs/V78_REGION_RESIDENCY.md`, `docs/V79_LOCAL_OPERATORS.md`.
+- **중요 제한:** BACKGROUND 별도 저해상도 솔버, DORMANT 장기 기후/생태 진화와 외부 파일 저장, 네이티브 원자적 실행, 실측 다중물리 교정은 아직 없다. 내부 로컬 수송 중에는 0유량 청크 계산 생략을 허용하지 않는다. 최종 SA-1.0 게이트 승인 숫자는 변경하지 않는다.
 
 ## 10개 통합 실험의 상태
 
