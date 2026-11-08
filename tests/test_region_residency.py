@@ -1,0 +1,218 @@
+"""W02 reference: paging may NEVER alter physical state or simulated elapsed time."""
+import copy
+import math
+
+import numpy as np
+import pytest
+
+from systema.active_region_runtime import ActiveRegionFieldWorld
+from systema.ecohydrology import SoilWaterGrid
+from systema.field_solvers import HeatField3D
+from systema.fluids import SurfaceWater
+from systema.gas_transport import GasSpeciesField3D
+from systema.region_residency import PagedRegionFieldWorld
+from systema.world import World
+
+
+def make_runtime(*, gas=True, size=(3,2)):
+    world=World(816)
+    surface={}
+    soil={}
+    heat={}
+    gases={}
+    for x in range(size[0]):
+        for y in range(size[1]):
+            key=(x,y)
+            water=.17+.09*x+.035*y
+            surface[key]=SurfaceWater(
+                np.full((2,2),water),np.zeros((2,2)),1.,.04)
+            soil[key]=SoilWaterGrid(
+                np.full((2,2),.2+.08*x+.04*y),
+                np.ones((2,2)),hydraulic_diffusivity_m2_s=.08)
+            v=lambda n:np.full((2,2,2),n,dtype=float)
+            heat[key]=HeatField3D(v(290.+15*x+2*y),v(2.),v(3.),v(.7),1.)
+            gases[key]=GasSpeciesField3D(
+                (2,2,2),1.,.08,
+                {'O2':v(.1+.04*x+.01*y),'CO2':v(.03+.005*y)})
+    return ActiveRegionFieldWorld(
+        world,surface,soil,heat,gases if gas else None)
+
+
+def test_four_explicit_residency_states_preserve_full_materialized_snapshot():
+    original=make_runtime()
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(original.to_dict()))
+    pager.transition((0,0),'BACKGROUND')
+    pager.transition((1,0),'DORMANT')
+    pager.transition((2,1),'UNLOADED')
+    assert pager.modes[(0,0)]=='BACKGROUND'
+    assert pager.modes[(1,0)]=='DORMANT'
+    assert pager.modes[(2,1)]=='UNLOADED'
+    assert set(pager.runtime.surface_tiles)==set(original.surface_tiles)-{(1,0),(2,1)}
+    assert pager.materialized_snapshot()==original.to_dict()
+    pager.transition((2,1),'ACTIVE')
+    pager.transition((1,0),'BACKGROUND')
+    assert pager.materialized_snapshot()==original.to_dict()
+    assert not pager.archives
+
+
+def test_paged_and_nonpaged_fields_remain_bitwise_identical_after_25_steps():
+    full=make_runtime()
+    paged=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(full.to_dict()))
+    paged.transition((1,0),'DORMANT')
+    paged.transition((2,0),'UNLOADED')
+    paged.transition((0,1),'BACKGROUND')
+    paged.transition((2,1),'DORMANT')
+    for _ in range(25):
+        reference=full.advance(.025)
+        report=paged.advance(.025)
+        assert report['boundary']==reference['boundary']
+        assert report['world_time_after_s']==reference['world_time_after_s']
+        assert paged.materialized_snapshot()==full.to_dict()
+    assert paged.modes[(2,0)]=='UNLOADED'
+    assert paged.modes[(0,1)]=='BACKGROUND'
+    assert paged.runtime.world.time==pytest.approx(.625)
+
+
+def test_repeated_wake_and_hibernate_in_different_order_does_not_change_flux():
+    ref=make_runtime()
+    one=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(ref.to_dict()))
+    two=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(ref.to_dict()))
+    keys=[(0,0),(1,0),(1,1),(2,0),(2,1)]
+    for key in keys:
+        one.transition(key,'DORMANT')
+    for key in reversed(keys):
+        two.transition(key,'UNLOADED')
+    for index in range(12):
+        one.advance(.04)
+        two.advance(.04)
+        if index % 3 == 0:
+            one.transition((2,1),'ACTIVE')
+            one.transition((2,1),'DORMANT')
+            two.transition((0,0),'ACTIVE')
+            two.transition((0,0),'UNLOADED')
+    assert one.materialized_snapshot()==two.materialized_snapshot()
+    assert one.runtime.world.time==pytest.approx(.48)
+
+
+def test_absent_changing_neighbors_cannot_be_silently_frozen():
+    full=make_runtime(size=(2,1))
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(full.to_dict()))
+    pager.transition((1,0),'UNLOADED')
+    archived_start=pager.archives[(1,0)]['sha256']
+    assert (1,0) not in pager.runtime.heat_tiles
+    full.advance(.02)
+    pager.advance(.02)
+    assert pager.archives[(1,0)]['sha256']!=archived_start
+    assert pager.materialized_snapshot()==full.to_dict()
+
+
+def test_pager_snapshot_roundtrip_and_continuation(tmp_path):
+    p=PagedRegionFieldWorld(make_runtime())
+    p.transition((0,0),'DORMANT')
+    p.transition((2,1),'UNLOADED')
+    p.transition((0,1),'BACKGROUND')
+    p.advance(.04)
+    file=tmp_path/'all-regions.json'
+    assert p.save(file)==str(file)
+    loaded=PagedRegionFieldWorld.load(file)
+    assert loaded.to_dict()==p.to_dict()
+    assert loaded.materialized_snapshot()==p.materialized_snapshot()
+    for _ in range(8):
+        assert loaded.advance(.04)==p.advance(.04)
+    assert loaded.to_dict()==p.to_dict()
+    assert not file.with_suffix('.json.tmp').exists()
+
+
+def test_corrupted_archive_checksum_is_rejected_before_any_physics():
+    pager=PagedRegionFieldWorld(make_runtime())
+    pager.transition((1,0),'UNLOADED')
+    snapshot=pager.to_dict()
+    snapshot['archived_tiles'][0]['archive']['sha256']='f'*64
+    with pytest.raises(ValueError,match='corrupted'):
+        PagedRegionFieldWorld.from_dict(snapshot)
+    assert pager.runtime.world.time==0.
+
+
+def test_stale_archive_epoch_cannot_resume_at_new_world_time():
+    pager=PagedRegionFieldWorld(make_runtime())
+    pager.transition((1,0),'DORMANT')
+    doc=pager.to_dict()
+    doc['archived_tiles'][0]['archive']['epoch_s']=1.
+    with pytest.raises(ValueError,match='stale'):
+        PagedRegionFieldWorld.from_dict(doc)
+
+
+def test_failed_cfl_rolls_back_world_paging_and_all_owner_states():
+    pager=PagedRegionFieldWorld(make_runtime())
+    pager.transition((1,0),'UNLOADED')
+    pager.transition((2,1),'DORMANT')
+    initial=pager.to_dict()
+    with pytest.raises(ValueError,match='CFL'):
+        pager.advance(10.)
+    assert pager.to_dict()==initial
+
+
+@pytest.mark.parametrize('bad',[math.nan,math.inf,-1.,True])
+def test_bad_world_timestep_is_atomic(bad):
+    pager=PagedRegionFieldWorld(make_runtime())
+    pager.transition((1,0),'UNLOADED')
+    initial=pager.to_dict()
+    with pytest.raises(ValueError):
+        pager.advance(bad)
+    assert pager.to_dict()==initial
+
+
+def test_empty_resident_set_is_disallowed_as_unimplemented_out_of_core_mode():
+    pager=PagedRegionFieldWorld(make_runtime(size=(2,1)))
+    pager.transition((0,0),'DORMANT')
+    prior=pager.to_dict()
+    with pytest.raises(ValueError,match='at least one resident'):
+        pager.transition((1,0),'UNLOADED')
+    assert pager.to_dict()==prior
+
+
+def test_unknown_region_or_mode_is_never_implicitly_initialized():
+    pager=PagedRegionFieldWorld(make_runtime())
+    prior=pager.to_dict()
+    with pytest.raises(ValueError,match='unknown region'):
+        pager.transition((51,51),'ACTIVE')
+    with pytest.raises(ValueError,match='invalid region residency'):
+        pager.transition((0,0),'SLEEP')
+    with pytest.raises(ValueError,match='region key'):
+        pager.transition((True,0),'BACKGROUND')
+    assert pager.to_dict()==prior
+
+
+def test_legacy_no_gas_runtime_pages_and_replays():
+    a=make_runtime(gas=False)
+    b=PagedRegionFieldWorld(ActiveRegionFieldWorld.from_dict(a.to_dict()))
+    b.transition((2,0),'DORMANT')
+    b.transition((1,1),'UNLOADED')
+    for _ in range(5):
+        a.advance(.02)
+        b.advance(.02)
+    assert b.materialized_snapshot()==a.to_dict()
+    assert b.to_dict()['runtime']['version']==1
+
+
+def test_paged_compressed_owners_are_not_resident_numpy_arrays():
+    pager=PagedRegionFieldWorld(make_runtime())
+    pager.transition((1,0),'DORMANT')
+    pager.transition((1,1),'UNLOADED')
+    report=pager.advance(.02)
+    assert report['residency']['active']==4
+    assert report['residency']['dormant']==1
+    assert report['residency']['unloaded']==1
+    assert report['residency']['paged_raw_tile_bytes']>0
+    assert report['residency']['paged_compressed_bytes']>0
+    assert report['residency']['physics_mode']=='all-region-exact-step-reference'
+    for key in ((1,0),(1,1)):
+        assert key not in pager.runtime.surface_tiles
+        assert key not in pager.runtime.soil_tiles
+        assert key not in pager.runtime.heat_tiles
+        assert key not in pager.runtime.gas_tiles
