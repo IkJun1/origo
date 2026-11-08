@@ -28,7 +28,7 @@ def test_invalid_action_and_failed_physic_step_preserve_original_world():
     assert fingerprint(t.sim.to_dict())==original
     assert len(t.history)==0
     assert t.last_failure['action']=='force'
-    with pytest.raises(ValueError):
+    with pytest.raises(RuntimeError,match='carbon-aware'):
         t.apply('engrave',{'id':'plant:young_tree','energy_j':1e8})
     assert fingerprint(t.sim.to_dict())==original
     assert len(t.history)==0
