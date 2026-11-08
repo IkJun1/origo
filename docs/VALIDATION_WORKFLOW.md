@@ -127,3 +127,17 @@ The full validation profile additionally checks `native_world_chrono` using `scr
 `system-a-reference-tests`는 Python 3.11/3.12/3.13의 테스트·수치
 시연을 별도로 실행합니다. Linux의 네이티브 스모크 통과만으로
 macOS ARM64나 NVIDIA CUDA, 복잡한 FEM/FSI 정밀도를 보증하지 않습니다.
+
+## v0.42 — 전 영역 연속 검증 및 실패 분석
+
+전체 실행기는 일반 물리/생태/수치/감각 테스트 외에
+`voxel_vision`, `terrain_glb`, `plant_colliders`,
+`regional_climate`, `soil_transport`, `living_world_stress`,
+`voxel_audio` 스모크를 실행합니다.
+
+동일한 Linux GitHub Actions 실행기에서는 실제 설치된
+Chrono 10, Newton, Cantera를 별도로 검증합니다. Actions의 성공은
+**Linux의 정해진 작은 테스트 장면에서 실행 가능**하다는 뜻이며,
+사용자 macOS ARM64의 SWIG 바인딩/경계나 대규모 계산·현실
+실험 정확도는 별개입니다. 실패한 작업의 로그 하단은
+Actions 콘솔에도 출력되고 전체 ZIP도 아티팩트에 보관됩니다.
