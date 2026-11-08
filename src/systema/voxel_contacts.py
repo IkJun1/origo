@@ -1,0 +1,165 @@
+"""Finite-resolution collision queries for occupancy-based solids.
+
+Each occupied voxel is a real oriented cube, not an encompassing sphere.  This
+is a reference narrow phase: one representative manifold point per body pair,
+not continuous collision detection or a professional iterative contact solver.
+Broadphase and interface use bounding spheres, but *never* use the sphere as a
+fallback collision shape for registered voxel solids.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial import cKDTree
+
+
+def rotation_matrix(quaternion):
+    """Local -> world, unit quaternion [w,x,y,z]."""
+    w, x, y, z = quaternion
+    return np.array([
+        [1 - 2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
+        [2*(x*y+z*w), 1 - 2*(x*x+z*z), 2*(y*z-x*w)],
+        [2*(x*z-y*w), 2*(y*z+x*w), 1 - 2*(x*x+y*y)],
+    ], dtype=float)
+
+
+def boundary_centers(solid):
+    """Occupied cells exposed on any of the six faces (including cavities)."""
+    # Revisional cache: the grid can contain millions of cells, while only the
+    # exposed surface participates in this reference narrowphase.
+    cache=getattr(solid,'_boundary_indices_cache',None)
+    if cache is None or cache[0]!=solid.revision:
+        eroded=ndimage.binary_erosion(solid.cells,structure=ndimage.generate_binary_structure(3,1),border_value=0)
+        indices=np.argwhere(solid.cells & ~eroded)
+        solid._boundary_indices_cache=(solid.revision,indices)
+    else:
+        indices=cache[1]
+    return solid.origin+(indices+.5)*solid.pitch
+
+
+def world_centers(body, solid):
+    return boundary_centers(solid) @ rotation_matrix(body.orientation).T + body.position
+
+
+def ground_contact(body, solid, height):
+    """Return (penetration, world contact point) for cubes against z=height."""
+    centers = boundary_centers(solid)
+    if not len(centers):
+        return None
+    rot = rotation_matrix(body.orientation)
+    projected = centers @ rot[2] + body.position[2]
+    half = solid.pitch / 2
+    low = projected - half * np.abs(rot[2]).sum()
+    index = int(np.argmin(low))
+    depth = float(height - low[index])
+    if depth <= 0:
+        return None
+    # Axis-aligned contact uses a face centre, avoiding a spurious corner torque.
+    local_corner = -np.sign(rot[2]) * (np.abs(rot[2]) > 1e-9) * half
+    point = body.position + rot @ (centers[index] + local_corner)
+    return depth, point
+
+
+def voxel_sphere_contact(box_body, solid, sphere_body):
+    """Return (depth, n, point) with normal from voxel body to sphere body."""
+    centers = boundary_centers(solid)
+    if not len(centers):
+        return None
+    rot = rotation_matrix(box_body.orientation)
+    sphere_local = rot.T @ (sphere_body.position - box_body.position)
+    half = solid.pitch / 2
+    closest = np.clip(sphere_local - centers, -half, half) + centers
+    delta = sphere_local - closest
+    squared = np.sum(delta**2, axis=1)
+    candidates = np.flatnonzero(squared < sphere_body.radius**2)
+    if not len(candidates):
+        return None
+    # Select the shallowest actual surface overlap, rather than the deepest
+    # intersecting cube in a thick wall; handle sphere centres inside a cube.
+    choices = []
+    for i in candidates:
+        distance = float(np.sqrt(squared[i]))
+        if distance > 1e-12:
+            normal = delta[i] / distance
+            depth = sphere_body.radius - distance
+            point = closest[i]
+        else:
+            to_face = half - np.abs(sphere_local - centers[i])
+            axis = int(np.argmin(to_face))
+            normal = np.zeros(3)
+            normal[axis] = 1. if sphere_local[axis] >= centers[i, axis] else -1.
+            depth = sphere_body.radius + float(to_face[axis])
+            point = sphere_local.copy()
+            point[axis] = centers[i, axis] + half * normal[axis]
+        choices.append((depth, rot @ normal, box_body.position + rot @ point))
+    return min(choices, key=lambda c: c[0])
+
+
+def _box_pair(center_a, rot_a, half_a, center_b, rot_b, half_b):
+    """15-axis separating-axis test for two oriented cubes; one contact sample."""
+    delta = center_b - center_a
+    axes = [rot_a[:,i] for i in range(3)] + [rot_b[:,i] for i in range(3)]
+    axes += [np.cross(rot_a[:,i], rot_b[:,j]) for i in range(3) for j in range(3)]
+    best_depth = float('inf')
+    best_axis = None
+    for axis in axes:
+        length = float(np.linalg.norm(axis))
+        if length < 1e-9:
+            continue
+        axis = axis / length
+        r_a = half_a * np.abs(rot_a.T @ axis).sum()
+        r_b = half_b * np.abs(rot_b.T @ axis).sum()
+        penetration = float(r_a + r_b - abs(delta @ axis))
+        if penetration <= 1e-12:
+            return None
+        if penetration < best_depth:
+            best_depth = penetration
+            best_axis = axis if delta @ axis >= 0 else -axis
+    # Approximate a contact midpoint between opposing support faces.
+    a_offset = np.where(np.abs(rot_a.T @ best_axis) > .5, np.sign(rot_a.T @ best_axis) * half_a, 0.)
+    b_offset = np.where(np.abs(rot_b.T @ best_axis) > .5, -np.sign(rot_b.T @ best_axis) * half_b, 0.)
+    point = (center_a + rot_a @ a_offset + center_b + rot_b @ b_offset) / 2
+    return best_depth, best_axis, point
+
+
+def voxel_voxel_contact(a, solid_a, b, solid_b, max_candidates=100_000):
+    """Return an approximate contact from A to B, or None for no overlap.
+
+    cKDTree prefiltering avoids quadratic cell-pair iteration for sparse solids;
+    exceeding the budget raises instead of silently substituting a fake
+    bounding-sphere collision for large deformable geometries.
+    """
+    ca = world_centers(a, solid_a)
+    cb = world_centers(b, solid_b)
+    if not len(ca) or not len(cb):
+        return None
+    ra, rb = rotation_matrix(a.orientation), rotation_matrix(b.orientation)
+    ha, hb = solid_a.pitch / 2, solid_b.pitch / 2
+    search_radius = np.sqrt(3) * (ha + hb) * (1 + 1e-10)
+    tree = cKDTree(cb)
+    count = 0
+    best = None
+    for i, center in enumerate(ca):
+        for j in tree.query_ball_point(center, search_radius):
+            count += 1
+            if count > max_candidates:
+                raise RuntimeError('voxel narrowphase candidate budget exceeded; use smaller objects or a native mesh solver')
+            contact = _box_pair(center, ra, ha, cb[j], rb, hb)
+            if contact is not None and (best is None or contact[0] > best[0]):
+                best = contact
+    return best
+
+
+def voxel_displaced_volume(body, solid, water_level):
+    """Submerged volume of occupied cubes under a horizontal water plane.
+
+    Projected cube height is exact; linear partial-fill is an explicitly
+    approximate approximation for rotated cubes. No hydrodynamic forces or
+    free-surface displacement back to the water grid are solved here.
+    """
+    if not solid.occupied:return 0.
+    rot=rotation_matrix(body.orientation)
+    projected=solid.positions() @ rot[2] + body.position[2]
+    half_height=solid.pitch/2 * np.abs(rot[2]).sum()
+    fraction=np.clip((water_level-projected+half_height)/(2*half_height),0,1)
+    return float(np.sum(fraction)*solid.cell_volume)

@@ -1,6 +1,6 @@
 # 인간시뮬레이션 — System A
 
-> **통합 개발 산출물 v0.6 / 실행 가능한 축약 다중물리 연구용 기준 구현.**
+> **통합 개발 산출물 v0.7 / 실행 가능한 축약 다중물리 연구용 기준 구현.**
 >
 > **중요:** 이 패키지는 8개 물리 분야의 일부 현상을 실제 계산하는 **연결된 CPU 레퍼런스**이며, 합의한 **현실 수준의 범용 3D 다중물리 세계가 완성되었다는 의미는 아닙니다.** `docs/STATUS.md`에 구현/검증/미구현을 구분했습니다. 아직 충족되지 않은 부분은 임의로 요구사항에서 제외하지 않았습니다.
 
@@ -25,6 +25,7 @@ uv run python scripts/run_validation.py
 
 ```bash
 uv run pytest -q
+uv run python -m systema shape-demo --out output/shape_demo
 uv run python -m systema scenarios
 uv run python -m systema demo --seconds 2 --out output/demo
 uv run python -m systema export-glb --out output/scene.glb
@@ -39,6 +40,7 @@ uv run python -m systema serve --port 8765
 | 명령 | 동작 | 결과 |
 |---|---|---|
 | `uv run python -m systema demo` | 물리·열·화학·음향·수문·전기 통합 실행 | `output/demo/{before,after}.png`, `world.json`, `report.json` |
+| `uv run python -m systema shape-demo` | 점유 복셀 접촉·형상 가공·관성·OBJ 메시 검증 | `output/shape_demo/` |
 | `uv run python -m systema scenarios` | 10개 대표 물리 행동 실험 | `output/scenarios.json` |
 | `uv run python -m systema export-glb` | 생태 환경·물체 메시 GLB 생성 | `output/scene.glb` |
 | `uv run python -m systema background --days 3650` | 10년 가상 시간 후 지연 지역 상태 갱신 | `output/background.json` |
@@ -153,3 +155,13 @@ See `docs/V04_IMPLEMENTATION.md` for the validated agent protocol fixes and cach
 - **여전히 미구현:** 기체 밀도·압력 피드백, 산소 재공급, 고체 표면의 실제 연소 전선, 발열/가스 에너지 수송, 개방 경계 및 전체 세계 통합 보존.
 
 실행: `uv run python scripts/run_validation.py` → `verification_results/` 내부 ZIP 업로드.
+
+
+## v0.7 (2026-11-08) — 점유 복셀 기반 강체 결합
+
+- 새로운 `voxel_contacts.py`: 회전된 점유 복셀의 지면·구·다른 점유 복셀 접촉(범용 삼각 메시 솔버는 아님).
+- 물체 가공/파괴/반응 후 COM·질량·관성텐서와 충돌 형상 자동 동기화; 회전 중 가공 시 debris 선운동량 장부 개선.
+- 실제 점유 체적에 기반한 부력 계산(회전된 큐브 부분 침수는 선형 근사).
+- `shape-demo`와 새 단위 테스트 17개, 고급 수치 체크 6개 추가. 실제 구현/한계는 `docs/V07_IMPLEMENTATION.md`.
+
+**전체 System A 완성이 아님:** 임의 삼각 메시 충돌, CCD, 동적 파괴·재메시, 강결합 유체-구조 연동, 세계 규모 지형 및 생태계 개체 물리는 여전히 미충족이다.

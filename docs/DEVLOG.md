@@ -87,3 +87,10 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 - `CoupledSimulator` now transfers selected reaction gas inventory into spatial gas cells without duplicate counting; tracks elements and mass across reaction + gas domain; snapshots upgraded to v3 with v1/v2 loading.
 - Added real reaction-to-flow `advanced-demo`, 6 new unit tests, 2 new advanced numeric checks.
 - Local CPU: **110/110 pytest**, **9/9 advanced numerical checks**, basic/scenario/demo pass. Native engine and realistic reacting CFD still not verified; see `docs/V06_IMPLEMENTATION.md`.
+
+
+### v0.7 (2026-11-08) — geometry/physical contact integration
+
+- Replaced the shape-bearing body's sphere narrowphase with oriented occupied-voxel ground/sphere/voxel queries. Kept conservative bounding-sphere broadphase only.
+- Added local inertia tensor, COM recentering with rigid velocity field, synchronized mutation/reactive/snapshot paths, voxel-volume buoyancy and debris momentum for rotating carving.
+- Added the shape demo and 17 tests, expanded advanced invariants to 15. Local CPU integration passed; native backends remain unverified. See `docs/V07_IMPLEMENTATION.md`.

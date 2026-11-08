@@ -86,3 +86,12 @@
 - 이류는 기존 `MAC3D.advect_density`가 셀별 유출량 CFL `≤0.9`로 세분화함. 이류→확산 1차 operator splitting.
 - 반응기에서 공간장으로 옮기는 CO₂·H₂O 등의 몰수는 `gas.moles`에서 차감 후 새 셀에 `Δn/Δx³` 추가. 총 반응기+공간장의 종별 원소 장부는 전환 전후 동일.
 - 모델 불포함: 농도 의존 유동/압력/온도, 개방 경계, 가스 엔탈피/에너지 운반, 반응 전선과 벽면 질량 전달. 정확한 물리 범위는 `docs/V06_IMPLEMENTATION.md`.
+
+
+## v0.7: 실제 점유 복셀 관성·충돌 계산
+
+- 질량: 점유 셀들의 총 유효 질량 M을 셀마다 균등 분배한다. COM은 `Σ m_i x_i / M`; 국소 관성은 중심점에 대한 평행축 정리 + 큐브 고유 관성 `m_i pitch²/6 · Identity`. 변형 후 COM을 원점으로 이동하면서 world voxels 위치·각속도 유래 속도를 보존한다.
+- 방향: unit quaternion을 R로 바꿔 `I_world=R I_local Rᵀ`, 토크는 `ω' = ω + Δt I_world⁻¹τ`로 반영. 회전 동역학의 gyroscopic torque와 각운동량 정확 보존은 미구현.
+- 점유 복셀 narrowphase: cube/sphere closest point, cube/cube 15-axis SAT + cKDTree 셀 후보, ground에 대한 회전 cube support projection. 대표 접점 한 개에서 법선 임펄스 `j_n = -(1+e)v_n / [1/m_A+1/m_B + (r_A×n)ᵀ I_A⁻¹(r_A×n) + (r_B×n)ᵀ I_B⁻¹(r_B×n)]`, 접선은 쿨롱 상한으로 제한. 위치 침투 보정은 엄밀한 에너지/각운동량 보존을 보장하지 않음.
+- 잠긴 셀 체적: 회전 cube의 Z 투영 반높이에서 partial submergence 선형 보간. 완전히 잠긴 경우 `Σ occupied pitch³`. 수면 변화와 운동량 교환 없는 일방향 정수압 근사.
+- 큰 시간 간격의 연속 충돌 검출/여러 접점 접촉 안정화는 **없는 것**으로 명시한다.

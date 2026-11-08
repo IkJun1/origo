@@ -111,3 +111,11 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 - 스냅샷 `CoupledSimulator.version=3`: `gas_fields`, `gas_source_links` 보존. 기존 v1/v2 로드 가능.
 
 **주의:** 이는 수동 종 수송 인터페이스로, 유동이 농도에 의해 변하거나 공간장 산소를 반응기에 공급하는 연성, 기체의 엔탈피 및 에너지 장부까지 완료한 것은 아닙니다. 세부 계약과 제한은 `docs/V06_IMPLEMENTATION.md` 참고.
+
+
+## v0.7 geometry-to-mechanics 동기화 계약
+
+- `World.geometry[id]`는 원본 점유 복셀, `Mechanics.voxel_shapes[id]`는 해당 객체에 대한 **동일 객체 참조**이다. 스냅샷은 Geometry를 한 번만 저장하며 역직렬화 시 매핑 복구.
+- `World.refresh_body_geometry(id)`가 기하 기반 COM, 질량, 관성 텐서, 충돌 범위/리비전을 갱신하는 **단일 통합 지점**. 형상 변경 후 직접 `body.mass/radius`만 바꾸는 패턴을 금지한다.
+- `voxel_contacts.py`가 방향 인식 OBB-voxel 접촉을 제공한다. 충돌 후보 cKDTree와 한 쌍당 대표 접점 임펄스는 참고 구현이며 네이티브 솔버 대체가 아니다.
+- 자세한 수치 한계/검증: `docs/V07_IMPLEMENTATION.md`.

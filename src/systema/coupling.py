@@ -16,6 +16,7 @@ from .ecology import AnimalController
 from .field_solvers import HeatField3D, ElectrostaticField3D, IncompressibleMAC3D
 from .reactive_objects import ReactiveObject, GASEOUS
 from .gas_transport import GasSpeciesField3D
+from .voxel_contacts import rotation_matrix, voxel_displaced_volume
 
 @dataclass
 class CouplingDiagnostics:
@@ -76,7 +77,10 @@ class CoupledSimulator:
         b=self.world.mechanics.bodies[body_id]
         if body_id in self.world.geometry:
             self.world.geometry[body_id].effective_mass_kg=parcel.condensed.mass_kg
-        b.mass=parcel.condensed.mass_kg
+        if body_id in self.world.geometry:
+            self.world.refresh_body_geometry(body_id)
+        else:
+            b.mass=parcel.condensed.mass_kg
         self.thermal[body_id].mass=b.mass
         self.reactive_objects[body_id]=parcel
 
@@ -203,19 +207,20 @@ class CoupledSimulator:
             if q:t.add_energy(q)
             self._release_gas(key)
             b=self.world.mechanics.bodies[key]
-            b.mass=max(1e-12,parcel.condensed.mass_kg)
             if key in self.world.geometry:
                 solid=self.world.geometry[key]
                 parcel.adapt_solid_geometry(solid,old_mass)
-                b.geometry_revision=solid.revision
-                if solid.occupied:
-                    pts=solid.positions()
-                    b.radius=max(solid.pitch,float(np.max(np.linalg.norm(pts,axis=1))+.866*solid.pitch))
+                if solid.occupied and parcel.condensed.mass_kg>1e-12:
+                    self.world.refresh_body_geometry(key)
+                else:
+                    b.mass=max(1e-12,parcel.condensed.mass_kg)
+            else:
+                b.mass=max(1e-12,parcel.condensed.mass_kg)
             t.mass=b.mass
             if parcel.condensed.mass_kg<=1e-12:
                 # No structural solid remains. Gas inventory is still retained
                 # in the chemical parcel for explicit future transport.
-                self.world.mechanics.bodies.pop(key,None)
+                self.world.mechanics.remove(key)
                 self.world.geometry.pop(key,None)
                 self.thermal.pop(key,None)
                 self.thermal_edges=[(a,c,g) for a,c,g in self.thermal_edges if a!=key and c!=key]
@@ -247,7 +252,10 @@ class CoupledSimulator:
             ix=int(np.floor((b.position[0]-ox)/w.dx));iy=int(np.floor((b.position[1]-oy)/w.dx))
             if not (0<=ix<w.depth.shape[0] and 0<=iy<w.depth.shape[1]):continue
             water_level=w.terrain[ix,iy]+w.depth[ix,iy]
-            force=w.sphere_buoyancy(b.radius,b.position[2],water_level)
+            if b.id in self.world.geometry:
+                force=1000.*9.80665*voxel_displaced_volume(b,self.world.geometry[b.id],water_level)
+            else:
+                force=w.sphere_buoyancy(b.radius,b.position[2],water_level)
             if force>0:
                 b.force[2]+=force
                 b.force-=min(1.,force/max(b.mass*9.80665,1e-12))*3.*b.velocity
@@ -271,8 +279,7 @@ class CoupledSimulator:
             # contain tangential history; use impulse^2/(2m_eff) as impact-work cap.
             m_eff=(a.mass*b.mass/(a.mass+b.mass)) if b is not None else a.mass
             impact_energy=min(1e7,c.impulse*c.impulse/max(2*m_eff,1e-12))
-            center=c.point-a.position
-            old=self.world.geometry[c.a].mass
+            center=rotation_matrix(a.orientation).T @ (c.point-a.position)
             removed=self.world.engrave(c.a,center,max(.02,a.radius*.25),impact_energy,toolmat.name)
             self.diagnostics.eroded_mass_kg+=removed
     def step(self,dt,mechanics_substeps=2):

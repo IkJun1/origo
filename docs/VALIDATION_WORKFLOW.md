@@ -43,3 +43,8 @@ New functionality should add its automated verification to the existing test sui
 ## v0.6 추가 검증
 
 `tests/test_gas_transport.py`가 기본 `pytest`에 자동 포함됩니다. `scripts/validate_advanced_numeric.py`에 3D 기체 종별 질량 보존과 반응기→기체 공간장 원소 보존 검증 2개가 추가되어 총 9개입니다. `advanced-demo`도 CO₂/H₂O 공간장 방출을 실행하므로 기존 원클릭 ZIP 명령 그대로 새로운 기능의 결과를 수집합니다.
+
+
+## v0.7 geometry checks
+
+The full profile now includes `shape_demo` in addition to the earlier advanced-demo checks. The same command `uv run python scripts/run_validation.py` tests all 17 new `tests/test_voxel_dynamics.py` cases, runs 15 advanced numeric checks and emits the shape demo's logs into the ZIP. The full example geometry and OBJ files remain in `output/validation_shape/` (not included in the diagnostic ZIP by default); they can be regenerated with `uv run python -m systema shape-demo`.

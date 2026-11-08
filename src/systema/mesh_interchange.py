@@ -40,6 +40,8 @@ def export_engine_scene(world:World,folder):
                 mass,com,inertia=solid.mass_properties()
                 if not np.isclose(mass,b.mass,rtol=1e-8):
                     raise ValueError(f'body {body_id} mass does not match material geometry')
+                if b.inertia_local is not None and not np.allclose(inertia,b.inertia_local,rtol=1e-8,atol=1e-12):
+                    raise ValueError(f'body {body_id} inertia is stale relative to geometry')
                 rec.update(geometry_type='triangle_mesh',mesh_file=safe,
                            local_com_m=com.tolist(),local_inertia_kg_m2=inertia.tolist(),
                            mesh_sha256=hashlib.sha256(content.encode()).hexdigest(),

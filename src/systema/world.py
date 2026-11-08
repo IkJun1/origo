@@ -14,6 +14,7 @@ from .chemistry import Mixture
 from .acoustics import Acoustics,Sound
 from .vec import v3
 from .regional_flux import RegionalFluxLedger
+from .voxel_contacts import rotation_matrix
 
 DAY=86400.
 REGION_SIZE=128.
@@ -145,34 +146,67 @@ class World:
                              event_count=len(planned),kind=disturbance.kind))
         return len(planned)
 
+    def refresh_body_geometry(self,entity):
+        """Synchronize shape, COM, mass, inertia and collision radius atomically.
+
+        The body's position is its COM; recentering a voxel solid preserves the
+        world location of every retained cell and its rigid-body velocity field.
+        Call after *every* nonempty geometric or condensed-mass revision.
+        """
+        b=self.mechanics.bodies[entity]
+        solid=self.geometry[entity]
+        if not solid.occupied or solid.mass<=0:
+            raise ValueError('cannot refresh an empty/massless geometry')
+        mass,local_com,_=solid.mass_properties()
+        if np.linalg.norm(local_com)>1e-12:
+            shift=rotation_matrix(b.orientation) @ local_com
+            b.position+=shift
+            b.velocity+=np.cross(b.angular_velocity,shift)
+            solid.origin=solid.origin-local_com
+        mass,local_com,inertia=solid.mass_properties()
+        b.mass=mass
+        b.inertia_local=inertia
+        b.geometry_revision=solid.revision
+        b.radius=max(float(np.linalg.norm(solid.positions(),axis=1).max()+np.sqrt(3)/2*solid.pitch),1e-9)
+        self.mechanics.register_voxel(entity,solid)
+
     def add_body(self,b:Body,solid=None,mixture=None):
         self.chunk_of(b.position)
         self.mechanics.add(b)
         if solid is not None:
+            if not solid.occupied or solid.mass<=0:
+                self.mechanics.remove(b.id)
+                raise ValueError('cannot add an empty solid')
             self.geometry[b.id]=solid
-            b.mass=solid.mass
-            b.geometry_revision=solid.revision
+            self.refresh_body_geometry(b.id)
         if mixture is not None:self.mixture[b.id]=mixture
         return b
     def engrave(self,entity,local_center,radius,energy_j,tool_material):
         """Energy-limited voxel wear, limited by hardness. Local coordinate contact."""
         from .materials import get_material
         solid=self.geometry[entity]
+        b=self.mechanics.bodies[entity]
+        original_mass=b.mass
+        original_pos=b.position.copy()
+        original_velocity=b.velocity.copy()
+        original_omega=b.angular_velocity.copy()
         removed=solid.removed_volume_ball(local_center,radius,energy_j,get_material(tool_material).hardness)
         if removed>0:
-            b=self.mechanics.bodies[entity]
+            if solid.mass<=0:
+                self.mechanics.remove(entity)
+                self.geometry.pop(entity)
+                removed_linear_momentum=removed*original_velocity
+            else:
+                self.refresh_body_geometry(entity)
+                # Detached material inherits the original rigid velocity
+                # field. This makes total linear momentum conservative even
+                # for rotating shapes whose COM shifts as they are carved.
+                removed_com=original_pos-(b.mass/removed)*(b.position-original_pos)
+                removed_velocity=original_velocity+np.cross(original_omega,removed_com-original_pos)
+                removed_linear_momentum=removed*removed_velocity
             debris=self.debris.setdefault(b.material,{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})
             debris['mass_kg']+=removed
-            debris['momentum_kg_m_s']=(np.asarray(debris['momentum_kg_m_s'])+removed*b.velocity).tolist()
-            if solid.mass<=0:
-                self.mechanics.bodies.pop(entity)
-                self.geometry.pop(entity)
-            else:
-                b.mass=solid.mass
-                b.geometry_revision=solid.revision
-                # conservative collision proxy encompassing all remaining voxels
-                pts=solid.positions()
-                b.radius=max(solid.pitch/2.,float(np.linalg.norm(pts,axis=1).max()+.866*solid.pitch))
+            debris['momentum_kg_m_s']=(np.asarray(debris['momentum_kg_m_s'])+removed_linear_momentum).tolist()
             self.log.append(dict(type='engrave',time=self.time,entity=entity,removed_mass=removed,energy_j=energy_j))
         return removed
     def engrave_surface(self,entity,x_m,y_m,radius_m,work_j,tool_material):
@@ -186,7 +220,14 @@ class World:
         removed=layer.scratch(x_m,y_m,radius_m,work_j,tool_material)
         if removed>0:
             self.debris.setdefault(b.material,{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})['mass_kg']+=removed
-            b.mass=max(1e-6,b.mass-removed)
+            if entity in self.geometry:
+                # The 2.5D wear surface does not reconstruct the voxel boundary;
+                # it *does* share its bulk mass ledger and inertia approximation.
+                solid=self.geometry[entity]
+                solid.effective_mass_kg=max(1e-6,solid.mass-removed)
+                self.refresh_body_geometry(entity)
+            else:
+                b.mass=max(1e-6,b.mass-removed)
             b.geometry_revision=max(b.geometry_revision,layer.revision)
             self.log.append(dict(type='surface_wear',entity=entity,time=self.time,removed_mass=removed,work_j=work_j))
         return removed
@@ -194,7 +235,7 @@ class World:
         """Reduced-order plane fracture with parcel mass/volume conservation."""
         original=self.geometry[entity];parts=original.slice_plane(point,normal,work_j)
         if not parts:return []
-        b=self.mechanics.bodies.pop(entity)
+        b=self.mechanics.remove(entity)
         self.geometry.pop(entity)
         parcel=self.mixture.pop(entity,None)
         # Surface patches are local to the original shape. They must not be
@@ -223,7 +264,9 @@ class World:
                     angular_velocity=b.angular_velocity.copy(),orientation=b.orientation.copy(),
                     radius=max(part.pitch,bound),mass=mass,material=b.material,
                     static=b.static,temperature=b.temperature,charge=b.charge*mass/total_mass)
-            self.mechanics.add(nb);self.geometry[bid]=part;out.append(bid)
+            self.mechanics.add(nb);self.geometry[bid]=part
+            self.refresh_body_geometry(bid)
+            out.append(bid)
             if parcel is not None:
                 ratio=mass/total_mass
                 self.mixture[bid]=Mixture({key:value*ratio for key,value in parcel.moles.items()},parcel.energy_j*ratio)
@@ -263,6 +306,10 @@ class World:
         x=cls(d['seed']);x.time=d['time'];x.mechanics=Mechanics.from_dict(d['mechanics'])
         x.regions={(r['x'],r['y']):Region.from_dict(r) for r in d['regions']}
         x.geometry={k:VoxelSolid.from_dict(v) for k,v in d.get('geometry',{}).items()}
+        for key in x.geometry:
+            if key not in x.mechanics.bodies:
+                raise ValueError('geometry references unknown body')
+            x.refresh_body_geometry(key)
         from .surface import SurfaceWearField
         x.surface_wear={k:SurfaceWearField.from_dict(v) for k,v in d.get('surface_wear',{}).items()}
         x.mixture={k:Mixture(**v) for k,v in d.get('mixture',{}).items()}

@@ -117,6 +117,7 @@ def main():
     if args.profile == 'full':
         cases += [
             ('advanced_demo', [sys.executable, '-m', 'systema', 'advanced-demo', '--out', 'output/validation_advanced'], 240),
+            ('shape_demo', [sys.executable, '-m', 'systema', 'shape-demo', '--out', 'output/validation_shape'], 240),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

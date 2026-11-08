@@ -14,6 +14,8 @@ from systema.world import World
 from systema.mechanics import Body
 from systema.coupling import CoupledSimulator
 from systema.geometry import VoxelSolid
+from systema.vec import v3
+from systema.voxel_contacts import world_centers, voxel_displaced_volume
 
 checks={}
 
@@ -83,4 +85,40 @@ sim.step(.05)
 final=sim.tracked_reactive_elements()
 verify('reactive_gas_total_element_error_mol',max(abs(final[k]-n) for k,n in initial.items()),1e-10)
 
-print(json.dumps(dict(version='0.2',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.7: exact local voxel inertia and shape-aware contact invariants.
+wshape=World(63)
+wshape.mechanics.gravity=v3()
+wshape.mechanics.ground_z=-100
+solid=VoxelSolid.block((.4,.2,.2),.1,'wood')
+beam=wshape.add_body(Body('beam',v3(2,2,2),material='wood'),solid)
+old_mass=beam.mass
+old_centers=world_centers(beam,solid).copy()
+removed=wshape.engrave('beam',(.15,0,0),.11,1e12,'iron')
+remaining=world_centers(beam,solid)
+max_geom_movement=max(min(np.linalg.norm(v-old_centers,axis=1)) for v in remaining)
+verify('voxel_world_coordinates_preserved_on_recenter_m',max_geom_movement,1e-10)
+verify('voxel_mass_debris_balance_kg',abs(old_mass-beam.mass-removed),1e-10)
+verify('voxel_inertia_tensor_sync_kg_m2',np.linalg.norm(beam.inertia_local-solid.mass_properties()[2]),1e-12)
+actual_volume=solid.occupied*solid.cell_volume
+verify('voxel_displacement_volume_error_m3',abs(voxel_displaced_volume(beam,solid,100.)-actual_volume),1e-12)
+
+wa=World(64)
+wa.mechanics.gravity=v3()
+wa.mechanics.ground_z=-100
+wa.add_body(Body('a',v3(2,2,2),v3(1,0,0),material='wood'),VoxelSolid.block((.2,.2,.2),.1,'wood'))
+wa.add_body(Body('b',v3(2.17,2,2),v3(-1,0,0),material='wood'),VoxelSolid.block((.2,.2,.2),.1,'wood'))
+initial_p=wa.mechanics.momentum().copy()
+wa.mechanics.step(.001)
+verify('voxel_voxel_impulse_momentum_error_kg_m_s',np.linalg.norm(wa.mechanics.momentum()-initial_p),1e-10)
+
+# Rotating erosion exports the removed parcel's velocity into the debris ledger.
+wcarve=World(65)
+stone=VoxelSolid.block((.4,.2,.2),.1,'wood')
+carved=wcarve.add_body(Body('rotor',v3(2,2,2),v3(1,2,3),material='wood',
+                           angular_velocity=v3(0,0,8)),stone)
+start_p=carved.mass*carved.velocity.copy()
+wcarve.engrave('rotor',(.15,0,0),.11,1e12,'iron')
+end_p=carved.mass*carved.velocity+np.array(wcarve.debris['wood']['momentum_kg_m_s'])
+verify('voxel_carving_total_linear_momentum_error_kg_m_s',np.linalg.norm(end_p-start_p),1e-10)
+
+print(json.dumps(dict(version='0.7',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

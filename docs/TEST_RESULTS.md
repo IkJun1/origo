@@ -125,3 +125,11 @@ Input: `verification_results_20261108T004437Z.zip`; source revision `8f5e7072b68
 - 기본 수치 검증, 10개 시나리오, `advanced-demo` 실행 성공. Demo: `gas_co2_mol≈0.0749531`, `gas_h2o_mol≈0.0624610`, `chemically_conserved_mass=true` (격자/시간·원소량·모델 설정에 종속).
 - 스냅샷 v3 저장/복원 및 동일 초기 상태 재진행 비교 통과. 일부 가스 연산은 수동 수송으로 실제 압축성 유동/연소장 물리 수렴을 검증하지는 않음.
 - 사용자 macOS 및 native Chrono/Newton/Cantera 검증은 **아직 미실시**; 다음 `verification_results/` ZIP에서 확인 필요.
+
+
+## 2026-11-08 — v0.7 개발기 로컬 테스트
+
+- 격리 CPU 사전 설치 환경: 127개 pytest 통과(이전 110개 + 17개), 기존 기본 수치 항목 통과, 고급 수치 15/15 (이전 9개 + 6개).
+- 점유복셀 narrowphase: 포괄 구 허위 충돌 제거, 구-복셀 실제 충격량, 복셀-복셀 쌍 접촉·선운동량, 회전 물체 지면 지지, COM/관성/스냅샷, 파괴 후 관절 정리, 응집물 반응 형상 변화, 체적 부력, 가공 모멘텀을 포함해 검증.
+- `shape-demo`는 형상 가공→물리 접촉→월드 저장 및 엔진 메시 내보내기를 실제 실행. PC 원클릭 `run_validation.py`의 full 프로필에도 포함.
+- **네이티브 Chrono/Newton/Cantera, CUDA/macOS 환경 테스트는 아님**. 수치 정확도의 현실 실험 데이터 비교나 대규모 성능 검증을 대신하지 않는다.
