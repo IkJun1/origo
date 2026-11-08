@@ -30,6 +30,7 @@ class SoilWaterGrid:
     capacity_m3: np.ndarray
     infiltration_m_s: float = 2e-6
     atmospheric_water_m3: float = 0.
+    hydraulic_diffusivity_m2_s: float = 0.
 
     def __post_init__(self):
         self.water_m3=np.array(self.water_m3,dtype=np.float64,copy=True)
@@ -42,10 +43,13 @@ class SoilWaterGrid:
             raise ValueError('invalid soil volume or pore capacity')
         self.infiltration_m_s=_finite_nonnegative(self.infiltration_m_s,'infiltration_m_s')
         self.atmospheric_water_m3=_finite_nonnegative(self.atmospheric_water_m3,'atmospheric_water_m3')
+        self.hydraulic_diffusivity_m2_s=_finite_nonnegative(
+            self.hydraulic_diffusivity_m2_s,'hydraulic_diffusivity_m2_s')
 
     @classmethod
     def uniform(cls, shape, dx, *, depth_m=1., porosity=.35,
-                saturation=.3, infiltration_m_s=2e-6):
+                saturation=.3, infiltration_m_s=2e-6,
+                hydraulic_diffusivity_m2_s=0.):
         if (len(shape)!=2 or any(isinstance(k,bool) or not isinstance(k,(int,np.integer))
             or k<=0 for k in shape) or int(shape[0])*int(shape[1])>1_000_000):
             raise ValueError('invalid soil grid shape')
@@ -56,7 +60,8 @@ class SoilWaterGrid:
         if dx==0 or depth_m==0 or not 0<porosity<=1 or saturation>1:
             raise ValueError('soil depth/pitch/porosity/saturation out of bounds')
         cap=np.full(tuple(shape),dx*dx*depth_m*porosity,dtype=float)
-        return cls(cap*saturation,cap,infiltration_m_s)
+        return cls(cap*saturation,cap,infiltration_m_s,0.,
+                   hydraulic_diffusivity_m2_s)
 
     @property
     def stored_water_m3(self):
@@ -91,10 +96,60 @@ class SoilWaterGrid:
         self.water_m3+=amount
         return float(amount.sum())
 
+    def lateral_diffusion(self,dt_s,dx_m,*,max_substeps=10000):
+        """Conservative 2D horizontal pore-water diffusion with zero-flux edges.
+
+        Transfers are driven by normalized pore saturation, with face storage
+        based on the smaller adjacent capacity. The explicit 4-neighbor
+        coefficient is bounded at <=0.2 per substep to prevent any source
+        becoming negative or destination exceeding its finite pore capacity.
+
+        This is a reduced saturation diffusion proxy, not Darcy-richards
+        groundwater hydraulics, unsaturated capillarity, or vertical flow.
+        """
+        dt=_finite_nonnegative(dt_s,'soil transport time')
+        dx=_finite_nonnegative(dx_m,'soil transport pitch')
+        if dx<=0 or isinstance(max_substeps,bool) or max_substeps<1:
+            raise ValueError('soil transport pitch/budget invalid')
+        if dt==0 or self.hydraulic_diffusivity_m2_s==0:
+            return 0
+        courant=self.hydraulic_diffusivity_m2_s*dt/dx**2
+        if not math.isfinite(courant):
+            raise ValueError('soil diffusion Courant number overflow')
+        n=int(math.ceil(courant/.2))
+        if n>max_substeps:
+            raise RuntimeError('soil diffusion needs too many explicit substeps')
+        strength=courant/n
+        w=self.water_m3.copy()
+        capacity=self.capacity_m3
+        for _ in range(n):
+            saturation=w/capacity
+            face_x=(strength*np.minimum(capacity[:-1],capacity[1:])*
+                    (saturation[:-1]-saturation[1:]))
+            face_y=(strength*np.minimum(capacity[:,:-1],capacity[:,1:])*
+                    (saturation[:,:-1]-saturation[:,1:]))
+            delta=np.zeros_like(w)
+            delta[:-1]-=face_x
+            delta[1:]+=face_x
+            delta[:,:-1]-=face_y
+            delta[:,1:]+=face_y
+            next_w=w+delta
+            if (not np.isfinite(next_w).all() or
+                (next_w<-1e-9).any() or (next_w>capacity+1e-9).any()):
+                raise FloatingPointError('soil transport violated finite pore volume')
+            w=next_w
+        total_before=float(self.water_m3.sum())
+        total_after=float(w.sum())
+        if not math.isclose(total_before,total_after,rel_tol=2e-12,abs_tol=1e-11):
+            raise ArithmeticError('soil transport did not conserve water')
+        self.water_m3=w
+        return n
+
     def to_dict(self):
         return dict(water_m3=self.water_m3.tolist(),capacity_m3=self.capacity_m3.tolist(),
                     infiltration_m_s=self.infiltration_m_s,
-                    atmospheric_water_m3=self.atmospheric_water_m3)
+                    atmospheric_water_m3=self.atmospheric_water_m3,
+                    hydraulic_diffusivity_m2_s=self.hydraulic_diffusivity_m2_s)
 
     @classmethod
     def from_dict(cls, data):

@@ -89,6 +89,7 @@ class CouplingDiagnostics:
     retired_gas_sensible_to_field_j:float=0.
     retired_gas_reference_to_field_j:float=0.
     soil_infiltrated_m3:float=0.
+    soil_diffusion_substeps:int=0
     plant_carbon_assimilated_kg:float=0.
     plant_water_transpired_m3:float=0.
     atmosphere_rain_m3:float=0.
@@ -380,7 +381,8 @@ class CoupledSimulator:
         return self.water
 
     def register_terrain_soil(self, *, depth_m=1., porosity=.35, saturation=.3,
-                              infiltration_m_s=2e-6):
+                              infiltration_m_s=2e-6,
+                              hydraulic_diffusivity_m2_s=0.):
         """A conserved water owner with the same XY grid as SurfaceWater."""
         if self.world.terrain is None or self.water is None:
             raise RuntimeError('enable terrain and register terrain water first')
@@ -388,7 +390,8 @@ class CoupledSimulator:
             raise ValueError('soil water grid already registered')
         soil=SoilWaterGrid.uniform(self.water.depth.shape,self.water.dx,
                                    depth_m=depth_m,porosity=porosity,
-                                   saturation=saturation,infiltration_m_s=infiltration_m_s)
+                                   saturation=saturation,infiltration_m_s=infiltration_m_s,
+                                   hydraulic_diffusivity_m2_s=hydraulic_diffusivity_m2_s)
         self.soil_water=soil
         return soil
 
@@ -1613,6 +1616,8 @@ class CoupledSimulator:
         if self.soil_water is not None:
             amount=self.soil_water.infiltrate(self.water,dt)
             self.diagnostics.soil_infiltrated_m3+=amount
+            self.diagnostics.soil_diffusion_substeps+=self.soil_water.lateral_diffusion(
+                dt,self.water.dx)
             if self.local_plants is not None:
                 flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k,
                                             insolation=self.local_insolation)
