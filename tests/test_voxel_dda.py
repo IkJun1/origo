@@ -39,7 +39,8 @@ def test_cavities_do_not_create_opaque_solid():
     solid.revision+=1
     b=Body('hollow',(0,0,2),material='wood')
     d,_,c=cast_grid_dda((0,0,2),np.array([[0,0,1],[1,0,0]]),b,solid)
-    assert np.all(np.isfinite(d))  # inside an empty tunnel, exiting through wall
+    assert not np.isfinite(d[0])  # ray along the open cavity escapes unobstructed
+    assert np.isfinite(d[1])  # lateral ray hits the real surrounding wall
 
 
 def test_large_world_slab_has_no_surface_budget_and_keeps_material():
