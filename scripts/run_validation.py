@@ -149,6 +149,7 @@ def main():
             ('sediment_terrain', [sys.executable, 'scripts/smoke_sediment_terrain.py'], 180),
             ('soil_excavation', [sys.executable, 'scripts/smoke_soil_excavation.py'], 180),
             ('snow_melt', [sys.executable, 'scripts/smoke_snow_melt.py'], 180),
+            ('proprioception', [sys.executable, 'scripts/smoke_proprioception.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

@@ -59,6 +59,14 @@ def encode_frame(frame: SensoryFrame) -> dict:
         "contact_impulses_f32_b64": base64.b64encode(contacts.tobytes()).decode("ascii"),
         "body_temperature_k": None if frame.body_temperature_k is None else _finite_float(frame.body_temperature_k, "body_temperature_k"),
     }
+    if frame.gyro_rad_s_local is not None or frame.gravity_direction_local is not None:
+        gyro=np.asarray(frame.gyro_rad_s_local,dtype=float)
+        gravity=np.asarray(frame.gravity_direction_local,dtype=float)
+        if (gyro.shape!=(3,) or gravity.shape!=(3,)
+            or not np.isfinite(gyro).all() or not np.isfinite(gravity).all()):
+            raise ValueError('nonfinite local proprioception')
+        msg['gyro_rad_s_local']=[float(x) for x in gyro]
+        msg['gravity_direction_local']=[float(x) for x in gravity]
     if len(json.dumps(msg).encode()) > MAX_MESSAGE_BYTES:
         raise ValueError("sensory frame exceeds protocol limit")
     return msg
@@ -66,11 +74,19 @@ def encode_frame(frame: SensoryFrame) -> dict:
 
 def validate_action(message: dict) -> dict:
     """Strict action schema: no hidden-state queries or arbitrary commands."""
-    if not isinstance(message, dict) or set(message) != {"protocol", "kind", "force_n", "sound"}:
+    if not isinstance(message,dict):
         raise AgentProtocolError("unexpected action fields")
-    if (type(message["protocol"]) is not int or message["protocol"] != PROTOCOL_VERSION
-            or message["kind"] != "action"):
-        raise AgentProtocolError("unsupported protocol or action")
+    protocol=message.get("protocol")
+    if protocol==1 and type(protocol) is int:
+        if set(message)!={"protocol","kind","force_n","sound"}:
+            raise AgentProtocolError("unexpected version-1 action fields")
+    elif protocol==2 and type(protocol) is int:
+        if set(message)!={"protocol","kind","force_n","force_point_local_m","sound"}:
+            raise AgentProtocolError("unexpected version-2 action fields")
+    else:
+        raise AgentProtocolError("unsupported protocol")
+    if message["kind"]!="action":
+        raise AgentProtocolError("unsupported action")
     force = message["force_n"]
     if not isinstance(force, list) or len(force) != 3:
         raise AgentProtocolError("force_n must be a 3-vector")
@@ -86,13 +102,24 @@ def validate_action(message: dict) -> dict:
             "amplitude_pa_m": _finite_float(sound["amplitude_pa_m"], "amplitude_pa_m", 0, 100),
             "duration_s": _finite_float(sound["duration_s"], "duration_s", 0.001, 10),
         }
-    return {"force_n": force, "sound": sound}
+    action={"force_n":force,"sound":sound}
+    if protocol==2:
+        local=message["force_point_local_m"]
+        if local is not None:
+            if not isinstance(local,list) or len(local)!=3:
+                raise AgentProtocolError("force_point_local_m must be a 3-vector or null")
+            local=[_finite_float(x,"local contact point",-4,4) for x in local]
+        action["force_point_local_m"]=local
+    return action
 
 
 def apply_action(port: BodyPort, action: dict) -> None:
     """Validate before mutating world; malformed actions cannot partially apply."""
     validated = validate_action(action)
-    port.apply_force(validated["force_n"])
+    if "force_point_local_m" in validated and validated["force_point_local_m"] is not None:
+        port.apply_surface_force(validated["force_n"],validated["force_point_local_m"])
+    else:
+        port.apply_force(validated["force_n"])
     if validated["sound"] is not None:
         port.produce_sound(**validated["sound"])
 
@@ -180,5 +207,6 @@ class AgentProcess:
 def observe_and_act(port: BodyPort, camera: Camera, agent: AgentProcess, **observe_options) -> dict:
     """Host-only bridge: observe via B, then apply bounded action to A."""
     action = agent.act(port.observe(camera, **observe_options))
-    apply_action(port, {"protocol": PROTOCOL_VERSION, "kind": "action", **action})
+    version=2 if "force_point_local_m" in action else PROTOCOL_VERSION
+    apply_action(port, {"protocol":version, "kind":"action", **action})
     return action

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 from .optics import Camera
 from .world import World
+from .voxel_contacts import rotation_matrix
 
 @dataclass
 class SensoryFrame:
@@ -12,6 +13,8 @@ class SensoryFrame:
     audio_pressure_pa:np.ndarray
     contact_impulses_ns:np.ndarray
     body_temperature_k:float|None
+    gyro_rad_s_local:np.ndarray|None=None
+    gravity_direction_local:np.ndarray|None=None
 
 class BodyPort:
     def __init__(self,world:World,body_id:str):
@@ -22,10 +25,44 @@ class BodyPort:
         f=np.asarray(force_xyz,dtype=float)
         if f.shape!=(3,) or not np.isfinite(f).all():raise ValueError('invalid force vector')
         b.force+=f
+    def apply_surface_force(self,force_xyz,point_local_m):
+        """Push at a real rigid sphere surface point, generating a 3D torque.
+
+        The point is expressed in the BODY frame, not unrestricted global
+        coordinates. Voxel solids require a dedicated occupied-surface
+        contact picker and explicitly cannot use this spherical approximation.
+        """
+        b=self.world.mechanics.bodies[self.id]
+        if b.static:
+            raise ValueError('immobile body cannot receive motor force')
+        if self.id in self.world.geometry:
+            raise RuntimeError('voxel bodies require exact surface application points')
+        f=np.asarray(force_xyz,dtype=float)
+        r=np.asarray(point_local_m,dtype=float)
+        if (f.shape!=(3,) or r.shape!=(3,) or not np.isfinite(f).all()
+            or not np.isfinite(r).all()):
+            raise ValueError('invalid force or attachment point')
+        distance=float(np.linalg.norm(r))
+        if not .95*b.radius<=distance<=1.05*b.radius:
+            raise ValueError('surface force must act at the physical rigid sphere boundary')
+        point_world=b.position+rotation_matrix(b.orientation)@r
+        b.apply_force_at_point(f,point_world)
+
+    def local_proprioception(self):
+        """Ideal local gyro and graviception; no global pose/ID ground truth."""
+        body=self.world.mechanics.bodies[self.id]
+        local_to_world=rotation_matrix(body.orientation)
+        gyro=local_to_world.T@body.angular_velocity
+        gravity=local_to_world.T@self.world.mechanics.gravity
+        length=float(np.linalg.norm(gravity))
+        direction=(gravity/length if length>1e-12 else np.zeros(3))
+        return gyro.copy(),direction.copy()
+
     def produce_sound(self,frequency_hz,amplitude_pa_m,duration_s):
         if frequency_hz<=0 or duration_s<=0:raise ValueError('invalid sound parameters')
         self.world.emit(self.world.mechanics.bodies[self.id].position,frequency_hz,amplitude_pa_m,duration_s)
-    def observe(self,camera:Camera,audio_duration=.05,audio_sample_rate=4000):
+    def observe(self,camera:Camera,audio_duration=.05,audio_sample_rate=4000,
+                *,include_proprioception=False):
         body=self.world.mechanics.bodies[self.id]
         rgb=camera.render(self.world.mechanics.bodies.values(),self.world.mechanics.ground_z,
                           terrain=self.world.terrain,geometry=self.world.geometry)
@@ -35,4 +72,5 @@ class BodyPort:
             geometry=self.world.geometry)
         impulses=np.array([c.impulse for c in self.world.mechanics.last_contacts if c.a==self.id or c.b==self.id],dtype=float)
         # Don't return object ids, materials, geometry, true world state, or other hidden labels.
-        return SensoryFrame(self.world.time,rgb,aud,impulses,body.temperature)
+        proprio=(self.local_proprioception() if include_proprioception else (None,None))
+        return SensoryFrame(self.world.time,rgb,aud,impulses,body.temperature,*proprio)
