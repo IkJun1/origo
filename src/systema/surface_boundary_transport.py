@@ -44,6 +44,7 @@ def exchange_surface_region_boundaries(
 
     tiles: dict[tuple[int, int], SurfaceWater] = {}
     shape: tuple[int, int] | None = None
+    seen_owner_ids = set()
     dx = 0.
     for raw, tile in grids.items():
         if (not isinstance(raw, tuple) or len(raw) != 2 or
@@ -54,8 +55,9 @@ def exchange_surface_region_boundaries(
         key = (int(raw[0]), int(raw[1]))
         if key in tiles or not isinstance(tile, SurfaceWater):
             raise ValueError('duplicate region or non-SurfaceWater owner')
-        if any(tile is old for old in tiles.values()):
+        if id(tile) in seen_owner_ids:
             raise ValueError('one surface-water owner cannot belong to two regions')
+        seen_owner_ids.add(id(tile))
         if (tile.depth.ndim != 2 or tile.depth.size == 0 or
             tile.depth.shape != tile.terrain.shape or
             not np.isfinite(tile.depth).all() or
