@@ -257,4 +257,15 @@ verify('reactive_sensible_incremental_energy_residual_j',abs(transfer_report['re
 verify('reactive_sensible_element_conservation_error_mol',transfer_report['maximum_element_error_mol'],1e-10)
 assert transfer_report['co2_released_mol']>0 and transfer_report['chemical_source_j']>0
 
-print(json.dumps(dict(version='0.11',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+
+# v0.12: reaction potential is converted, not an external heat source;
+# fusion enthalpy carries exchanged heat across the ice/water plateau.
+from systema.thermochemical_demo import run as thermochemical_demo
+tr=thermochemical_demo('output/validation_thermochemical_numeric')
+verify('thermochemical_closed_energy_error_j',abs(tr['closed_subsystem_energy_error_j']),1e-7)
+verify('thermochemical_reference_conversion_error_j',abs(tr['conversion_error_j']),1e-7)
+verify('thermochemical_fusion_temperature_error_k',abs(tr['water_temp_k']-273.15),1e-8)
+verify('thermochemical_max_element_error_mol',tr['max_element_error_mol'],1e-10)
+assert tr['sensible_heat_generated_j']>0 and 0<tr['water_ice_fraction']<1
+
+print(json.dumps(dict(version='0.12',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

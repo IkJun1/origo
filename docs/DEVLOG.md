@@ -121,3 +121,11 @@ Applied v0.3 workstation regression patch, strengthened agent pipe lifecycle, re
 ### v0.11 (2026-11-08) — reactive parcel/grid sensible-energy ownership
 
 User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 command passes, native extras absent. Added opt-in paired energy transfer across moving voxel surface O₂ uptake/return and reaction-product release, parcel reduced thermal capacity including gas inventory, chemical source separation and global-to-linked-subsystem energy diagnostics; snapshot v7, new demo and regressions. Includes `docs/V11_IMPLEMENTATION.md`. This is not total-world energy conservation.
+
+
+### v0.12 (2026-11-08) — thermochemical reference + fusion energy
+- User v0.11 macOS `verification_results_20261108T021551Z.zip`: 169 pytest passed, 11 basic, 34 advanced numeric, 11 runner tasks passed; Chrono/Newton/Cantera skipped. No reported regression.
+- Added fitted (NOT experimentally calibrated) species reference energies, checked against all reference reaction heat coefficients; existing `Q_reaction` classified as internal potential-to-sensible conversion rather than an additional source for the combined subsystem ledger.
+- Added implicit conservative heat transfer to the existing `PhaseWater` fusion plateau, opt-in coupled ownership, reference potential + sensible + fusion tally, snapshot v8 and v1–v7 reading.
+- Fixed the in-memory chemical Mixture dict alias after ReactiveObject snapshot roundtrips. Added standalone `thermochemical-demo`, dedicated tests and advanced numeric invariants.
+- Next priority: eliminate untracked energy at complete solid consumption and generalize chemical/phase owner bookkeeping; temperature-dependent heat capacity, vaporization/condensation and real EOS remain unimplemented.

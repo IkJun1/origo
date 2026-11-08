@@ -7,7 +7,7 @@ import math,json
 from pathlib import Path
 import numpy as np
 from .world import World
-from .thermal import ThermalNode,conduct,radiate,convection
+from .thermal import ThermalNode,PhaseWater,conduct,radiate,convection
 from .chemistry import Mixture,Reactor
 from .fluids import SurfaceWater
 from .electromagnetism import DCCircuit
@@ -20,6 +20,9 @@ from .voxel_contacts import rotation_matrix, voxel_displaced_volume
 from .surface_coupling import SurfaceExchangeLink, exposed_face_area_by_cell, release_fraction
 from .mixture_thermal import MixtureThermalLink, MOLAR_CV_J_MOL_K, mixture_capacity_density, transport_mixture_heat
 from .reactive_sensible import ReactiveSensibleLink, parcel_capacity_j_k, transfer_gas_sensible
+from .energy_reference import (chemical_energy_parcel, chemical_energy_gas_field,
+                               validate_reference_reactions)
+from .phase_exchange import exchange_phase_water
 
 @dataclass
 class CouplingDiagnostics:
@@ -44,6 +47,8 @@ class CouplingDiagnostics:
     reactive_sensible_into_grid_j:float=0.
     reactive_sensible_from_grid_j:float=0.
     reactive_sensible_energy_residual_j:float=0.
+    reference_reaction_conversion_error_j:float=0.
+    phase_water_transfer_j:float=0.
 
 class CoupledSimulator:
     """All 8 named physics domains have interfaces. Body dynamics are World-owned.
@@ -81,6 +86,9 @@ class CoupledSimulator:
         self.thermal_buoyancy_links:list[tuple[str,str,float,float]]=[]
         self.mixture_thermal_links:list[MixtureThermalLink]=[]
         self.reactive_sensible_links:list[ReactiveSensibleLink]=[]
+        self.reference_energy_enabled=False
+        self.phase_water:dict[str,PhaseWater]={}
+        self.phase_water_links:list[tuple[str,str,float]]=[]  # body, water-id, conductance
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -323,7 +331,8 @@ class CoupledSimulator:
 
         Requires an existing surface exchange and composition-aware mixture heat
         link. Only the *tracked* parcel condensed matter and gas species and the
-        selected MAC heat field are covered. No chemical formation/latent energy.
+        selected MAC heat field are covered; an independent opt-in reference
+        potential and PhaseWater reservoir can extend the energy ledger.
         """
         surface = next((s for s in self.surface_exchange_links if s.body_id == body_id), None)
         mixture = next((m for m in self.mixture_thermal_links if m.flow_id == flow_id), None)
@@ -339,6 +348,71 @@ class CoupledSimulator:
         link = ReactiveSensibleLink(body_id,flow_id,mixture.heat_field_id)
         self.reactive_sensible_links.append(link)
         return link
+
+    def enable_reactive_reference_energy(self):
+        """Opt into the fitted chemical reference ledger for this reactor.
+
+        Existing reaction heat is an internal chemical-to-sensible conversion;
+        this adds no heat source, only compatibility checks and diagnostics.
+        """
+        if not self.reactive_sensible_links:
+            raise ValueError('reference energy requires a reactive sensible link')
+        validate_reference_reactions(self.reactor.reactions)
+        self.reference_energy_enabled=True
+
+    def register_phase_water(self, name, water:PhaseWater):
+        if not isinstance(name,str) or not name or name in self.phase_water:
+            raise ValueError('invalid or duplicate phase water name')
+        if not isinstance(water,PhaseWater) or not math.isfinite(water.mass) or water.mass<=0 or not math.isfinite(water.enthalpy_j) or not math.isfinite(water.temp_k) or water.temp_k<=0:
+            raise ValueError('invalid phase water reservoir')
+        self.phase_water[name]=water
+        return water
+
+    def link_phase_water(self, body_id, water_id, conductance_w_k):
+        """Connect a lumped body to a single fusion enthalpy reservoir."""
+        g=float(conductance_w_k)
+        if body_id not in self.thermal or water_id not in self.phase_water:
+            raise ValueError('missing phase-water body or reservoir')
+        if not math.isfinite(g) or g<0:
+            raise ValueError('invalid phase conductance')
+        if any(water_id==wid for _,wid,_ in self.phase_water_links):
+            raise ValueError('phase-water reservoir already linked')
+        self.phase_water_links.append((body_id,water_id,g))
+
+    def _phase_water_step(self,dt):
+        for body_id,water_id,g in self.phase_water_links:
+            node=self.thermal[body_id]
+            reactive=next((lk for lk in self.reactive_sensible_links if lk.body_id==body_id),None)
+            cap=None
+            if reactive is not None:
+                mixture=next(m for m in self.mixture_thermal_links if m.flow_id==reactive.flow_id)
+                cap=parcel_capacity_j_k(self.reactive_objects[body_id],node.heat_capacity,mixture)
+            moved=exchange_phase_water(node,self.phase_water[water_id],g,dt,body_capacity_j_k=cap)
+            self.diagnostics.phase_water_transfer_j+=moved
+            if body_id in self.world.mechanics.bodies:
+                self.world.mechanics.bodies[body_id].temperature=node.temp_k
+
+    def tracked_reactive_reference_energy_j(self):
+        """Chemical reference potential of linked reactive parcels and fields."""
+        if not self.reference_energy_enabled:
+            raise ValueError('reference energy ledger is not enabled')
+        bodies={link.body_id for link in self.reactive_sensible_links}
+        flows={link.flow_id for link in self.reactive_sensible_links}
+        return (sum(chemical_energy_parcel(self.reactive_objects[b]) for b in bodies)
+                +sum(chemical_energy_gas_field(self.gas_fields[f]) for f in flows))
+
+    def tracked_reactive_thermochemical_energy_j(self):
+        """Sensible + chemical reference + attached fusion enthalpy, J.
+
+        PhaseWater uses a 273.15 K ice reference, unlike 0 K sensible energy.
+        This additive reference difference does not affect conservation.
+        Untracked matter, external baths and pressure work are excluded.
+        """
+        result=(self.tracked_reactive_sensible_energy_j()
+                +self.tracked_reactive_reference_energy_j())
+        bodies={link.body_id for link in self.reactive_sensible_links}
+        return result+sum(self.phase_water[wid].enthalpy_j for body,wid,_ in self.phase_water_links
+                          if body in bodies)
 
     def _linked_reactive_sensible_step(self, body_id, surface_link, areas, dt, mixture_link):
         """Closed sensible-energy transfer during one chemical reaction step."""
@@ -375,8 +449,15 @@ class CoupledSimulator:
         node.temp_k = own_energy / parcel_capacity_j_k(parcel,node.heat_capacity,mixture_link)
         if not math.isfinite(node.temp_k) or node.temp_k <= 0:
             raise FloatingPointError('invalid equilibrated reactive temperature')
+        reference_before = chemical_energy_parcel(parcel) if self.reference_energy_enabled else 0.
         events = parcel.step(node.temp_k,dt,self.reactor)
         heat_source = sum(e.energy_j for e in events)
+        if self.reference_energy_enabled:
+            potential_drop=reference_before-chemical_energy_parcel(parcel)
+            residual=potential_drop-heat_source
+            if not math.isclose(potential_drop,heat_source,abs_tol=1e-7,rel_tol=1e-10):
+                raise ArithmeticError('reaction heat disagrees with chemical reference potential')
+            self.diagnostics.reference_reaction_conversion_error_j+=residual
         self.diagnostics.chemical_events += len(events)
         self.diagnostics.reaction_heat_j += heat_source
         to_grid_heat = heat_source * surface_link.heat_fraction if areas else 0.
@@ -764,11 +845,13 @@ class CoupledSimulator:
         self._circuit_step(dt)
         self._water_step(dt)
         self._thermal_step(dt*.5)
+        self._phase_water_step(dt*.5)
         self._field_step(dt)
         self._chemical_step(dt)
         self._gas_transport_step(dt)
         self._gas_heat_step(dt)
         self._buoyancy_step(dt)
+        self._phase_water_step(dt*.5)
         self._thermal_step(dt*.5)
         self._fluid_forces(dt)
         self._charged_body_forces()
@@ -785,7 +868,7 @@ class CoupledSimulator:
         self.diagnostics.steps+=1
         return self.diagnostics
     def to_dict(self):
-        return dict(version=7,world=self.world.to_dict(),
+        return dict(version=8,world=self.world.to_dict(),
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -809,11 +892,14 @@ class CoupledSimulator:
             gas_heat_links=[list(link) for link in self.gas_heat_links],
             thermal_buoyancy_links=[list(link) for link in self.thermal_buoyancy_links],
             mixture_thermal_links=[link.to_dict() for link in self.mixture_thermal_links],
-            reactive_sensible_links=[link.to_dict() for link in self.reactive_sensible_links])
+            reactive_sensible_links=[link.to_dict() for link in self.reactive_sensible_links],
+            reference_energy_enabled=self.reference_energy_enabled,
+            phase_water={k:vars(v) for k,v in self.phase_water.items()},
+            phase_water_links=[list(link) for link in self.phase_water_links])
     @classmethod
     def from_dict(cls,d):
         from .electromagnetism import Resistor
-        if d.get('version',1) not in (1,2,3,4,5,6,7):raise ValueError('unsupported coupled snapshot')
+        if d.get('version',1) not in (1,2,3,4,5,6,7,8):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
@@ -859,6 +945,12 @@ class CoupledSimulator:
             x.link_reactive_sensible_energy(link['body_id'],link['flow_id'])
             if x.reactive_sensible_links[-1].heat_field_id != link['heat_field_id']:
                 raise ValueError('reactive sensible snapshot heat field mismatch')
+        for water_id,water_data in d.get('phase_water',{}).items():
+            x.register_phase_water(water_id,PhaseWater(**water_data))
+        for body,water_id,g in d.get('phase_water_links',[]):
+            x.link_phase_water(body,water_id,g)
+        if d.get('reference_energy_enabled',False):
+            x.enable_reactive_reference_energy()
         return x
     def save(self,path):
         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True)

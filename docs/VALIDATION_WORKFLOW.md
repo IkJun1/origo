@@ -68,3 +68,8 @@ The full validator now runs `surface_demo` (logs in `logs/surface_demo.log`) alo
 ### v0.11
 
 The default **full** profile also runs `reactive-energy-demo`, examining the opt-in gas/parcel energy ownership and recording its report under `output/validation_reactive_energy`. Recommended PC command remains `uv run python scripts/run_validation.py`. Output ZIP stays inside `verification_results/`.
+
+
+### v0.12
+
+기존 명령 `uv run python scripts/run_validation.py`은 `thermochemical_demo`도 실행하여 **12개 기본 실행 작업**과 별도의 선택적 네이티브 검사 3개를 수행한다. 신규 단위 테스트에는 화학 기준에너지/반응열 중복 방지, 물의 잠열 평탄부, 메모리 스냅샷 독립성, v7→v8 이어 실행 검증이 포함된다. 고급 수치 검증은 **38개** 항목이다. 생성된 ZIP은 이전과 같이 `verification_results/`에 저장된다.

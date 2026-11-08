@@ -84,7 +84,7 @@ def test_reactive_gas_snapshot_roundtrip_and_continuation(tmp_path):
     saved = tmp_path / 'gas_world.json'
     sim.save(saved)
     loaded = CoupledSimulator.load(saved)
-    assert loaded.to_dict()['version'] == 7
+    assert loaded.to_dict()['version'] == 8
     assert loaded.gas_source_links == sim.gas_source_links
     assert loaded.tracked_reactive_mass_kg() == pytest.approx(sim.tracked_reactive_mass_kg())
     assert loaded.tracked_reactive_elements() == pytest.approx(sim.tracked_reactive_elements())
@@ -136,4 +136,4 @@ def test_previous_v2_snapshot_still_loads_without_gas_fields():
     data.pop('gas_source_links')
     loaded = CoupledSimulator.from_dict(data)
     assert not loaded.gas_fields
-    assert loaded.to_dict()['version'] == 7
+    assert loaded.to_dict()['version'] == 8

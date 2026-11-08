@@ -123,3 +123,10 @@ The chemical reaction itself follows the previous simplified temperature-trigger
 ## v0.11 reactive sensible-energy ownership
 
 Opt-in mixture/surface chemistry: for each transferred species, `Δn` mol with constant `cv` and source temperature `T_src`, the recipient receives `ΔU = Δn cv T_src` and the sender loses the same energy; gas-cell temperature is recomputed from the updated inventory-weighted sensible heat capacity. Reduced lumped parcel heat capacity `C = m_condensed c_solid + Σn_s cv_s`. Reaction energy `Q_chem` is an explicit source, not separately calibrated formation enthalpy. In a closed/thermally isolated test, `U_parcel,end + U_grid,end - U_parcel,start - U_grid,start - ΣQ_chem ≈ 0`. Ambient convection/radiation and external work/flux must be added separately for a full-world law.
+
+
+## v0.12: 반응열의 기준 에너지 변환 및 물의 융해 엔탈피
+
+- 축약 반응의 `Σn_i e_i`는 실측 표준 형성 엔탈피가 아니라 지정된 기존 `Q_reaction`과 일치하는 *유효 화학 기준 에너지*이다. 닫힌 반응 하위계에서 `ΔU_sensible + ΔU_ref + ΔH_fusion ≈ 0`; 감열에 이미 들어간 `Q_reaction`을 총 에너지 계산에서 추가 열원으로 다시 더하지 않는다.
+- `PhaseWater`의 에너지 원점은 `T=273.15K` 고체(얼음)로, 양의 엔탈피 `0..334000*m` 구간은 273.15K 융해 평탄부. 반응체 감열은 0K 기준의 `C*T`이므로 절대 원점은 달라도 변화분의 보존식은 성립한다.
+- `exchange_phase_water`는 `q = GΔt(T_body,after − T_water,after)`를 단조 이분 탐색으로 계산한다. 물체는 `−q`, 물 저장소는 `+q`를 받으며, 반응체의 유효 용량에는 보유 기체의 `n_i cᵥ,i`까지 포함한다. 정압 일, 유동 열교환, 증발과 공간적 고체-액체 계면은 미지원.

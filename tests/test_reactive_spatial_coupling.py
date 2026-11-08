@@ -158,7 +158,7 @@ def test_coupled_oxygen_thermal_snapshot_restart(tmp_path):
     p = tmp_path / 'coupled.json'
     sim.save(p)
     replay = CoupledSimulator.load(p)
-    assert replay.to_dict()['version'] == 7
+    assert replay.to_dict()['version'] == 8
     assert replay.oxygen_links == sim.oxygen_links
     assert replay.reaction_heat_links == sim.reaction_heat_links
     assert replay.tracked_reactive_elements() == pytest.approx(sim.tracked_reactive_elements())
@@ -179,7 +179,7 @@ def test_v3_snapshot_compatible_with_v4_loader_without_new_links():
     for name in ('oxygen_links', 'reaction_heat_links'):
         state.pop(name)
     loaded = CoupledSimulator.from_dict(state)
-    assert loaded.to_dict()['version'] == 7
+    assert loaded.to_dict()['version'] == 8
     assert loaded.oxygen_links == []
     assert loaded.reaction_heat_links == []
 

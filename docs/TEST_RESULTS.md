@@ -166,3 +166,12 @@ v0.9 isolated CPU local tests: **150/150 pytest**, **27/27 advanced numerical ch
 ## 2026-11-08 PC validation v0.10 and v0.11 isolated CPU verification
 
 User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab4038e9b2eb701bced852` (macOS arm64): **161 passed/0 skipped pytest; 11/11 basic, 31/31 advanced numeric, 10/10 commands; native Chrono/Newton/Cantera skipped (not installed)**. No reported failure. v0.11 local verification: **169 pytest passing**, **34/34 advanced numeric**, **11/11 executed validation commands**; new reactive energy demo total-energy-source residual ~1.8e-9 J and element residual ~2.8e-14 mol. No native engine run or external physical-accuracy validation performed in v0.11 local environment.
+
+## 2026-11-08 — 사용자 macOS v0.11 ZIP 및 v0.12 로컬 개발 검증
+
+- 입력: `verification_results_20261108T021551Z.zip` / `a537810b4009c96ecc759214bbcd5279e7d5f248` (macOS arm64, Python 3.13.5, NumPy 2.5.4, SciPy 1.18.1). 단위 테스트 **169/169**, 기본 수치 **11/11**, 고급 수치 **34/34**, 종합 실행 **11/11** 모두 통과. 오류 0건. Chrono/Newton/Cantera 패키지는 미설치로 미실행(3 skipped).
+- 추가 기능: 유한 반응망에 맞춘 화학 기준에너지(표준 생성 엔탈피가 **아님**), 화학→감열 전환 장부, 물의 융해/응고 잠열을 담는 별도 집중 저장소와 암시적 전도, 스냅샷 v8, 인메모리 화학종 dict alias 수정.
+- 격리 CPU 로컬: `PYTHONPATH=src uv run --no-project python scripts/run_validation.py --skip-native` → **12/12 명령 pass**, **181/181 pytest**, **11/11 기본 수치**, **38/38 고급 수치**, 시나리오·demo 모두 통과. `verification_results/` ZIP 생성.
+- `thermochemical-demo`: `Δ(U_sensible+U_reference+H_fusion)≈7.45e-9 J`, 내부 반응 전환 잔차 약 `7.67e-10 J`, 수분 융해 온도 `273.15 K`, 최대 원소량 잔차 약 `2.84e-14 mol`.
+- 위 오차는 작은 **격리된 축약 하위계**의 숫자 재현성일 뿐, 표준 열역학 물성·정밀 연소·세계 규모의 에너지 보존 또는 네이티브 엔진 신뢰도를 인증하지 않는다.
+- 사용자 macOS v0.12와 네이티브 엔진의 실제 실행은 아직 수행하지 않았다.

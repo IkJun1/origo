@@ -73,10 +73,11 @@ class ReactiveObject:
             solid.revision+=1
         solid.effective_mass_kg=after
     def to_dict(self):
-        return dict(condensed=dict(moles=self.condensed.moles,energy_j=self.condensed.energy_j),
-                    gas=dict(moles=self.gas.moles,energy_j=self.gas.energy_j),
+        return dict(condensed=dict(moles=dict(self.condensed.moles),energy_j=self.condensed.energy_j),
+                    gas=dict(moles=dict(self.gas.moles),energy_j=self.gas.energy_j),
                     energy_released_j=self.energy_released_j,total_reaction_extent_mol=self.total_reaction_extent_mol)
     @classmethod
     def from_dict(cls,d):
-        return cls(Mixture(**d['condensed']),Mixture(**d['gas']),
+        return cls(Mixture(moles=dict(d['condensed']['moles']),energy_j=d['condensed'].get('energy_j',0.)),
+                   Mixture(moles=dict(d['gas']['moles']),energy_j=d['gas'].get('energy_j',0.)),
                    d.get('energy_released_j',0.),d.get('total_reaction_extent_mol',0.))

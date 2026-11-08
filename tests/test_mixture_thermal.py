@@ -76,7 +76,7 @@ def test_snapshot_restart_and_legacy_compatibility():
     sim,_,_,_=make_sim()
     sim.step(.01)
     stored=copy.deepcopy(sim.to_dict())
-    assert stored['version']==7
+    assert stored['version']==8
     assert len(stored['mixture_thermal_links'])==1
     restarted=CoupledSimulator.from_dict(stored)
     assert restarted.mixture_thermal_links==sim.mixture_thermal_links
@@ -88,7 +88,7 @@ def test_snapshot_restart_and_legacy_compatibility():
     legacy=copy.deepcopy(stored);legacy['version']=5;legacy.pop('mixture_thermal_links')
     read_old=CoupledSimulator.from_dict(legacy)
     assert read_old.mixture_thermal_links==[]
-    assert read_old.to_dict()['version']==7
+    assert read_old.to_dict()['version']==8
 
 
 def test_mixture_link_incompatible_with_fixed_capacity_mode_and_bad_grid():

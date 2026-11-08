@@ -213,3 +213,18 @@ uv run python scripts/run_validation.py
 - 산소 인출/반환, 생성물 배출, 화학 반응열 분배 후 반응 물체와 공간 열장 사이의 축약 감열 보존 잔차를 계산한다.
 - 새 명령: `uv run python -m systema reactive-energy-demo`. 기본 전체 검증: `uv run python scripts/run_validation.py`. 결과 ZIP은 `verification_results/`에 생성한다.
 - **전역 에너지 보존 또는 현실 연소 CFD 완료 아님.** 고체·기체 내부 즉시 열평형, 상수 열용량과 지정 반응열을 사용하는 선택적 축약 모드이며 형성 엔탈피, 잠열, 압력일, 압축성 유동은 미구현. `docs/V11_IMPLEMENTATION.md` 참고.
+
+
+## v0.12: 기준 화학에너지와 물의 융해 잠열 (2026-11-08)
+
+- `enable_reactive_reference_energy()`를 명시적으로 활성화하면, 기존 유한 화학 반응의 지정 반응열이 *화학 기준에너지 → 감열* 변환에 해당하는지 검사한다. **중복 열원을 추가하지 않는다.**
+- `register_phase_water()` 및 `link_phase_water()`는 반응 물체 또는 일반 열 물체와 얼음/물 융해 저장소 사이의 엔탈피 보존형 전도를 제공한다. 스냅샷 v8, 기존 v1~v7 읽기.
+- 화학종 몰수의 인메모리 스냅샷 딕셔너리 공유 버그 수정. 신규 `thermochemical-demo`와 단위·고급 수치·원클릭 검증 통합.
+- **중요:** 유효 화학에너지는 기존 축약 반응열에 맞춰진 장부용 기준값이지 실측 형성 엔탈피가 아니며, PhaseWater는 실제 복셀 구조·증발과 연결되지 않은 0°C 융해 모델이다. 전체 에너지 보존이나 현실의 연소·상변화 CFD가 완성된 것은 아니다.
+
+```bash
+uv run python -m systema thermochemical-demo --out output/thermochemical_demo
+uv run python scripts/run_validation.py
+```
+
+상세 범위: `docs/V12_IMPLEMENTATION.md`.
