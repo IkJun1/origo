@@ -33,6 +33,7 @@
 **W04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 청크 간 원자적 물량 거래 및 수동 확산 계획 — `tests/test_region_transport.py`
 - [x] **부분 구현·검증:** 실제 토양수·지표수 저장소를 사용한 인접 활성 청크 수송 및 두 수문 도메인 원자적 커밋 — `tests/test_active_region_water.py`
+- [x] **부분 구현·검증:** 물·열 3종 소유자 동시 후보 실행/총량 감사 및 해석해 시간 수렴 검사 — `tests/test_active_region_fields.py`
 - [x] **부분 구현·검증:** 3D 열장 간 공통 면 전도, 에너지 보존, CFL 및 롤백 — `tests/test_heat_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
@@ -107,6 +108,7 @@
 **F03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 한정 대기·표면·토양수 보존형 순환과 확산 — `tests/test_water_cycle.py`
 - [x] **부분 구현·검증:** 실제 토양수 격자 포화도 경계 이동과 지표수 수면/지형에 의한 중력 경계 이동 — `tests/test_soil_boundary_transport.py` 및 `tests/test_surface_boundary_transport.py`
+- [x] **부분 구현·검증:** 지표수 경계 수면 CFL 및 중력 위치에너지 비증가 검사 — `tests/test_surface_boundary_transport.py`
 - [x] **부분 구현·검증:** 표면·토양 경계 수송의 통합 보존량과 원자적 실패 복원 — `tests/test_active_region_water.py`
 - [ ] **최종 게이트 미충족:** 지하수 수두 기반 유동·청크 물리 경계·현실 교정
 
@@ -128,6 +130,7 @@
 
 **T03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 충돌 소산·그리퍼 감쇠·외부 모터 일 측정 — `tests/test_contact_energy.py`
+- [x] **부분 구현·검증:** 수문 경계 이동 중 손실된 중력 위치에너지를 미해결 소산으로 진단 — `tests/test_surface_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 실제 소산열/변형에너지로의 닫힌 거래
 
 **T04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -235,6 +238,7 @@
 **I01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 다중솔버 CPU 후보 실행·부분 보존량 확인·실패 원본 유지 — `tests/test_transaction_batch.py`
 - [x] **부분 구현·검증:** 지표수·토양수 청크 경계의 단일 후보 상태 검증 후 동시 커밋 — `tests/test_active_region_water.py`
+- [x] **부분 구현·검증:** 지표수·토양수·열장 세 도메인의 전체 원자적 커밋/롤백 — `tests/test_active_region_fields.py`
 - [ ] **최종 게이트 미충족:** 모든 네이티브 포함 전역 상태·질량/열/화학 거래
 
 **I02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -254,6 +258,7 @@
 - 인접 활성 청크 간 물·열 이동: `src/systema/soil_boundary_transport.py`, `surface_boundary_transport.py`, `heat_boundary_transport.py`.
 - 지표수·토양수의 동일 후보 검증/원자적 확정: `src/systema/active_region_water.py`.
 - 검증: `tests/test_soil_boundary_transport.py`, `tests/test_surface_boundary_transport.py`, `tests/test_active_region_water.py`, `tests/test_heat_boundary_transport.py`.
+- 추가: `active_region_fields.py`에서 세 도메인 공통 트랜잭션; `scripts/validate_region_boundaries.py`로 해석해/시간 수렴/물·열 보존 및 지표수 중력 위치에너지 확인.
 - 한계: 독립적으로 생성된 ACTIVE 타일 입력을 수용하며, World 전역의 자동 휴면/재활성화·장기 청크 사건/수두·3D 자유수면/화학 열 강결합까지 완료한 것은 아님. **최종 48개 승인은 계속 미완료.**
 
 ## 10개 통합 실험의 상태
