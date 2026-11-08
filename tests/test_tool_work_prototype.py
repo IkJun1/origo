@@ -1,5 +1,6 @@
 """World tool interaction changes actual geometry, mass, RGB and audio."""
 import pytest
+import numpy as np
 from systema.prototype import create_living_prototype
 from systema.tool_work_prototype import workpiece_face_point,run_tool_work
 from systema.voxel_contacts import exposed_voxel_surface_point
@@ -10,8 +11,9 @@ def test_tool_point_is_on_actual_exposed_workpiece_face():
     sim=create_living_prototype()
     solid=sim.world.geometry['log']
     point=workpiece_face_point(solid)
-    assert exposed_voxel_surface_point(solid,point-solid.pitch*.5*(0,0,0)) is False or point.shape==(3,)
     assert point.shape==(3,)
+    assert np.any(np.all(np.isclose(solid.positions(),point),axis=1))
+    assert point[1]==pytest.approx(solid.positions()[:,1].min())
 
 
 def test_carving_changes_real_mass_rgb_audio_and_survives_snapshot(tmp_path):
