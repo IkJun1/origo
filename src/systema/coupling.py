@@ -98,6 +98,7 @@ class CouplingDiagnostics:
     terrain_excavated_mass_kg:float=0.
     terrain_placed_mass_kg:float=0.
     terrain_excavation_work_j:float=0.
+    terrain_contact_excavations:int=0
     snow_accumulated_m3:float=0.
     snow_melted_m3:float=0.
     plant_carbon_assimilated_kg:float=0.
@@ -123,6 +124,7 @@ class CoupledSimulator:
         self.soil_water:SoilWaterGrid|None=None
         self.local_plants:PlantPopulation|None=None
         self.plant_colliders:dict[str,PlantColliderLink]={}
+        self.terrain_impact_params:dict|None=None
         self.hydrologic_cycle:HydrologicCycle|None=None
         self.regional_climate:RegionalClimateBoundary|None=None
         self.local_insolation=1.
@@ -468,7 +470,12 @@ class CoupledSimulator:
         tool=get_material(tool_material)
         soil=get_material('soil')
         ratio=min(1.,tool.hardness/max(soil.hardness,1.))
-        energy_limited_volume=work*soil.specific_wear*ratio
+        # Quasi-static shear resistance has dimensions Pa = J/m^3.
+        # The pre-existing abrasion coefficient specific_wear (m^3/J)
+        # represented high-energy surface wear, NOT loose soil digging.
+        # A reference factor of 2 represents nonideal cutting/shear work.
+        resistance_j_m3=max(1.,2.*soil.yield_strength)
+        energy_limited_volume=work*ratio/resistance_j_m3
         if not math.isfinite(energy_limited_volume):
             raise ValueError('terrain removal energy budget is not finite')
         i,j=np.indices(layer.bed_m3.shape)
@@ -500,6 +507,64 @@ class CoupledSimulator:
         self.diagnostics.terrain_excavation_work_j+=work*(volume/energy_limited_volume)
         self._refresh_mobile_terrain()
         return removed
+
+    def enable_terrain_impact_excavation(self, *, min_impact_speed_m_s=.5,
+                                         dissipated_energy_fraction=.25):
+        """Opt into CPU contact-driven loose soil disturbance.
+
+        Ground impact energy is bounded by BOTH normal impulse energy and
+        available preimpact translational kinetic energy. It is NOT measured
+        fracture work. No excavation occurs for resting contact, snow, bedrock
+        or unsupported native impacts.
+        """
+        self._mobile_soil()
+        speed=float(min_impact_speed_m_s)
+        fraction=float(dissipated_energy_fraction)
+        if (not math.isfinite(speed) or speed<=0 or
+            not math.isfinite(fraction) or not 0<fraction<=1):
+            raise ValueError('invalid impact excavation threshold or energy fraction')
+        self.terrain_impact_params=dict(
+            min_impact_speed_m_s=speed,
+            dissipated_energy_fraction=fraction)
+        return dict(self.terrain_impact_params)
+
+    def _terrain_contact_excavation(self,contacts):
+        params=self.terrain_impact_params
+        if params is None:
+            return
+        layer=self._mobile_soil()
+        for c in contacts:
+            if c.b is not None or c.impulse<=0:
+                continue
+            speed=abs(float(c.relative_speed))
+            impulse=float(c.impulse)
+            if not math.isfinite(speed) or not math.isfinite(impulse):
+                raise FloatingPointError('nonfinite ground impact data')
+            if speed<params['min_impact_speed_m_s']:
+                continue
+            body=self.world.mechanics.bodies.get(c.a)
+            if body is None or body.static:
+                continue
+            xy=np.asarray(c.point,dtype=float)[:2]
+            if (xy.shape!=(2,) or not np.isfinite(xy).all()
+                or self.world.surface_at(float(xy[0]),float(xy[1])).material!='soil'):
+                continue
+            # Never attempt work outside the explicit mobile sediment patch.
+            i=(xy[0]-layer.origin_xy[0])/layer.dx-.5
+            j=(xy[1]-layer.origin_xy[1])/layer.dx-.5
+            if not (-.5<=i<layer.bed_m3.shape[0]-.5 and
+                    -.5<=j<layer.bed_m3.shape[1]-.5):
+                continue
+            energy=min(.5*body.mass*speed**2,
+                       impulse**2/max(2*body.mass,1e-12),1e7)
+            work=energy*params['dissipated_energy_fraction']
+            if work<=0:
+                continue
+            radius=max(body.radius, .75*self.water.dx)
+            removed=self.excavate_soil(xy,radius,work,
+                                       tool_material=body.material)
+            if removed>0:
+                self.diagnostics.terrain_contact_excavations+=1
 
     def place_soil_debris(self,cell,mass_kg,*,suspended=False):
         """Put explicitly detached stationary soil into bed or wetted water.
@@ -1971,6 +2036,8 @@ class CoupledSimulator:
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
+            if self.terrain_impact_params is not None:
+                self._run_stage('ground_excavation',self._terrain_contact_excavation,contacts)
             if self.physical_animals:
                 self._run_stage('animal_physiology',self._animal_state_step,dt,contacts)
                 if self.grazing_links:
@@ -1990,6 +2057,7 @@ class CoupledSimulator:
                     local_insolation=self.local_insolation,
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
                     plant_colliders={key:link.to_dict() for key,link in self.plant_colliders.items()},
+                    terrain_impact_params=self.terrain_impact_params,
                     physical_animals={key:value.to_dict() for key,value in self.physical_animals.items()},
                     grazing_links=[link.to_dict() for link in self.grazing_links],
             thermal={k:vars(v) for k,v in self.thermal.items()},
@@ -2100,6 +2168,8 @@ class CoupledSimulator:
         x.circuit_heat_map={int(k):v for k,v in d.get('circuit_heat_map',{}).items()}
         x.diagnostics=CouplingDiagnostics(**d.get('diagnostics',{}))
         x.ambient_k=d.get('ambient_k',293.15)
+        if d.get('terrain_impact_params') is not None:
+            x.enable_terrain_impact_excavation(**d['terrain_impact_params'])
         x.local_insolation=float(d.get('local_insolation',1.))
         if not math.isfinite(x.local_insolation) or x.local_insolation<0:
             raise ValueError('invalid local climate insolation')

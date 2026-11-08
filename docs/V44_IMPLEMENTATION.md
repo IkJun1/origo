@@ -24,3 +24,8 @@ withdrawn from an actuator's chemical/electric/kinetic energy reservoir.
 Soil strength, loose/granular geomechanics and contact force calibration
 remain reduced-order, not demonstrated physical accuracy. The original
 strict 48 criteria remain open.
+
+
+**v0.48 update:** The loose-soil excavation API now uses 2 × nominal
+soil yield stress (J/m³) rather than the unrelated abrasive-wear
+coefficient. See V48 for impact-driven work bounds and limitations.
