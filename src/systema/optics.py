@@ -44,6 +44,7 @@ class Camera:
         # A zero-relief world is an exact infinite plane: do not introduce
         # an artificial visibility horizon or ray-march error in this case.
         if (terrain is not None and terrain.amplitude_m==0. and
+            terrain.sediment_layer is None and terrain.snowpack is None and
             self.position[2]>=terrain.base_height_m):
             ground_z=terrain.base_height_m
             terrain=None
