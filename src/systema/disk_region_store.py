@@ -147,6 +147,14 @@ class DiskBackedRegionWorld:
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(temporary,dest)
+            # Persist the new blob directory entry before any manifest can
+            # begin referencing it after a process/system crash.
+            if hasattr(os,'O_DIRECTORY'):
+                handle=os.open(dest.parent,os.O_RDONLY|os.O_DIRECTORY)
+                try:
+                    os.fsync(handle)
+                finally:
+                    os.close(handle)
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
@@ -189,13 +197,18 @@ class DiskBackedRegionWorld:
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(temp,self.manifest_path)
-            # Best-effort directory sync for POSIX crash persistence.
+            # The atomic manifest rename is already committed. Avoid
+            # reporting a failed *transaction* if best-effort durability sync
+            # is unavailable: rolling back a replaced manifest is unsafe.
             if hasattr(os,'O_DIRECTORY'):
-                descriptor=os.open(self.root,os.O_RDONLY|os.O_DIRECTORY)
                 try:
-                    os.fsync(descriptor)
-                finally:
-                    os.close(descriptor)
+                    descriptor=os.open(self.root,os.O_RDONLY|os.O_DIRECTORY)
+                    try:
+                        os.fsync(descriptor)
+                    finally:
+                        os.close(descriptor)
+                except OSError:
+                    pass
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
