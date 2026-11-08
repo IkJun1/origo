@@ -160,6 +160,10 @@ class Mechanics:
         self.grasps:list[GraspConstraint]=[]
         self.grasp_damping_heat_j=0.0
         self.grasp_unresolved_release_energy_j=0.0
+        # Explicit numerical work of LOADS entering the CPU integrator,
+        # separately from internal joint/gripper forces.
+        self.external_load_work_j=0.0
+        self.gravity_work_j=0.0
         self.last_contacts:list[Contact]=[]
         self.voxel_shapes={} # registered by World; never serialized twice
         self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
@@ -438,9 +442,11 @@ class Mechanics:
                     if link.id in broken_grasps:
                         self.grasp_unresolved_release_energy_j+=self._grasp_elastic_energy(link)
                 self.grasps=[g for g in self.grasps if g.id not in broken_grasps]
-            for b in self.bodies.values():
+            for key,b in self.bodies.items():
                 if b.static:
                     b.force[:]=0;b.torque[:]=0;continue
+                original_position=b.position.copy()
+                original_angular_velocity=b.angular_velocity.copy()
                 b.velocity+=(self.gravity+b.force/b.mass)*h
                 b.position+=b.velocity*h
                 # The world-frame Euler equation for a rotated nonspherical
@@ -462,6 +468,16 @@ class Mechanics:
                      wx*w+wy*z-wz*y, -wx*z+wy*w+wz*x, wx*y-wy*x+wz*w])*h
                 b.orientation+=dq
                 b.orientation/=max(np.linalg.norm(b.orientation),1e-12)
+                # Only PRE-STEP externally supplied loads belong in this
+                # work ledger. Springs, joint forces and gravity are separate
+                # internal/conservative owners; collision corrections are
+                # not used to manufacture an external work amount.
+                travel=b.position-original_position
+                self.external_load_work_j+=float(
+                    np.dot(external_forces[key],travel)+
+                    np.dot(external_torques[key],
+                           (original_angular_velocity+b.angular_velocity)*(.5*h)))
+                self.gravity_work_j+=float(b.mass*np.dot(self.gravity,travel))
                 b.force[:]=0;b.torque[:]=0
                 if self.terrain_sampler is not None:
                     if b.id in self.voxel_shapes:
@@ -552,7 +568,9 @@ class Mechanics:
                 imp=self._collision(a,b,n,e,f)
                 self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel))
         return self.last_contacts
-    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j)
+    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j,
+            external_load_work_j=self.external_load_work_j,
+            gravity_work_j=self.gravity_work_j)
     @classmethod
     def from_dict(cls,data):
         x=cls(data.get('gravity',[0,0,-G]),data['ground_z'],data.get('ground_material','soil'))
@@ -563,5 +581,10 @@ class Mechanics:
             value=float(data.get(key,0.))
             if not math.isfinite(value) or value<0:
                 raise ValueError('invalid grasp energy owner')
+            setattr(x,key,value)
+        for key in ('external_load_work_j','gravity_work_j'):
+            value=float(data.get(key,0.))
+            if not math.isfinite(value):
+                raise ValueError('invalid external/gravity work integral')
             setattr(x,key,value)
         return x

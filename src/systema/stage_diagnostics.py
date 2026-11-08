@@ -42,6 +42,10 @@ def capture_stage_metrics(sim):
                  kinetic_energy_j=_finite_number(world.mechanics.kinetic_energy(),'kinetic energy'),
                  thermal_node_energy_j=_finite_number(
                      sum(node.energy_j for node in sim.thermal.values()),'thermal energy'))
+    metrics['external_load_work_j']=_finite_number(
+        world.mechanics.external_load_work_j,'external load work')
+    metrics['gravity_work_j']=_finite_number(
+        world.mechanics.gravity_work_j,'gravity work')
     if (world.mechanics.grasps or world.mechanics.grasp_damping_heat_j
         or world.mechanics.grasp_unresolved_release_energy_j):
         metrics['grasp_elastic_energy_j']=_finite_number(
