@@ -212,6 +212,13 @@ def exposed_voxel_surface_point(solid, local_point, *, tolerance_m=None):
     if not np.isfinite(tol) or tol<0 or tol>=pitch*.01:
         raise ValueError('invalid surface coordinate tolerance')
     pos=(p-solid.origin)/pitch
+    # Ray intersections may land just OUTSIDE a cube at its minimum face
+    # (-0.10000000000000142 instead of -0.1). Using floor directly in
+    # that case chooses cell -1 and never inspects occupied cell 0.
+    # Snap only coordinates within the explicit geometric tolerance to
+    # an exact integer plane, then inspect both adjacent cells.
+    nearest=np.rint(pos)
+    pos=np.where(np.abs(pos-nearest)<=tol/pitch,nearest,pos)
     low=np.floor(pos).astype(int)
     shape=np.asarray(solid.cells.shape,dtype=int)
     for i in (low[0]-1,low[0]):

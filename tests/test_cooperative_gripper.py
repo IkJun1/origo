@@ -66,3 +66,15 @@ def test_world_original_is_unchanged_by_clone_with_two_grippers():
     candidate=sim.transactional_step(.01,mechanics_substeps=4)
     assert sim.to_dict()==snapshot
     assert len(candidate.world.mechanics.grasps)==2
+
+
+def test_rotated_agent_hits_exact_voxel_minimum_face_with_roundoff():
+    from systema.voxel_contacts import exposed_voxel_surface_point
+    sim=create_cooperative_world()
+    solid=sim.world.geometry['shared_tool']
+    # The regression was caused by float subtraction of two ~64 m world
+    # coordinates, producing -0.10000000000000142 on an actual face.
+    assert exposed_voxel_surface_point(solid,(0.,-.10000000000000142,0.))
+    assert exposed_voxel_surface_point(solid,(0., .10000000000000142,0.))
+    assert not exposed_voxel_surface_point(solid,(0.,-.101,0.))
+    assert not exposed_voxel_surface_point(solid,(0., .101,0.))
