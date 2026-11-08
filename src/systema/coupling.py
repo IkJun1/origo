@@ -27,6 +27,10 @@ from .ecohydrology import SoilWaterGrid, IndividualPlant, PlantPopulation
 from .stage_diagnostics import CouplingStageError, capture_stage_metrics
 from .transaction import TransactionFailure, closed_budgets, check_closed_budgets
 from .water_cycle import HydrologicCycle
+from .animal_physics import PhysicalAnimalState, SPECIES_BODY
+from .biophysics import Organism
+from .mechanics import Body
+from .ecology import Animal
 
 @dataclass(frozen=True)
 class RetiredReactiveEnergy:
@@ -101,6 +105,7 @@ class CoupledSimulator:
         self.circuit_heat_map:dict[int,str]={}
         self.water_origin_xy=(0.,0.)
         self.animal_controller=AnimalController()
+        self.physical_animals:dict[str,PhysicalAnimalState]={}
         self.diagnostics=CouplingDiagnostics()
         self.ambient_k=293.15
         # Optional local 3D fields. They complement, rather than overwrite,
@@ -395,6 +400,68 @@ class CoupledSimulator:
                               initial_carbon_kg)
         self.local_plants.add_plant(plant)
         return plant
+
+    def register_physical_animal(self, animal_id, *, species='deer',
+                                 position=(64.,64.), stored_energy_j=3e6):
+        """Attach a 3D colliding body, a finite energy reserve and rule motor.
+
+        The physics body is a sphere approximating the animal's overall mass;
+        all motion thereafter is mechanically integrated. No trained animal
+        cognitive model or implicit food mass source is involved.
+        """
+        if self.world._native_runtime is not None:
+            raise RuntimeError('physical animal controller currently requires CPU mechanics')
+        if animal_id in self.physical_animals or species not in SPECIES_BODY:
+            raise ValueError('duplicate animal or unsupported species')
+        if animal_id in self.world.animals and self.world.animals[animal_id].species!=species:
+            raise ValueError('animal species identity conflict')
+        if not isinstance(animal_id,str) or not animal_id:
+            raise ValueError('invalid animal identifier')
+        xy=np.asarray(position,dtype=float)
+        if xy.shape!=(2,) or not np.isfinite(xy).all():
+            raise ValueError('invalid animal spawn position')
+        self.world.chunk_of([xy[0],xy[1],0.])
+        if not math.isfinite(float(stored_energy_j)) or stored_energy_j<=0:
+            raise ValueError('animal energy reservoir must be positive')
+        mass,radius,max_speed=SPECIES_BODY[species]
+        body_id='animal:'+animal_id
+        if body_id in self.world.mechanics.bodies:
+            raise ValueError('animal body identifier already in use')
+        floor=self.world.surface_at(*xy).height_m
+        start=np.array([xy[0],xy[1],floor+radius+.01],dtype=float)
+        animal=self.world.animals.get(animal_id)
+        if animal is None:animal=Animal(animal_id,species,start.copy(),energy=1.)
+        organism=Organism(animal_id,mass,float(stored_energy_j)*animal.energy,
+                          blood_kg=max(.15,mass*.06))
+        state=PhysicalAnimalState(animal_id,body_id,organism,max_speed,
+                                  max_force_n=mass*4.,
+                                  initial_energy_j=float(stored_energy_j))
+        self.world.add_body(Body(body_id,start,radius=radius,mass=mass,
+                                 material='flesh',temperature=organism.temperature_k))
+        animal.position=start.copy()
+        self.world.animals[animal_id]=animal
+        self.physical_animals[animal_id]=state
+        return state
+
+    def set_physical_animal_goal(self, animal_id, target_xy):
+        if animal_id not in self.physical_animals:
+            raise KeyError('unknown physical animal')
+        if target_xy is not None:
+            xy=np.asarray(target_xy,dtype=float)
+            if xy.shape!=(2,) or not np.isfinite(xy).all():
+                raise ValueError('invalid physical animal goal')
+            self.world.chunk_of([*xy,0.])
+        self.physical_animals[animal_id].set_goal(target_xy)
+
+    def _animal_force_step(self,dt):
+        if self.physical_animals and self.world.mechanics_backend!='cpu':
+            raise RuntimeError('physical animal gait is not implemented in native mechanics')
+        for state in self.physical_animals.values():
+            state.apply_traction(self.world,dt)
+
+    def _animal_state_step(self,dt,contacts):
+        for state in self.physical_animals.values():
+            state.after_mechanics(self.world,dt,self.ambient_k,contacts)
 
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
@@ -1365,6 +1432,8 @@ class CoupledSimulator:
         if native_contact_mode not in ('reject','observe_only'):
             raise ValueError('native_contact_mode must be reject or observe_only')
         if native is not None:
+            if self.physical_animals:
+                raise RuntimeError('physical animal controller needs CPU mechanics')
             if native_contact_mode!='observe_only':
                 raise RuntimeError('native rigid backend has no calibrated per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
             self._run_stage('native_preflight',native.synchronize,self.world)
@@ -1383,6 +1452,7 @@ class CoupledSimulator:
         self._run_stage('thermal_second',self._thermal_step,dt*.5)
         self._run_stage('fluid_forces',self._fluid_forces,dt)
         self._run_stage('electric_forces',self._charged_body_forces)
+        self._run_stage('animal_motor',self._animal_force_step,dt)
         contacts=self._run_stage('mechanics',self.world.step_mechanics,dt,substeps=mechanics_substeps)
         # Impacts create measurable pressure transients. Sound selection is a
         # reduced-order source model, not elastic modal vibration analysis.
@@ -1392,6 +1462,7 @@ class CoupledSimulator:
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
+            self._run_stage('animal_physiology',self._animal_state_step,dt,contacts)
         # Native mode observes real contact geometry/forces only.  Do not
         # fabricate impact impulse, sound amplitude or mechanical wear.
         observed = self.world.native_contact_observations() if native is not None else ()
@@ -1404,6 +1475,7 @@ class CoupledSimulator:
                     soil_water=None if self.soil_water is None else self.soil_water.to_dict(),
                     hydrologic_cycle=None if self.hydrologic_cycle is None else self.hydrologic_cycle.to_dict(),
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
+                    physical_animals={key:value.to_dict() for key,value in self.physical_animals.items()},
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
@@ -1437,6 +1509,12 @@ class CoupledSimulator:
         from .electromagnetism import Resistor
         if d.get('version',1) not in (1,2,3,4,5,6,7,8,9,10,11):raise ValueError('unsupported coupled snapshot')
         x=cls(World.from_dict(d['world']))
+        x.physical_animals={key:PhysicalAnimalState.from_dict(value)
+                             for key,value in d.get('physical_animals',{}).items()}
+        for key,motor in x.physical_animals.items():
+            if (motor.animal_id!=key or motor.body_id not in x.world.mechanics.bodies
+                or key not in x.world.animals):
+                raise ValueError('physical animal snapshot references missing identity')
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
