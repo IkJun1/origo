@@ -14,6 +14,13 @@ def main(argv=None):
     demo.add_argument('--out',default='output/demo');demo.add_argument('--seconds',type=float,default=1.)
     demo.add_argument('--dt',type=float,default=1/120.)
     serve=sub.add_parser('serve',help='local observer interface');serve.add_argument('--port',type=int,default=8765)
+    serve.add_argument('--scene',choices=['reference','living'],default='reference')
+    living=sub.add_parser('living-demo',help='one-file executable living-world scenario, checkpoint and RGB')
+    living.add_argument('--out',default='output/living_prototype')
+    living.add_argument('--seed',type=int,default=42)
+    living.add_argument('--steps',type=int,default=30)
+    living.add_argument('--dt',type=float,default=.02)
+    living.add_argument('--export-glb',action='store_true')
     benchmark=sub.add_parser('benchmark');benchmark.add_argument('--steps',type=int,default=2400)
     export=sub.add_parser('export-glb');export.add_argument('--out',default='output/scene.glb')
     background=sub.add_parser('background');background.add_argument('--days',type=int,default=365)
@@ -67,7 +74,13 @@ def main(argv=None):
         sim=create_demo();print(export_glb(sim.world,args.out))
     elif args.cmd=='serve':
         from .server import ObserverServer
-        ObserverServer(port=args.port).serve()
+        ObserverServer(port=args.port,scene=args.scene).serve()
+    elif args.cmd=='living-demo':
+        from .prototype import run_prototype_experiment
+        report=run_prototype_experiment(args.out,seed=args.seed,steps=args.steps,
+                                        dt=args.dt,export_mesh=args.export_glb)
+        print(json.dumps({k:report[k] for k in ('kind','seed','steps','dt_s',
+                           'water_error_m3','carbon_error_kg','files')},indent=2))
     elif args.cmd=='benchmark':
         sim=create_demo()
         n=args.steps;t0=time.perf_counter()
