@@ -118,8 +118,8 @@ class GraspConstraint:
         for key in ('stiffness_n_m','damping_n_s_m','maximum_force_n',
                     'release_force_n','release_gap_m'):
             v=float(getattr(self,key))
-            if not math.isfinite(v) or v<=0:
-                raise ValueError('grasp spring and failure limits must be positive')
+            if not math.isfinite(v) or v<0 or (key!='damping_n_s_m' and v==0):
+                raise ValueError('grasp limits must be positive; damping may be zero')
             setattr(self,key,v)
         if self.release_force_n<self.maximum_force_n:
             raise ValueError('break force must not be below permitted force cap')
@@ -209,7 +209,17 @@ class Mechanics:
         distance=float(np.linalg.norm(separation))
         va=a.velocity+np.cross(a.angular_velocity,ra)
         vb=b.velocity+np.cross(b.angular_velocity,rb)
-        proposed=j.stiffness_n_m*separation+j.damping_n_s_m*(vb-va)
+        relative_velocity=vb-va
+        if distance>1e-12:
+            # Central forces: tangential damping at separate contact
+            # positions would manufacture total angular momentum.
+            n=separation/distance
+            radial_speed=float(relative_velocity@n)
+            proposed=(j.stiffness_n_m*distance+
+                      j.damping_n_s_m*radial_speed)*n
+        else:
+            # Coincident anchor positions have no net moment.
+            proposed=j.damping_n_s_m*relative_velocity
         magnitude=float(np.linalg.norm(proposed))
         if not np.isfinite(magnitude) or not np.isfinite(distance):
             raise FloatingPointError('nonfinite grasp constraint force')
@@ -230,6 +240,28 @@ class Mechanics:
                    +.5*b.angular_velocity @ b.inertia_world @ b.angular_velocity
                    for b in self.bodies.values() if not b.static)
     def momentum(self):return sum((b.mass*b.velocity for b in self.bodies.values() if not b.static),start=v3())
+
+    def angular_momentum(self,origin=(0.,0.,0.)):
+        """Total orbital plus rigid spin angular momentum of dynamic bodies."""
+        ref=np.asarray(origin,dtype=float)
+        if ref.shape!=(3,) or not np.isfinite(ref).all():
+            raise ValueError('angular-momentum origin must be finite XYZ')
+        total=v3()
+        for b in self.bodies.values():
+            if not b.static:
+                total+=np.cross(b.position-ref,b.mass*b.velocity)
+                total+=b.inertia_world@b.angular_velocity
+        return total
+
+    def grasp_potential_energy(self):
+        """Stored elastic Joules, excluding motors, damping and thermal heat."""
+        total=0.
+        for g in self.grasps:
+            a=self.bodies[g.a];b=self.bodies[g.b]
+            pa=a.position+rotation_matrix(a.orientation)@g.anchor_a_local
+            pb=b.position+rotation_matrix(b.orientation)@g.anchor_b_local
+            total+=.5*g.stiffness_n_m*float(np.dot(pb-pa,pb-pa))
+        return total
     def contact_material(self,body,world_point):
         """Query the contacting voxel's material instead of body's fallback tag.
 
