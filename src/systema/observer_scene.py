@@ -14,14 +14,14 @@ from .materials import get_material
 
 
 def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
-                   max_mesh_triangles=16000):
+                   max_mesh_triangles=16000, showcase=False):
     """Bounded geometry+pose snapshot in Z-up world coordinates (metres).
 
     Geometry is read-only: querying the scene does not create regions,
     advance time, alter RNG state or modify any world inventory.
     """
     if (type(grid_size) is not int or not 8 <= grid_size <= 65
-            or not math.isfinite(float(extent_m)) or not 2 <= extent_m <= 35):
+            or not math.isfinite(float(extent_m)) or not 2 <= extent_m <= 75 or type(showcase) is not bool):
         raise ValueError("invalid visualization sampling budget")
     focus = np.asarray(center, dtype=float)
     if focus.shape != (2,) or not np.isfinite(focus).all():
@@ -130,6 +130,63 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
                 "physical":True,
             })
 
+    landscape=None
+    if showcase:
+        # Reproducible *render-only* world dressing. None of these landscape
+        # meshes has a registered collision, water, climate or ecology owner.
+        # Real plants, bodies, surface water and heightfield are separately
+        # exported and remain authoritative.
+        mountains=[
+            dict(x=23.,y=98.,radius_m=17.,height_m=15.),
+            dict(x=46.,y=108.,radius_m=21.,height_m=20.),
+            dict(x=91.,y=105.,radius_m=19.,height_m=17.),
+            dict(x=109.,y=88.,radius_m=12.,height_m=10.),
+        ]
+        river=[]
+        for index in range(33):
+            x=7.+index*3.5
+            y=37.+6.*math.sin(x/14.)+2.*math.sin(x/5.)
+            z=float(w.terrain.height(x,y)) if w.terrain else float(w.mechanics.ground_z)
+            river.append([round(x,4),round(y,4),z])
+        trees=[]
+        stones=[]
+        for index in range(165):
+            def random_at(salt):
+                value=math.sin((index+1)*23.17+salt*71.31+
+                               (w.seed%100000)*.131)*43758.5453
+                return value-math.floor(value)
+            x=9.+109.*random_at(1)
+            y=9.+109.*random_at(2)
+            river_y=37.+6.*math.sin(x/14.)+2.*math.sin(x/5.)
+            if abs(y-river_y)<7. or (52.<x<77. and 51.<y<76.):
+                continue
+            if any((x-m['x'])**2+(y-m['y'])**2 <
+                   (m['radius_m']*.78)**2 for m in mountains):
+                continue
+            ground=float(w.terrain.height(x,y)) if w.terrain else float(w.mechanics.ground_z)
+            tree=dict(position=[round(x,3),round(y,3),ground],
+                      scale=.74+random_at(3)*.92,
+                      tone=int(random_at(4)*3))
+            if index%7==0:
+                stones.append(tree)
+            else:
+                trees.append(tree)
+        landscape=dict(
+            physical=False,
+            terrain_note='authoritative terrain remains unchanged beneath visual dressing',
+            extent_m=116.,
+            mountains=mountains,
+            forest=trees,
+            boulders=stones,
+            cave=dict(position=[28.,96.,
+                          float(w.terrain.height(28.,96.)) if w.terrain else 0.],
+                      opening_width_m=5.4,opening_height_m=4.5),
+            river=dict(centerline=river,width_m=5.2),
+            visual_only_features=['distant mountain formations','cave facade',
+                                  'broad river ribbon','background forest',
+                                  'background boulders'],
+        )
+
     return {
         "schema": 1,
         "time_s": float(w.time),
@@ -142,6 +199,8 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
             "physical": True,
         },
         "water": water,
+        "landscape": landscape,
+        "explorer_id": "explorer_avatar" if "explorer_avatar" in w.mechanics.bodies else None,
         "bodies": bodies,
         "plants": plants,
         "animals": animals,
