@@ -90,6 +90,11 @@ Newton의 Warp 설치 조건은 드라이버·CUDA 지원 조합별로 다릅니
 
 ## 문서
 
+- **[System A 최종 합격 기준 SA-1.0](docs/SYSTEM_A_FINAL_ACCEPTANCE.md):** 48개 고정 게이트·10개 통합 실험의 최종 완료 조건. 부분 구현과 최종 승인 판정을 혼동하지 않는다.
+- **[System A 구현 진행표](docs/SYSTEM_A_IMPLEMENTATION_PROGRESS.md):** 이미 구현·회귀 검증한 하위 기능은 `[x]`, 아직 필요한 최종 조건은 `[ ]`로 관리한다.
+- **[승인 증거 등록부](docs/SYSTEM_A_ACCEPTANCE_EVIDENCE.json):** 최종 게이트/실험을 승인할 때 검증 데이터와 재현 근거를 등록한다.
+
+
 - `docs/STATUS.md`: **실제 구현/검증/미검증/미완성 범위의 정확한 표**
 - `docs/ARCHITECTURE.md`: 소유권·결합/시계·지역 스케줄러·B/C 계약
 - `docs/NUMERICS.md`: 수치 모델, 보존량, 근사의 한계
