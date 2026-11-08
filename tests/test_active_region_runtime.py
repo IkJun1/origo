@@ -8,6 +8,7 @@ from systema.active_region_runtime import ActiveRegionFieldWorld
 from systema.ecohydrology import SoilWaterGrid
 from systema.field_solvers import HeatField3D
 from systema.fluids import SurfaceWater
+from systema.gas_transport import GasSpeciesField3D
 from systema.mechanics import Body
 from systema.world import World
 
@@ -134,3 +135,60 @@ def test_runtime_refuses_world_with_unsnapshotable_external_ownership_guards():
     with pytest.raises(ValueError,match='ownership guards'):
         ActiveRegionFieldWorld(runtime.world,runtime.surface_tiles,
                                runtime.soil_tiles,runtime.heat_tiles)
+
+
+def make_with_gas(seed=581):
+    world=World(seed)
+    surface={
+        (0,0):SurfaceWater(np.ones((2,2)),np.zeros((2,2)),1.,.05),
+        (1,0):SurfaceWater(np.zeros((2,2)),np.zeros((2,2)),1.,.05),
+    }
+    soil={
+        (0,0):SoilWaterGrid(np.full((2,2),.8),np.ones((2,2)),
+                            hydraulic_diffusivity_m2_s=.1),
+        (1,0):SoilWaterGrid(np.full((2,2),.1),np.ones((2,2)),
+                            hydraulic_diffusivity_m2_s=.1),
+    }
+    def field(temp):
+        a=lambda x:np.full((2,2,2),x,dtype=float)
+        return HeatField3D(a(temp),a(1.),a(1.),a(.1),1.)
+    heat={(0,0):field(320.),(1,0):field(280.)}
+    gas={
+        (0,0):GasSpeciesField3D((2,2,2),1.,.1,
+                                 {'O2':np.ones((2,2,2))}),
+        (1,0):GasSpeciesField3D((2,2,2),1.,.1,
+                                 {'O2':np.zeros((2,2,2))}),
+    }
+    return ActiveRegionFieldWorld(world,surface,soil,heat,gas)
+
+
+def test_four_region_owner_world_clock_v2_snapshot_and_atomic_gas_diffusion():
+    r=make_with_gas()
+    report=r.advance(.1)
+    assert r.world.time==pytest.approx(.1)
+    assert r.to_dict()['version']==2
+    assert report['boundary']['gas']['transported_moles']['O2']>0.
+    assert report['boundary']['gas']['moles_after']==report['boundary']['gas']['moles_before']
+    restored=ActiveRegionFieldWorld.from_dict(r.to_dict())
+    assert restored.to_dict()==r.to_dict()
+    assert restored.advance(.1)==r.advance(.1)
+    assert restored.to_dict()==r.to_dict()
+
+
+def test_four_owner_rejects_cfl_and_rolls_back_clock_and_all_fields():
+    r=make_with_gas()
+    for gas in r.gas_tiles.values():
+        gas.diffusion_m2_s=10.
+    original=r.to_dict()
+    with pytest.raises(ValueError,match='CFL'):
+        r.advance(.1)
+    assert r.to_dict()==original
+
+
+def test_four_owner_v1_snapshot_loads_without_gas():
+    legacy=make()
+    snapshot=legacy.to_dict()
+    assert snapshot['version']==1
+    restored=ActiveRegionFieldWorld.from_dict(snapshot)
+    assert restored.gas_tiles is None
+    assert restored.to_dict()==snapshot
