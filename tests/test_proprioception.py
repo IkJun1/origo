@@ -69,8 +69,10 @@ def test_unknown_contact_surface_and_voxel_cannot_telekinetically_apply_torque()
     assert w.to_dict()==before
     solid=VoxelSolid.block((.2,.2,.2),.1,'wood')
     w.add_body(Body('block',(65,65,2)),solid)
-    with pytest.raises(RuntimeError,match='voxel'):
-        BodyPort(w,'block').apply_surface_force((1,0,0),(.1,0,0))
+    with pytest.raises(ValueError,match='exposed'):
+        BodyPort(w,'block').apply_surface_force((1,0,0),(0,0,0))
+    BodyPort(w,'block').apply_surface_force((0,10,0),(.1,0,0))
+    assert w.mechanics.bodies['block'].torque[2]==pytest.approx(1.)
 
 
 def test_invalid_proprioception_does_not_cross_process_boundary():

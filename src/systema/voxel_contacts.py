@@ -193,3 +193,44 @@ def terrain_ground_contact(body, solid, sampler):
         if best is None or depth>best[0]:
             best=(depth,point,normal,sample.material)
     return best
+
+
+def exposed_voxel_surface_point(solid, local_point, *, tolerance_m=None):
+    """Validate a point against actual occupied cubes' outward/void faces.
+
+    Inspect at most the 2x2x2 cells adjacent to a candidate surface point.
+    Faces shared by two occupied voxels are not exposed. Internal air
+    cavities may expose faces, but physical reachability is not checked.
+    """
+    p=np.asarray(local_point,dtype=float)
+    if p.shape!=(3,) or not np.all(np.isfinite(p)):
+        raise ValueError('contact point must be a finite local XYZ')
+    if not solid.occupied:
+        return False
+    pitch=float(solid.pitch)
+    tol=(max(1e-9,pitch*1e-7) if tolerance_m is None else float(tolerance_m))
+    if not np.isfinite(tol) or tol<0 or tol>=pitch*.01:
+        raise ValueError('invalid surface coordinate tolerance')
+    pos=(p-solid.origin)/pitch
+    low=np.floor(pos).astype(int)
+    shape=np.asarray(solid.cells.shape,dtype=int)
+    for i in (low[0]-1,low[0]):
+        for j in (low[1]-1,low[1]):
+            for k in (low[2]-1,low[2]):
+                idx=np.asarray([i,j,k],dtype=int)
+                if np.any(idx<0) or np.any(idx>=shape) or not solid.cells[tuple(idx)]:
+                    continue
+                lo=solid.origin+idx*pitch
+                hi=lo+pitch
+                if np.any(p<lo-tol) or np.any(p>hi+tol):
+                    continue
+                for axis in range(3):
+                    for direction in (-1,1):
+                        face=lo[axis] if direction<0 else hi[axis]
+                        if abs(p[axis]-face)>tol:continue
+                        adjacent=idx.copy()
+                        adjacent[axis]+=direction
+                        if (np.any(adjacent<0) or np.any(adjacent>=shape)
+                            or not solid.cells[tuple(adjacent)]):
+                            return True
+    return False

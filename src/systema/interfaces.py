@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 from .optics import Camera
 from .world import World
-from .voxel_contacts import rotation_matrix
+from .voxel_contacts import rotation_matrix, exposed_voxel_surface_point
 
 @dataclass
 class SensoryFrame:
@@ -26,25 +26,28 @@ class BodyPort:
         if f.shape!=(3,) or not np.isfinite(f).all():raise ValueError('invalid force vector')
         b.force+=f
     def apply_surface_force(self,force_xyz,point_local_m):
-        """Push at a real rigid sphere surface point, generating a 3D torque.
+        """Apply actual rigid force/torque at an exposed surface contact point.
 
-        The point is expressed in the BODY frame, not unrestricted global
-        coordinates. Voxel solids require a dedicated occupied-surface
-        contact picker and explicitly cannot use this spherical approximation.
+        Coordinates are in the body's local frame. Sphere boundaries are
+        radius-limited; voxel bodies use *occupied exposed faces* instead
+        of the enclosing broadphase sphere. This does not create a
+        hand/actor reaction force or magically establish tool contact.
         """
         b=self.world.mechanics.bodies[self.id]
         if b.static:
             raise ValueError('immobile body cannot receive motor force')
-        if self.id in self.world.geometry:
-            raise RuntimeError('voxel bodies require exact surface application points')
         f=np.asarray(force_xyz,dtype=float)
         r=np.asarray(point_local_m,dtype=float)
         if (f.shape!=(3,) or r.shape!=(3,) or not np.isfinite(f).all()
             or not np.isfinite(r).all()):
             raise ValueError('invalid force or attachment point')
-        distance=float(np.linalg.norm(r))
-        if not .95*b.radius<=distance<=1.05*b.radius:
-            raise ValueError('surface force must act at the physical rigid sphere boundary')
+        if self.id in self.world.geometry:
+            if not exposed_voxel_surface_point(self.world.geometry[self.id],r):
+                raise ValueError('force point must be on an exposed occupied voxel face')
+        else:
+            radius=float(np.linalg.norm(r))
+            if not .95*b.radius<=radius<=1.05*b.radius:
+                raise ValueError('surface force must act at the physical rigid sphere boundary')
         point_world=b.position+rotation_matrix(b.orientation)@r
         b.apply_force_at_point(f,point_world)
 
