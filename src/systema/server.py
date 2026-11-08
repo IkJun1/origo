@@ -121,7 +121,7 @@ class ObserverServer:
                                 raise ValueError('tick seconds must be in (0, 1]')
                             # Bounded recent replay window: compact only at a
                             # checkpoint boundary, never silently lose state.
-                            if len(outer.timeline.history)>=120:
+                            if len(outer.timeline.history)>=min(120,outer.timeline.max_actions-1):
                                 outer.timeline=PrototypeTimeline(outer.sim)
                             receipt=outer.timeline.apply('step',{'seconds':seconds})
                             outer.sim=outer.timeline.sim
