@@ -1,0 +1,28 @@
+# v0.72 (proposed) — Conservative passive region-boundary diffusion
+
+`src/systema/region_transport.py` adds explicit, physically dimensioned 4-neighbor
+cross-region **passive tracer** exchange atop the existing `RegionalFluxLedger`.
+Each caller provides a finite regional compartment volume (m³), scalar
+inventory, constant diffusivity (m²/s), interface area (m²), center distance
+(m), and duration (s). It computes simultaneous face fluxes using Fick's law,
+`q = D * A / L * (c_left - c_right) * dt`, with `c = inventory / volume`.
+It refuses an unstable step at `dt * sum(D*A/L) / V > 0.95`. An isolated
+region or missing neighbor is a closed/no-flux boundary. Iteration and input
+insertion order cannot alter the deterministic transfer plan.
+
+Planning is atomic (nothing mutates if any proposed edge fails validation),
+and **does not** directly modify inventories. Dated transfers are committed
+with the existing `ledger.catch_up(ledger.current_day + 1)` path, preserving
+IDs, rollback semantics and snapshot/replay. The caller must commit existing
+due transfers before using an already-reserved day. Test cases exercise
+numerical Fick flux, three-way flow, conservation, CFL safety, invalid inputs,
+no-flux boundaries, and snapshot round trips.
+
+**Scientific boundaries:** this is a well-mixed *passive inventory* testbed, not
+a calculated Darcy groundwater flow, reactive chemical/thermal exchange,
+regional ecosystem biomass transfer, or 3D CFD. It does not automatically
+couple `Region.ecology`, weather, sediment or locally owned gas/heat fields.
+No global mass/energy closure, real-world calibration, or 48-gate completion
+is claimed. Future work must connect explicit physical source/sink ownership,
+terrain gradients/pressure, and cross-chunk interface dimensions before using
+it to model actual world hydrology.
