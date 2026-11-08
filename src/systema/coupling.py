@@ -1630,6 +1630,7 @@ class CoupledSimulator:
         are eligible, and two solids share rather than duplicate the proxy
         impact energy budget.
         """
+        protected_plant_bodies={link.body_id for link in self.plant_colliders.values()}
         for contact in contacts:
             speed=abs(float(contact.relative_speed))
             if not math.isfinite(speed) or not math.isfinite(float(contact.impulse)):
@@ -1640,8 +1641,13 @@ class CoupledSimulator:
             b=self.world.mechanics.bodies.get(contact.b) if contact.b is not None else None
             if a is None:
                 continue
+            # Rooted individual plants are authoritative PlantPopulation
+            # biomass. Dynamic contact can exchange IMPULSE with them,
+            # but it cannot erode biomass without a carbon/debris transfer.
+            # Preserve the impact on any other editable solid participant.
             ids=[key for key in (contact.a,contact.b)
-                 if key is not None and key in self.world.geometry]
+                 if key is not None and key in self.world.geometry
+                 and key not in protected_plant_bodies]
             if not ids:
                 continue
             # Impulse^2/(2*m_eff) is a conservative MODEL PROXY for impact

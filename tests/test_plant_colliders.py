@@ -97,3 +97,20 @@ def test_collision_with_rooted_plant_has_actual_voxel_narrowphase():
     plantshape=sim.world.geometry['plant:tree']
     sphere=Body('stone',static.position+np.array([.10,0.,0.]),radius=.10)
     assert voxel_sphere_contact(static,plantshape,sphere) is not None
+
+
+def test_plant_dynamic_impact_preserves_carbon_and_does_not_halt_simulator():
+    from systema.mechanics import Contact
+    sim=build();link=sim.bind_plant_collider('tree',pitch_m=.1)
+    body=sim.world.mechanics.bodies[link.body_id]
+    before=sim.local_plants.total_carbon_kg
+    mass=body.mass
+    c=Contact('projectile',link.body_id,10000.,body.position.copy(),
+              np.array([1.,0.,0.]),-4.,'iron','wood')
+    sim.world.add_body(Body('projectile',body.position+[.6,0,0],
+                            radius=.1,mass=2.,material='iron'))
+    sim._contacts_to_wear([c])
+    assert body.mass==mass
+    assert sim.local_plants.total_carbon_kg==before
+    assert sim.world.geometry[link.body_id].occupied>0
+    assert sim.diagnostics.eroded_mass_kg==0.

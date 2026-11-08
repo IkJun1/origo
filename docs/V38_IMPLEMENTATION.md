@@ -25,3 +25,9 @@ This is NOT articulated plant biomechanics, tissue-level growth, true
 branches/leaves, nutrient allocation, root mechanics, bark fracture or
 calibrated dry biomass. Strong field science validation and all strict
 48 acceptance criteria are still incomplete.
+
+Dynamic impacts on a protected plant collider still participate in regular
+mechanical collision response, but the generic impulse-to-wear proxy skips
+the living body rather than throwing an exception or violating its carbon
+ledger. Any ordinary nonliving solid on the opposing side remains eligible
+for its own energy-limited wear. Direct World geometry editing is refused.
