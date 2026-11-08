@@ -8,7 +8,7 @@ from systema.mechanics import Body,Contact
 from systema.coupling import CoupledSimulator
 
 w=World()
-solid=VoxelSolid.block((.3,.3,.3),.1,'wood')
+solid=VoxelSolid.block((.3,.3,.3),.05,'wood')
 w.add_body(Body('target',[4,4,4],material='wood'),solid)
 w.add_body(Body('tool',[4,4,4.7],radius=.1,mass=5.,material='granite'))
 sim=CoupledSimulator(w)

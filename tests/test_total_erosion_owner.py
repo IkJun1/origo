@@ -8,7 +8,7 @@ from systema.coupling import CoupledSimulator
 
 def setup(with_thermal=False):
     world=World(7)
-    solid=VoxelSolid.block((.1,.1,.1),.1,'wood')
+    solid=VoxelSolid.block((.05,.05,.05),.05,'wood')
     world.add_body(Body('fuel',[2.,2.,2.],material='wood'),solid)
     sim=CoupledSimulator(world)
     if with_thermal:sim.register_thermal('fuel')
@@ -52,7 +52,7 @@ def test_contact_driven_total_erosion_cannot_orphan_thermal_owner():
 
 
 def test_direct_geometry_callback_exception_keeps_occupied_cells():
-    solid=VoxelSolid.block((.1,.1,.1),.1,'wood')
+    solid=VoxelSolid.block((.05,.05,.05),.05,'wood')
     copy=solid.to_dict()
     def reject():
         raise RuntimeError('external owner refuses')

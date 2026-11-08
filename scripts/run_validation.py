@@ -178,6 +178,14 @@ def main():
                     result['testcases'] = details
             results.append(result)
             print(f"[{result['status'].upper()}] {name} ({result['elapsed_s']}s)", flush=True)
+            if result['status']!='pass':
+                # Surface the traceback in Actions logs as well as the ZIP;
+                # failures must be diagnosable without manual artifact upload.
+                try:
+                    tail=(logs/f'{name}.log').read_text(encoding='utf-8',errors='replace')[-7000:]
+                    print(f'----- {name}: failing case log tail -----',tail,'----- end -----',sep='\n',flush=True)
+                except OSError:
+                    pass
         summary = {'schema': 1, 'environment': 'environment.json', 'results': results,
                    'counts': {status: sum(r['status'] == status for r in results)
                               for status in ('pass', 'fail', 'timeout', 'error', 'skipped')}}

@@ -9,7 +9,7 @@ from systema.geometry import VoxelSolid
 
 def _world():
     w=World(6)
-    wood=VoxelSolid.block((.4,.4,.4),.1,'wood')
+    wood=VoxelSolid.block((.4,.4,.4),.05,'wood')
     w.add_body(Body('wood',[5,5,5],material='wood'),wood)
     w.add_body(Body('stone',[5,5,5.6],material='granite',radius=.2,mass=2.))
     return CoupledSimulator(w)
