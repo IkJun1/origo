@@ -61,6 +61,7 @@ def test_grasp_release_does_not_silently_lose_elastic_stored_joules():
 def test_automatic_constraint_break_accounts_remaining_spring_energy():
     w=pair()
     w.mechanics.bodies['b'].position[1]+=.3
+    w.mechanics.bodies['b'].velocity[:]=0.  # isolate release energy, not extra ballistic work
     at_break=w.mechanics.grasp_potential_energy()
     w.step_mechanics(.001,substeps=2)
     assert not w.mechanics.grasps
