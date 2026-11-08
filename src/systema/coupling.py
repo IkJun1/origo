@@ -2023,13 +2023,20 @@ class CoupledSimulator:
              x.world.terrain.snowpack is not None)):
             if x.water is None:
                 raise ValueError('mobile sediment snapshot has no surface-water owner')
-            layer=x.world.terrain.sediment_layer
-            if (layer.bed_m3.shape!=x.water.depth.shape
-                or not math.isclose(layer.dx,x.water.dx,rel_tol=1e-12)
-                or not np.allclose(x.water.terrain,
-                    x.world.terrain.grid(d.get('water_origin_xy',(0,0)),
-                                         x.water.depth.shape,x.water.dx),
-                    rtol=0.,atol=1e-9)):
+            origin=np.asarray(d.get('water_origin_xy',(0,0)),dtype=float)
+            for layer in (x.world.terrain.sediment_layer,x.world.terrain.snowpack):
+                if layer is None:
+                    continue
+                stock_shape=(layer.bed_m3.shape if hasattr(layer,'bed_m3')
+                             else layer.swe_m3.shape)
+                if (stock_shape!=x.water.depth.shape
+                    or not math.isclose(layer.dx,x.water.dx,rel_tol=1e-12)
+                    or origin.shape!=(2,) or not np.allclose(layer.origin_xy,origin,
+                                                              rtol=0.,atol=1e-12)):
+                    raise ValueError('mobile sediment and surface-water bed mismatch')
+            if not np.allclose(x.water.terrain,
+                x.world.terrain.grid(origin,x.water.depth.shape,x.water.dx),
+                rtol=0.,atol=1e-9):
                 raise ValueError('mobile sediment and surface-water bed mismatch')
         x.water_origin_xy=tuple(d.get('water_origin_xy',(0,0)))
         if d.get('hydrologic_cycle') is not None:
