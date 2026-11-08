@@ -258,3 +258,15 @@ The full validator includes the new demo and new regression tests automatically.
 Snapshots v1–v9 still load; releasing gases from a **legacy v9 retired owner**
 needs the caller to provide the missing source temperature explicitly.
 See `docs/V14_IMPLEMENTATION.md` for limitations and exact evidence.
+
+
+## v0.15 — 이종 재료·동적 연결성·형상 엔진 계약 통합
+
+단일 복셀 물체 내 재료별 밀도/질량/관성, 재료별 마모와 충돌 물성, 가공 이후 선택적 연결 성분 분리 및 파편 강체 등록을 공통 경로로 연결했습니다. 외부 엔진 OBJ에는 면별 재료 메타데이터를 추가했고, `GeometrySync`가 추가/수정/삭제 변경 사항을 승인 가능한 트랜잭션으로 구성합니다. **실제 네이티브 엔진의 임의 메시 동적 충돌은 아직 실행되지 않았습니다.**
+
+```bash
+uv run python -m systema composite-demo --out output/composite_demo
+uv run python scripts/run_validation.py
+```
+
+새 고체를 만들려면 `VoxelSolid.from_material_grid(material_names, pitch)`를 사용하고, 연결부 절단 후 강체 분리가 필요하면 `World.engrave(..., split_disconnected=True)`를 사용하세요. 외부 열/화학 소유자가 등록된 물체는 자원 이동 명세가 확보되기 전까지 분리를 안전하게 거부합니다. 상세: `docs/V15_IMPLEMENTATION.md`, `docs/MASTER_MILESTONES.md`.

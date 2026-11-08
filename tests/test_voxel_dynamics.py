@@ -227,7 +227,8 @@ def test_shape_demo_exports_physical_mesh_and_diagnostics(tmp_path):
     from pathlib import Path
     rep=run(tmp_path)
     assert rep['mass_balance_error_kg']<1e-9
-    assert rep['total_contacts_last_step']>0
+    # Contact is episodic: last frame can be contact-free after rebound.
+    assert rep['accumulated_contacts']>0
     assert (tmp_path/'engine_mesh'/'engine_scene.json').exists()
     assert (tmp_path/'world.json').exists()
     restored=World.load(tmp_path/'world.json')

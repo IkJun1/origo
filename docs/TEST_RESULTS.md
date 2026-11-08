@@ -188,3 +188,12 @@ User ZIP `verification_results_20261108T020357Z.zip` at `9a1ee73288b3754615ab403
 - Mac upload `verification_results_20261108T025106Z.zip`: macOS ARM64, Python 3.13.5, revision `42dab5c8090a65158f65318e53b87885b13f25ed`; pytest **187/187**; basic **11/11**; advanced **42/42**; runner **13/13** pass; 0 failures and timeouts. Chrono/Newton/Cantera not installed and therefore not validated.
 - v0.14 isolated CPU: **201/201** pytest, basic **11/11**, advanced **46/46**, one-command full runner with `--skip-native`: **14/14** executed commands passed, output ZIP generated. CLI `retired-gas-demo`: mass, atom, tracked energy, and restart residuals all zero for tested closed finite owner subset.
 - These are reduced-order algebraic conservation checks, not real-world material-property calibration, external engine integration or proof of unrestricted material transformations. macOS v0.14 has not yet been tested.
+
+
+## v0.15 — 범용 형상/역학 통합 1차 (격리 CPU 환경)
+
+- 단위·회귀 테스트 **216/216 통과**.
+- 기본 수치 검증 **11/11**, 고급 수치 검증 **50/50**.
+- 원클릭 `scripts/run_validation.py --skip-native`: **15/15 실행 작업 통과**, ZIP 자동 생성.
+- `composite-demo`: 두 재료가 결합한 물체의 연결부를 가공한 후 개별 강체 두 개로 분리, 물체 및 부스러기의 총질량·선운동량·재료별 질량 보존 확인. 예제에서 질량 잔차 ≈ 1.42e-14 kg, 선운동량 잔차 ≈ 1.04e-13 kg·m/s.
+- 이것은 **참고 구현의 수치 장부 검사**입니다. 실제 연소·파괴·충돌의 실측 정확도, Chrono/Newton/Cantera 네이티브 동작이나 macOS v0.15 실행을 검증한 것이 아닙니다.

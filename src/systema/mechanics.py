@@ -89,6 +89,8 @@ class Contact:
     point:np.ndarray
     normal:np.ndarray
     relative_speed:float
+    material_a:str|None=None
+    material_b:str|None=None
 
 class Mechanics:
     def __init__(self,gravity=None,ground_z=0.,ground_material='soil'):
@@ -121,6 +123,18 @@ class Mechanics:
                    +.5*b.angular_velocity @ b.inertia_world @ b.angular_velocity
                    for b in self.bodies.values() if not b.static)
     def momentum(self):return sum((b.mass*b.velocity for b in self.bodies.values() if not b.static),start=v3())
+    def contact_material(self,body,world_point):
+        """Query the contacting voxel's material instead of body's fallback tag.
+
+        The single-point voxel narrowphase does not expose exact face indices;
+        nearest occupied cell is a bounded-resolution material sample.
+        """
+        solid=self.voxel_shapes.get(body.id)
+        if solid is None:
+            return body.material
+        local=rotation_matrix(body.orientation).T@(np.asarray(world_point)-body.position)
+        return solid.material_near(local)
+
     @staticmethod
     def broadphase(bodies):
         """1D sweep-and-prune x intervals plus y/z overlap pruning.
@@ -252,8 +266,10 @@ class Mechanics:
                         depth, point=ground_hit
                         # For static ground, use normal pointing from body to ground.
                         # This is equivalent to a body->world contact with n=-Z.
-                        impulse,speed=self._shape_impulse(b,None,-v3(0,0,1),point,depth,.12,.6)
-                        self.last_contacts.append(Contact(b.id,None,impulse,point,v3(0,0,1),speed))
+                        material=self.contact_material(b,point)
+                        friction=min(get_material(material).friction,get_material(self.ground_material).friction)
+                        impulse,speed=self._shape_impulse(b,None,-v3(0,0,1),point,depth,.12,friction)
+                        self.last_contacts.append(Contact(b.id,None,impulse,point,v3(0,0,1),speed,material,self.ground_material))
                 else:
                     penetration=(self.ground_z+b.radius)-b.position[2]
                     if penetration>0:
@@ -287,10 +303,12 @@ class Mechanics:
                         contact=None if hit is None else (hit[0],-hit[1],hit[2])
                     if contact is None:continue
                     depth,n,point=contact
-                    e=min(.6,.08+.05*float(get_material(a.material).friction+get_material(b.material).friction))
-                    mu=min(get_material(a.material).friction,get_material(b.material).friction)
+                    material_a=self.contact_material(a,point)
+                    material_b=self.contact_material(b,point)
+                    e=min(.6,.08+.05*float(get_material(material_a).friction+get_material(material_b).friction))
+                    mu=min(get_material(material_a).friction,get_material(material_b).friction)
                     impulse,speed=self._shape_impulse(a,b,n,point,depth,e,mu)
-                    self.last_contacts.append(Contact(a.id,b.id,impulse,point,n,speed))
+                    self.last_contacts.append(Contact(a.id,b.id,impulse,point,n,speed,material_a,material_b))
                     continue
                 r=b.position-a.position; dist=np.linalg.norm(r)
                 penetration=a.radius+b.radius-dist

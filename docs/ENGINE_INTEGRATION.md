@@ -72,3 +72,8 @@ Chrono는 Conda 전용 환경을 별도로 설정해야 합니다. 두 엔진을
 - `scripts/smoke_optional_backends.py`: exits nonzero if native package is unavailable or smoke run fails. Use it separately in dedicated installed environments for `--backend chrono`, `--backend newton` and `--backend cantera`. These are not marked green based on mock tests.
 
 CPU fallback is still authoritative for the runnable baseline. Future dynamic engine updates must explicitly transfer inertia tensors, external forces, body rotations and contact response; never integrate the same body twice or assume mesh creation implies a correct rigid-body collision response.
+
+
+## v0.15 native geometry handoff precondition (not a native solver)
+
+`GeometrySync.prepare(world)` creates deterministic add/update/remove intents for the current geometry; a separate native engine must actually register those shapes before `GeometrySync.acknowledge(world)` is called. Failed registrations call `cancel()`. ACK rejects geometry modified during the handoff. `export_engine_scene` adds per-triangle material IDs and material mass summaries. The installed Chrono/Newton sphere adapters are not yet authoritative for general deforming heterogeneous solids, and these changes **do not** claim to make native triangle-mesh collision or dynamic remeshing work. A follow-up must implement an engine-backed scene ownership loop and validate the actual native API on the workstation.

@@ -31,7 +31,7 @@ def export_engine_scene(world:World,folder):
                  geometry_revision=b.geometry_revision)
         if body_id in world.geometry:
             solid=world.geometry[body_id]
-            verts,faces=solid.to_surface_mesh()
+            verts,faces,face_materials=solid.to_surface_mesh(with_materials=True)
             if len(faces):
                 # Names must not permit pathname injection through entity IDs.
                 safe='entity_'+hashlib.blake2b(body_id.encode(),digest_size=8).hexdigest()+'.obj'
@@ -42,7 +42,18 @@ def export_engine_scene(world:World,folder):
                     raise ValueError(f'body {body_id} mass does not match material geometry')
                 if b.inertia_local is not None and not np.allclose(inertia,b.inertia_local,rtol=1e-8,atol=1e-12):
                     raise ValueError(f'body {body_id} inertia is stale relative to geometry')
-                rec.update(geometry_type='triangle_mesh',mesh_file=safe,
+                # Explicit per-triangle materials for native backends; OBJ vertex
+                # positions alone cannot reconstruct heterogeneous contact laws.
+                palette=sorted(set(face_materials))
+                material_payload=dict(schema=1,palette=palette,
+                                      face_material_ids=[palette.index(name) for name in face_materials])
+                label_name=safe.replace('.obj','.faces.json')
+                payload=json.dumps(material_payload,separators=(',',':'))
+                (destination/label_name).write_text(payload,encoding='utf-8')
+                rec.update(material_mass_kg=solid.mass_by_material(),
+                           face_materials_file=label_name,
+                           face_materials_sha256=hashlib.sha256(payload.encode()).hexdigest(),
+                           geometry_type='triangle_mesh',mesh_file=safe,
                            local_com_m=com.tolist(),local_inertia_kg_m2=inertia.tolist(),
                            mesh_sha256=hashlib.sha256(content.encode()).hexdigest(),
                            mesh_vertices=len(verts),mesh_triangles=len(faces),
@@ -54,7 +65,7 @@ def export_engine_scene(world:World,folder):
         result.append(rec)
     manifest=dict(schema=1,coordinate_system='right-handed,z-up',units='SI',
                   time_s=world.time,seed=world.seed,entities=result,
-                  warning='Mesh collision properties and dynamic topology must be validated in destination engine')
+                  warning='Meshes include per-face materials but must be validated and dynamically registered by destination engine')
     path=destination/'engine_scene.json'
     path.write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     return path

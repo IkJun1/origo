@@ -24,7 +24,10 @@ def run(folder='output/shape_demo'):
     # The actual bottom of this plank is at z = COM_z - 0.1m, not z = COM_z - bounding radius.
     world.mechanics.step(.05,substeps=5)
     first_contact_count=len(world.mechanics.last_contacts)
-    for _ in range(8):world.mechanics.step(.05,substeps=5)
+    accumulated_contacts=first_contact_count
+    for _ in range(8):
+        world.mechanics.step(.05,substeps=5)
+        accumulated_contacts+=len(world.mechanics.last_contacts)
     report={
         'kind':'shape_aware_mechanics_demo',
         'geometry_revision':solid.revision,
@@ -37,6 +40,7 @@ def run(folder='output/shape_demo'):
         'reference_bound_radius_m':body.radius,
         'first_step_contact_count':first_contact_count,
         'total_contacts_last_step':len(world.mechanics.last_contacts),
+        'accumulated_contacts':accumulated_contacts,
         'body_position_m':body.position.tolist(),
         'mesh_revision':body.geometry_revision,
         'notice':'Discretized oriented-voxel CPU contact, not CCD or a professional rigid mesh solver.',

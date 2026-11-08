@@ -145,3 +145,12 @@ User v0.10 workstation validation: 161/161 tests, 31/31 advanced numeric, 10/10 
 - Added source temperature to retired snapshot record, v10 schema; legacy v9 read compatibility with explicit temperature required when transferring.
 - Added 14 new parameterized regression tests, four advanced numeric checks and a `retired-gas-demo` job; isolated CPU: 201/201 pytest, 46/46 advanced, 14/14 runner jobs pass.
 - Remaining priorities: generic condensed/inert material ownership and spatial rematerialization, state-dependent physical properties and whole-world mass/energy closure; no claim of completion of the 48 acceptance requirements.
+
+
+### v0.15 (2026-11-08) — macro integration A+B, phase 1
+
+- Added heterogeneous material labels in one volumetric body and density-weighted bulk rigid properties, wear, fracture composition and collision-contact sampling.
+- Reused a single parent-to-components path for mechanical disconnection and plane cut; added provenance-aware debris and guarded deletion when coupled owners are active.
+- Added material-resolved exported triangle metadata and ack/cancel/revision handshake for future external native collision backends (actual native execution pending).
+- New composite demo and numerical invariants run automatically; local CPU 216 pytest, 50 advanced checks, 15 validation jobs passed.
+- Next: implement and verify a **real** native engine as the authoritative stepping backend with dynamic collision-body rebuild, then correctly transfer thermo-chemical owners when topology changes.

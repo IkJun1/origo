@@ -136,3 +136,14 @@
 - A retired body's finite gas inventory can now explicitly transfer into its registered 3D gas/heat grid at a caller-selected cell, conserving species, atoms and paired sensible/chemical-reference energy ownership. The source temperature is retained; legacy snapshot v9 can be loaded but requires an explicit source temperature for a new transfer.
 - Local CPU: **201/201 pytest**, **46/46 advanced numeric**, **14/14 executed runner jobs** pass. See `docs/V14_IMPLEMENTATION.md` for actual limits.
 - **Not yet complete:** generic condensed material phase ownership changes, arbitrary post-retirement chemistry, real reacting CFD, moving/outflow boundaries, world-scale global mass/energy ledger or calibrated experimental accuracy. Strict final checklist items remain unmet.
+
+
+## v0.15 — 범용 물질·형상·역학 통합 1차 (2026-11-08)
+
+- 여러 재료의 점유 셀을 한 복셀 물체 안에 배치하고, 재료별 밀도·마모저항·질량·COM·관성·국소 마찰을 물체의 실제 공간 구조에서 계산.
+- 형상 가공 후 연결이 끊어진 부분을 각 독립 강체로 생성하는 **선택적** `split_disconnected=True` 경로 구현. 기존 열/화학 소유자와 충돌하는 삭제는 사전 거부해 보존 장부 분실 방지.
+- 원천/파편/부스러기의 재료별 질량 및 선운동량 장부, 저장·복원(v3 월드 스키마), 엔진 출력의 면별 재료 메타데이터 및 변경 이벤트 트랜잭션.
+- CPU 자체 검증: 216/216 단위 테스트, 50/50 고급 수치, 15/15 원클릭 실행 성공. 전문 네이티브 엔진의 동적 메시 충돌은 실행·검증되지 않음.
+- 여전히 미완성: 범용 메시/CCD·다점 접촉·재료 실험 보정·응력 기반 자동 파괴·FEM/FSI 강결합·파편의 열/화학 소유권 분배. 기존 48개 엄격 기준을 완료 처리하지 않음.
+
+상세: `docs/V15_IMPLEMENTATION.md`, `docs/MASTER_MILESTONES.md`.

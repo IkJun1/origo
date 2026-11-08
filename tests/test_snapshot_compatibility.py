@@ -5,7 +5,7 @@ def test_world_load_previous_version_without_new_fields():
     w=World(100)
     d=w.to_dict();d['version']=1;d.pop('regional_flux')
     restored=World.from_dict(d)
-    assert restored.model_version==2
+    assert restored.model_version==3
     assert restored.regional_flux.total('water_m3')==0
 
 def test_coupling_load_previous_version_without_new_fields():

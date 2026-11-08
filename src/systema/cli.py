@@ -35,6 +35,8 @@ def main(argv=None):
     retirement.add_argument('--out',default='output/retirement_demo')
     retired_gas=sub.add_parser('retired-gas-demo',help='v0.14 spatial gas transfer from a retired solid')
     retired_gas.add_argument('--out',default='output/retired_gas_demo')
+    composite=sub.add_parser('composite-demo',help='v0.15 mixed-material topology, contact and export')
+    composite.add_argument('--out',default='output/composite_demo')
     engine_assets=sub.add_parser('export-engine',help='export physically annotated OBJ meshes for external engine')
     engine_assets.add_argument('--out',default='output/engine_scene')
     agent_demo=sub.add_parser('agent-demo',help='exercise isolated System C subprocess protocol')
@@ -109,6 +111,9 @@ def main(argv=None):
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='retired-gas-demo':
         from .retired_gas_demo import run
+        print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
+    elif args.cmd=='composite-demo':
+        from .composite_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='export-engine':
         from .mesh_interchange import export_engine_scene

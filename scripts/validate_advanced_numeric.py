@@ -286,4 +286,17 @@ verify('retired_spatial_gas_energy_error_j',abs(release['closed_subsystem_energy
 verify('retired_spatial_gas_snapshot_restart_error_j',abs(release['restart_energy_error_j']),1e-7)
 assert release['total_moles_released']>.27
 
-print(json.dumps(dict(version='0.14',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))
+# v0.15: heterogeneous materials share inertia, contact and topology ownership.
+from systema.composite_demo import run as composite_demo
+comp=composite_demo('output/validation_composite_numeric')
+verify('composite_mass_conservation_error_kg',comp['total_mass_residual_kg'],1e-9)
+verify('composite_linear_momentum_conservation_error_kg_m_s',
+       comp['total_linear_momentum_residual_kg_m_s'],1e-9)
+verify('composite_material_wood_inventory_error_kg',
+       abs(comp['initial_material_kg']['wood']-comp['final_material_kg']['wood']),1e-9)
+verify('composite_material_iron_inventory_error_kg',
+       abs(comp['initial_material_kg']['iron']-comp['final_material_kg']['iron']),1e-9)
+assert comp['all_children_registered'] and len(comp['child_ids'])==2
+assert [kind for kind,_ in comp['native_backend_topology_intents']].count('remove')==1
+
+print(json.dumps(dict(version='0.15',total_checks=len(checks),passed_checks=sum(x['pass_check'] for x in checks.values()),checks=checks),indent=2))

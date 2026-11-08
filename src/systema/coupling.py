@@ -116,6 +116,26 @@ class CoupledSimulator:
         self.reference_energy_enabled=False
         self.phase_water:dict[str,PhaseWater]={}
         self.phase_water_links:list[tuple[str,str,float]]=[]  # body, water-id, conductance
+        self.world.register_topology_guard(self._guard_topology)
+
+    def _guard_topology(self,body_id):
+        """Fail closed until coupled energy/material owners can be repartitioned.
+
+        A World fracture removes the parent's physical ID; preserving conserved
+        chemical/thermal state requires a separate transactional split protocol.
+        """
+        coupled=(body_id in self.thermal or body_id in self.reactive_objects or
+                 any(body_id in (a,b) for a,b,_ in self.thermal_edges) or
+                 any(b==body_id for b,_,_,_ in self.heat_field_links) or
+                 any(b==body_id for b,*_ in self.gas_source_links) or
+                 any(b==body_id for b,*_ in self.oxygen_links) or
+                 any(b==body_id for b,*_ in self.reaction_heat_links) or
+                 any(link.body_id==body_id for link in self.surface_exchange_links) or
+                 any(link.body_id==body_id for link in self.reactive_sensible_links) or
+                 any(b==body_id for b,_,_ in self.phase_water_links))
+        if coupled:
+            raise RuntimeError('topology change would orphan coupled energy/material owner; explicit transfer required')
+
     def register_thermal(self,body_id,area=1.):
         b=self.world.mechanics.bodies[body_id]
         mat=get_material(b.material)
@@ -1051,7 +1071,9 @@ class CoupledSimulator:
             a=self.world.mechanics.bodies.get(c.a)
             if a is None:continue
             b=self.world.mechanics.bodies.get(c.b) if c.b is not None else None
-            toolmat=get_material(b.material if b is not None else self.world.mechanics.ground_material)
+            tool_name=(c.material_b if c.material_b is not None else
+                       b.material if b is not None else self.world.mechanics.ground_material)
+            toolmat=get_material(tool_name)
             # Contact's impulse only approximates normal impulse and doesn't
             # contain tangential history; use impulse^2/(2m_eff) as impact-work cap.
             m_eff=(a.mass*b.mass/(a.mass+b.mass)) if b is not None else a.mass

@@ -150,3 +150,8 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 ### v0.13: 반응 고체 소멸과 상태 소유권
 
 `ReactiveObject`는 강체·열노드가 사라진 이후에도 화학 재고를 유지한다. `CoupledSimulator.retired_reactive_energy`는 해당 불활성 화학 객체의 감열 에너지, 사용했던 기체장/열장 ID, 분리된 물의 잠열 저장소 ID를 기록한다. 에너지/원소 집계 시 활성 소유자와 퇴역 소유자를 합산하되 공유되는 공간장·융해 저장소를 한 번만 세어야 한다. 퇴역 상태는 자동 공간 이류·재반응을 의미하지 않는다. 전체 계약은 `docs/V13_IMPLEMENTATION.md` 참조.
+
+
+## v0.15: 이종 재료와 동적 강체 위상 관리
+
+`VoxelSolid`가 점유 셀과 재료 팔레트를 함께 소유하는 물질/형상 기준 상태입니다. `World.refresh_body_geometry`는 동일 상태에서 질량·COM·관성텐서·충돌 revision을 갱신합니다. `World.split_disconnected`는 다중 연결 성분의 형상, 세계 위치, 강체 속도장, 질량·선운동량을 분배합니다. 열/화학 소유자가 기존 몸체 ID를 참조하면 사전에 분할을 거부합니다. `GeometrySync`는 별도의 외부 엔진용 위상 변경 의도와 ACK 수명주기를 제공하지만 네이티브 백엔드 본체를 대체하지 않습니다. 계약 및 제약은 `docs/V15_IMPLEMENTATION.md`를 참조합니다.

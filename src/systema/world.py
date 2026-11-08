@@ -91,8 +91,17 @@ class World:
         self.acoustics=Acoustics()
         self.region_events:list[dict]=[]
         self.log:list[dict]=[]
-        self.model_version=2
+        self.model_version=3
         self.regional_flux=RegionalFluxLedger()
+        self._topology_guards=[]  # runtime-only, never serialized
+
+    def register_topology_guard(self,callback):
+        """Prevent unsafe parent deletion while external state owners exist."""
+        self._topology_guards.append(callback)
+
+    def _check_topology_change(self,entity):
+        for guard in self._topology_guards:
+            guard(entity)
     def chunk_of(self,position):
         x,y=position[:2]
         i=math.floor(float(x)/REGION_SIZE)
@@ -181,9 +190,13 @@ class World:
             self.refresh_body_geometry(b.id)
         if mixture is not None:self.mixture[b.id]=mixture
         return b
-    def engrave(self,entity,local_center,radius,energy_j,tool_material):
+    def engrave(self,entity,local_center,radius,energy_j,tool_material,*,split_disconnected=False):
         """Energy-limited voxel wear, limited by hardness. Local coordinate contact."""
         from .materials import get_material
+        if split_disconnected:
+            # Fail before mutating geometry if a coupled solver cannot safely
+            # redistribute its external thermal/chemical state to children.
+            self._check_topology_change(entity)
         solid=self.geometry[entity]
         b=self.mechanics.bodies[entity]
         original_mass=b.mass
@@ -191,6 +204,7 @@ class World:
         original_velocity=b.velocity.copy()
         original_omega=b.angular_velocity.copy()
         removed=solid.removed_volume_ball(local_center,radius,energy_j,get_material(tool_material).hardness)
+        removed_materials=dict(solid.last_removed_material_masses)
         if removed>0:
             if solid.mass<=0:
                 self.mechanics.remove(entity)
@@ -204,10 +218,18 @@ class World:
                 removed_com=original_pos-(b.mass/removed)*(b.position-original_pos)
                 removed_velocity=original_velocity+np.cross(original_omega,removed_com-original_pos)
                 removed_linear_momentum=removed*removed_velocity
-            debris=self.debris.setdefault(b.material,{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})
-            debris['mass_kg']+=removed
-            debris['momentum_kg_m_s']=(np.asarray(debris['momentum_kg_m_s'])+removed_linear_momentum).tolist()
-            self.log.append(dict(type='engrave',time=self.time,entity=entity,removed_mass=removed,energy_j=energy_j))
+            # Debris material provenance is preserved for heterogeneous solids;
+            # its rigid-body velocity comes from the original local velocity field.
+            for material,mass in removed_materials.items():
+                if mass<=0:continue
+                debris=self.debris.setdefault(material,{'mass_kg':0.,'momentum_kg_m_s':[0.,0.,0.]})
+                debris['mass_kg']+=mass
+                momentum=removed_linear_momentum*(mass/removed)
+                debris['momentum_kg_m_s']=(np.asarray(debris['momentum_kg_m_s'])+momentum).tolist()
+            self.log.append(dict(type='engrave',time=self.time,entity=entity,removed_mass=removed,
+                                 materials_kg=removed_materials,energy_j=energy_j))
+            if split_disconnected and entity in self.geometry:
+                self.split_disconnected(entity)
         return removed
     def engrave_surface(self,entity,x_m,y_m,radius_m,work_j,tool_material):
         """Fine surface carving without globally refining entire 3D voxel object."""
@@ -231,47 +253,84 @@ class World:
             b.geometry_revision=max(b.geometry_revision,layer.revision)
             self.log.append(dict(type='surface_wear',entity=entity,time=self.time,removed_mass=removed,work_j=work_j))
         return removed
-    def fracture(self,entity,point,normal,work_j):
-        """Reduced-order plane fracture with parcel mass/volume conservation."""
-        original=self.geometry[entity];parts=original.slice_plane(point,normal,work_j)
-        if not parts:return []
-        b=self.mechanics.remove(entity)
+    def _spawn_components(self,entity,parts,event_type,work_j=None):
+        """Replace one rigid object with separated shapes at its current COM frame.
+
+        Original mass and linear momentum are partitioned according to each
+        child's actual material density; child COM velocities inherit the
+        parent rigid velocity field. Existing joints and unreconstructable
+        surface wear are removed, not silently duplicated onto children.
+        """
+        self._check_topology_change(entity)
+        b=self.mechanics.bodies[entity]
+        before_mass=b.mass
+        before_momentum=b.mass*b.velocity.copy()
+        total_mass=sum(part.mass for part in parts)
+        if not np.isclose(before_mass,total_mass,atol=1e-10,rtol=1e-10):
+            raise ValueError('fragment mass does not equal parent mass')
+        if len(parts)<2:
+            return []
+        self.mechanics.remove(entity)
         self.geometry.pop(entity)
         parcel=self.mixture.pop(entity,None)
-        # Surface patches are local to the original shape. They must not be
-        # silently transferred to each fragment without geometric remapping.
-        old_patch=self.surface_wear.pop(entity,None)
-        if old_patch is not None:self.log.append(dict(type='surface_patch_invalidated',entity=entity,revision=old_patch.revision))
-        total_mass=sum(p.mass for p in parts)
-        # Child centers live in the parent's local frame; parent rotation and
-        # angular velocity must be mapped to world space. Otherwise a rotating
-        # object would lose orientation and linear momentum on fragmentation.
-        qw=b.orientation[0];qvec=b.orientation[1:]
-        def rotate_local(x):
-            t=2.*np.cross(qvec,x)
-            return x+qw*t+np.cross(qvec,t)
+        patch=self.surface_wear.pop(entity,None)
+        if patch is not None:
+            self.log.append(dict(type='surface_patch_invalidated',entity=entity,revision=patch.revision))
+        rotation=rotation_matrix(b.orientation)
         out=[]
         for i,part in enumerate(parts):
             bid=f'{entity}_fragment_{i}_{len(self.log)}'
+            while bid in self.mechanics.bodies:
+                bid+='_'
             mass,center,_=part.mass_properties()
-            # recenter local geometry at its actual center of mass
             part.origin=part.origin-center
-            pts=part.positions()
-            bound=float(np.linalg.norm(pts,axis=1).max()+.866*part.pitch)
-            center_world=rotate_local(center)
-            nb=Body(id=bid,position=b.position+center_world,
-                    velocity=b.velocity+np.cross(b.angular_velocity,center_world),
+            offset=rotation@center
+            position=b.position+offset
+            nb=Body(id=bid,position=position,
+                    velocity=b.velocity+np.cross(b.angular_velocity,offset),
                     angular_velocity=b.angular_velocity.copy(),orientation=b.orientation.copy(),
-                    radius=max(part.pitch,bound),mass=mass,material=b.material,
-                    static=b.static,temperature=b.temperature,charge=b.charge*mass/total_mass)
-            self.mechanics.add(nb);self.geometry[bid]=part
+                    radius=max(part.pitch,float(np.linalg.norm(part.positions(),axis=1).max()+.866*part.pitch)),
+                    mass=mass,material=b.material,static=b.static,temperature=b.temperature,
+                    charge=b.charge*mass/total_mass)
+            self.mechanics.add(nb)
+            self.geometry[bid]=part
             self.refresh_body_geometry(bid)
             out.append(bid)
             if parcel is not None:
                 ratio=mass/total_mass
                 self.mixture[bid]=Mixture({key:value*ratio for key,value in parcel.moles.items()},parcel.energy_j*ratio)
-        self.log.append(dict(type='fracture',time=self.time,parent=entity,children=out,work_j=work_j))
+        after_momentum=sum((self.mechanics.bodies[key].mass*self.mechanics.bodies[key].velocity
+                            for key in out),start=v3())
+        if not np.allclose(before_momentum,after_momentum,rtol=1e-9,atol=1e-9):
+            raise AssertionError('fragment linear momentum must be conserved')
+        self.log.append(dict(type=event_type,time=self.time,parent=entity,children=out,
+                             work_j=work_j,materials_kg={name:sum(p.mass_by_material().get(name,0.) for p in parts)
+                                                                for name in sorted(set().union(*(p.mass_by_material() for p in parts))) }))
         return out
+
+    def split_disconnected(self,entity):
+        """Turn disconnected components into independent bodies immediately.
+
+        Must be called at an explicit synchronization point; coupling owners
+        keyed to the old body ID (thermal nodes/reactors) need reassignment by
+        their higher-level coordinator before they are stepped again.
+        """
+        self._check_topology_change(entity)
+        solid=self.geometry[entity]
+        parts=solid.connected_components()
+        if len(parts)<2:
+            return []
+        self.refresh_body_geometry(entity)
+        return self._spawn_components(entity,parts,'topology_split')
+
+    def fracture(self,entity,point,normal,work_j):
+        """Plane-cut proxy; children share the canonical topology split path."""
+        self._check_topology_change(entity)
+        original=self.geometry[entity]
+        parts=original.slice_plane(point,normal,work_j)
+        if not parts:return []
+        return self._spawn_components(entity,parts,'fracture',work_j)
+
     def emit(self,source,frequency_hz,amplitude_pa_m,duration_s):
         self.acoustics.emit(Sound(np.array(source),self.time,frequency_hz,amplitude_pa_m,duration_s))
     def advance(self,seconds:float,physics_step=1/120,fast_background=False):
@@ -302,7 +361,7 @@ class World:
                     acoustics=[dict(source=e.source.tolist(),emit_time=e.emit_time,frequency_hz=e.frequency_hz,amplitude_pa_m=e.amplitude_pa_m,duration_s=e.duration_s) for e in self.acoustics.events])
     @classmethod
     def from_dict(cls,d):
-        if d.get('version',1) not in (1,2):raise ValueError('unsupported model version')
+        if d.get('version',1) not in (1,2,3):raise ValueError('unsupported model version')
         x=cls(d['seed']);x.time=d['time'];x.mechanics=Mechanics.from_dict(d['mechanics'])
         x.regions={(r['x'],r['y']):Region.from_dict(r) for r in d['regions']}
         x.geometry={k:VoxelSolid.from_dict(v) for k,v in d.get('geometry',{}).items()}
