@@ -104,6 +104,7 @@ def prototype_state(sim):
     return dict(schema=1,time_s=w.time,seed=w.seed,
                 backend=w.mechanics_backend,simulation_version='prototype-1',
                 bodies=body_inventory,plants=plant_inventory,animals=animals,
+                grasps=[g.to_dict() for g in w.mechanics.grasps],
                 budgets=closed_budgets(sim),metrics=metrics,
                 weather=dict(ambient_k=sim.ambient_k,
                              insolation=sim.local_insolation,

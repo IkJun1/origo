@@ -45,13 +45,18 @@ class PrototypeTimeline:
             'step':{'seconds'},
             'goal':{'animal_id','target_xy'},
             'force':{'id','force'},
+            'local-force':{'id','force_n_local'},
+            'grip':{'actor_id','command'},
             'engrave':{'id','energy_j','tool'},
             'sound':{'frequency'}}
         if action not in allowed or not set(payload).issubset(allowed[action]):
             raise ValueError('unknown action or extra command fields')
         required={
             'step':{'seconds'},'goal':{'animal_id','target_xy'},
-            'force':{'id','force'},'engrave':{'id','energy_j'},
+            'force':{'id','force'},
+            'local-force':{'id','force_n_local'},
+            'grip':{'actor_id','command'},
+            'engrave':{'id','energy_j'},
             'sound':set()}
         if not required[action].issubset(payload):
             raise ValueError('missing mandatory action fields')
@@ -61,7 +66,7 @@ class PrototypeTimeline:
             if not math.isfinite(dt) or not 1e-5<=dt<=2.:
                 raise ValueError('step duration outside safe bounds')
             # Every substep is auditable and closed budgets are checked.
-            return sim.transactional_advance(dt,dt=min(.05,dt),
+            return sim.transactional_advance(dt,dt=min(.02,dt),
                                              max_steps=100,trace_entries=96)
         if action=='goal':
             sim.set_physical_animal_goal(payload['animal_id'],payload['target_xy'])
@@ -74,6 +79,16 @@ class PrototypeTimeline:
                 np.linalg.norm(force)>50000.):
                 raise ValueError('force exceeds allowed finite range')
             body.force+=force
+        elif action=='local-force':
+            from .interfaces import BodyPort
+            force=np.asarray(payload['force_n_local'],dtype=float)
+            if (force.shape!=(3,) or not np.isfinite(force).all()
+                or np.linalg.norm(force)>5000.):
+                raise ValueError('invalid finite local body force')
+            BodyPort(w,payload['id']).apply_local_force(force)
+        elif action=='grip':
+            from .interfaces import BodyPort
+            BodyPort(w,payload['actor_id']).command_gripper(payload['command'])
         elif action=='engrave':
             from .tool_work_prototype import workpiece_face_point
             if payload['id'] not in w.geometry:

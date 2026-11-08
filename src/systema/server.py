@@ -10,6 +10,7 @@ import numpy as np
 from .prototype import create_living_prototype,prototype_camera,prototype_state
 from .coupling import CoupledSimulator
 from .prototype_timeline import PrototypeTimeline
+from .living_gripper_demo import make_living_gripper_world
 from .scene import create_demo
 from .optics import Camera
 from .vec import v3
@@ -35,6 +36,10 @@ button:hover{background:#397265}pre{overflow:auto;background:#122023;padding:12p
 <button onclick="post('/api/goal',{animal_id:'deer_1',target_xy:[65.5,62.5]})">사슴을 풀 근처로 이동</button>
 <button onclick="post('/api/goal',{animal_id:'deer_1',target_xy:[68,67]})">사슴을 언덕으로 이동</button>
 <button onclick="post('/api/engrave',{id:'log',energy_j:100000000,tool:'flint'})">통나무 가공</button>
+<h3>물리적 그리퍼 조작 (living-gripper 장면)</h3>
+<button onclick="post('/api/grip',{actor_id:'actor_body',command:'close'})">몸 앞의 물체 잡기</button>
+<button onclick="post('/api/local-force',{id:'actor_body',force_n_local:[0,80,0]})">몸 앞으로 힘 주기</button>
+<button onclick="post('/api/grip',{actor_id:'actor_body',command:'open'})">물체 놓기</button>
 <h3>실험 재현</h3>
 <button onclick="post('/api/checkpoint',{})">현재 상태 저장</button>
 <button onclick="post('/api/restore',{})">저장 지점 복원</button>
@@ -76,18 +81,19 @@ refresh()
 
 class ObserverServer:
     def __init__(self,host='127.0.0.1',port=8765,scene='reference'):
-        if scene not in ('reference','living'):
-            raise ValueError('observer scene must be reference or living')
+        if scene not in ('reference','living','living-gripper'):
+            raise ValueError('observer scene must be reference, living or living-gripper')
         # Debugging endpoint intentionally listens ONLY on local loopback.
         if host not in ('127.0.0.1','localhost','::1'):
             raise ValueError('observer requires loopback binding, not a public network address')
         self.scene=scene
-        self.sim=(create_living_prototype() if scene=='living' else create_demo())
+        self.sim=(create_living_prototype() if scene=='living' else
+                  make_living_gripper_world() if scene=='living-gripper' else create_demo())
         self.cam=(prototype_camera(self.sim,width=240,height=160)
-                  if scene=='living' else
+                  if scene in ('living','living-gripper') else
                   Camera((64,59,3.2),(64.2,64.5,.65),width=320,height=220))
         self.initial=copy.deepcopy(self.sim.to_dict())
-        self.timeline=(PrototypeTimeline(self.sim) if scene=='living' else None)
+        self.timeline=(PrototypeTimeline(self.sim) if scene in ('living','living-gripper') else None)
         self.checkpoint=None
         self.lock=threading.RLock()
         outer=self
@@ -111,7 +117,7 @@ class ObserverServer:
                     if self.path=='/api/state':
                         with outer.lock:
                             x=outer.sim
-                            report=(prototype_state(x) if outer.scene=='living'
+                            report=(prototype_state(x) if outer.scene in ('living','living-gripper')
                                 else dict(time_s=x.world.time,bodies=[
                                     dict(id=b.id,position=[round(v,4) for v in b.position],
                                     mass_kg=round(b.mass,5),
@@ -163,7 +169,8 @@ class ObserverServer:
                     with outer.lock:
                         if outer.timeline is not None and self.path in (
                             '/api/step','/api/force','/api/engrave',
-                            '/api/goal','/api/sound'):
+                            '/api/goal','/api/sound','/api/grip',
+                            '/api/local-force'):
                             action=self.path.removeprefix('/api/')
                             receipt=outer.timeline.apply(action,data)
                             outer.sim=outer.timeline.sim
@@ -177,7 +184,7 @@ class ObserverServer:
                             sec=float(data['seconds'])
                             if not math.isfinite(sec) or not .00001<=sec<=2:
                                 raise ValueError('step seconds must be within (0, 2]')
-                            if outer.scene=='living':
+                            if outer.scene in ('living','living-gripper'):
                                 # All changes commit only after a completely
                                 # successful water/carbon/physics candidate.
                                 outer.sim=outer.sim.transactional_advance(
@@ -197,7 +204,8 @@ class ObserverServer:
                             if outer.timeline is not None:
                                 outer.timeline=PrototypeTimeline(outer.sim)
                         elif self.path=='/api/goal':
-                            if outer.scene!='living':raise ValueError('goal requires living scene')
+                            if outer.scene not in ('living','living-gripper'):
+                                raise ValueError('goal requires living scene')
                             outer.sim.set_physical_animal_goal(data['animal_id'],data['target_xy'])
                         elif self.path=='/api/force':
                             b=outer.sim.world.mechanics.bodies[data['id']]
