@@ -122,7 +122,7 @@ class ObserverServer:
                             # Bounded recent replay window: compact only at a
                             # checkpoint boundary, never silently lose state.
                             if len(outer.timeline.history)>=min(120,outer.timeline.max_actions-1):
-                                outer.timeline=PrototypeTimeline(outer.sim)
+                                outer.timeline=PrototypeTimeline(outer.sim,max_actions=outer.timeline.max_actions)
                             receipt=outer.timeline.apply('step',{'seconds':seconds})
                             outer.sim=outer.timeline.sim
                             return self.response(200,json.dumps({'time_s':outer.sim.world.time,
