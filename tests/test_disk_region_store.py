@@ -261,3 +261,62 @@ def test_corrupted_current_manifest_rejects_cached_writer_before_commit(tmp_path
     with pytest.raises(ValueError,match='checksum invalid'):
         first.transition((2,0),'ACTIVE')
     assert first.manifest_path.read_bytes()==previous
+
+
+
+def test_orphan_blob_collection_dry_run_and_commit_preserving_physics(tmp_path):
+    store,reference=disk_and_reference(tmp_path)
+    before_files={p.name for p in (store.root/'blobs').glob('*.zlib')}
+    assert store.garbage_collect()=={
+        'dry_run':True,'live_blob_count':2,'orphan_blob_count':0,
+        'orphan_bytes':0,'removed_blob_count':0}
+    store.advance(.025)
+    reference.advance(.025)
+    live=DiskBackedRegionWorld.load(store.root).materialized_snapshot()
+    assert live==reference.to_dict()
+    survey=store.garbage_collect(dry_run=True)
+    assert survey['live_blob_count']==2
+    assert survey['orphan_blob_count']>=1
+    assert survey['orphan_bytes']>0
+    assert before_files <= {p.name for p in (store.root/'blobs').glob('*.zlib')}
+    assert store.garbage_collect(dry_run=False)['removed_blob_count']==survey['orphan_blob_count']
+    assert store.garbage_collect(dry_run=True)['orphan_blob_count']==0
+    assert DiskBackedRegionWorld.load(store.root).materialized_snapshot()==live
+    store.advance(.025)
+    reference.advance(.025)
+    assert store.materialized_snapshot()==reference.to_dict()
+
+
+def test_refuse_gc_on_stale_reader_without_pruning_committed_blob(tmp_path):
+    live,_=disk_and_reference(tmp_path)
+    stale=DiskBackedRegionWorld.load(live.root)
+    live.advance(.025)
+    files_before={p.name for p in (live.root/'blobs').glob('*.zlib')}
+    with pytest.raises(RuntimeError,match='stale'):
+        stale.garbage_collect(dry_run=False)
+    assert {p.name for p in (live.root/'blobs').glob('*.zlib')}==files_before
+    assert DiskBackedRegionWorld.load(live.root).world_time_s==pytest.approx(.025)
+
+
+def test_refuse_gc_on_corrupt_live_blob_and_preserve_orphans(tmp_path):
+    live,_=disk_and_reference(tmp_path)
+    live.advance(.025)
+    item=next(e for e in live.manifest['archived_tiles']
+              if e['mode']=='UNLOADED')
+    path=live._blob_path(item['archive']['blob_sha256'])
+    oldfiles={p.name for p in (live.root/'blobs').glob('*.zlib')}
+    path.write_bytes(b'corrupted live tile')
+    with pytest.raises(ValueError,match='SHA256'):
+        live.garbage_collect(dry_run=False)
+    assert {p.name for p in (live.root/'blobs').glob('*.zlib')}==oldfiles
+
+
+def test_garbage_collector_rejects_invalid_mode_and_preserves_unknown_files(tmp_path):
+    live,_=disk_and_reference(tmp_path)
+    extra=live.root/'blobs'/'user-notes.txt'
+    extra.write_text('retain')
+    with pytest.raises(ValueError,match='boolean'):
+        live.garbage_collect(dry_run='false')
+    report=live.garbage_collect(dry_run=False)
+    assert report['removed_blob_count']==0
+    assert extra.read_text()=='retain'
