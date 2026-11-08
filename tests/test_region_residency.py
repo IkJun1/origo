@@ -418,3 +418,59 @@ def test_invalid_focus_or_radius_does_not_create_region_or_move_clock():
         with pytest.raises(ValueError):
             pager.set_focus_residency(args,**kwargs)
         assert pager.to_dict()==before
+
+
+
+def test_manual_unload_of_region_with_live_physics_body_is_rejected():
+    from systema.mechanics import Body
+    from systema.world import REGION_SIZE
+    runtime=make_runtime(size=(2,1))
+    runtime.world.add_body(
+        Body('region-actor',(REGION_SIZE+1.,2.,10.)))
+    pager=PagedRegionFieldWorld(runtime)
+    initial=pager.to_dict()
+    with pytest.raises(ValueError,match='occupied physical body'):
+        pager.transition((1,0),'DORMANT')
+    with pytest.raises(ValueError,match='occupied physical body'):
+        pager.transition((1,0),'UNLOADED')
+    assert pager.to_dict()==initial
+
+
+def test_moving_body_crosses_into_archived_region_and_promotes_it_to_active():
+    from systema.mechanics import Body
+    from systema.world import REGION_SIZE
+    runtime=make_runtime(size=(2,1))
+    runtime.world.add_body(
+        Body('moving-probe',(REGION_SIZE-.3,1.,10.),
+             (20.,0.,0.)))
+    reference=ActiveRegionFieldWorld.from_dict(runtime.to_dict())
+    pager=PagedRegionFieldWorld(runtime)
+    pager.transition((1,0),'UNLOADED')
+    assert pager.modes[(1,0)]=='UNLOADED'
+    report=pager.advance(.05)
+    reference.advance(.05)
+    body=pager.runtime.world.mechanics.bodies['moving-probe']
+    assert body.position[0]>REGION_SIZE
+    assert report['residency']['body_protected_regions']==[[1,0]]
+    assert pager.modes[(1,0)]=='ACTIVE'
+    assert (1,0) not in pager.archives
+    assert pager.materialized_snapshot()==reference.to_dict()
+
+
+def test_body_in_legacy_archived_tile_must_be_awakened_before_culling():
+    from systema.mechanics import Body
+    from systema.world import REGION_SIZE
+    reference=uniform_reference(size=(2,1))
+    pager=PagedRegionFieldWorld(
+        ActiveRegionFieldWorld.from_dict(reference.to_dict()))
+    pager.transition((1,0),'UNLOADED')
+    body=Body('late-body',(REGION_SIZE+1.,1.,10.))
+    reference.world.add_body(body)
+    pager.runtime.world.add_body(
+        Body('late-body',(REGION_SIZE+1.,1.,10.)))
+    report=pager.advance(.02,cull_zero_flux=True)
+    reference.advance(.02)
+    assert report['residency']['body_protected_regions']==[[1,0]]
+    assert report['residency']['zero_flux_culled_tiles']==0
+    assert pager.modes[(1,0)]=='ACTIVE'
+    assert pager.materialized_snapshot()==reference.to_dict()
