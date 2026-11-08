@@ -50,7 +50,8 @@ def test_atomic_two_domain_real_water_budget_and_unchanged_atmosphere():
     assert soil[(0,0)].water_m3[0,0] < .9
     assert soil[(0,0)].atmospheric_water_m3 == .4
     assert soil[(1,0)].atmospheric_water_m3 == .6
-    assert original == [(surface[k],soil[k]) for k in sorted(surface)]
+    assert all(s is surface[k] and t is soil[k]
+               for k,(s,t) in zip(sorted(surface),original))
 
 
 def test_failure_in_surface_domain_rolls_back_soil_too():
@@ -103,3 +104,17 @@ def test_repeated_exchange_retains_mass_and_capacity():
         assert all((g.water_m3>=0).all() and (g.water_m3<=g.capacity_m3).all()
                    for g in soil.values())
         assert all((g.depth>=0).all() for g in surface.values())
+
+
+def test_duplicate_original_soil_or_surface_owners_rejected_before_clone():
+    surface,soil=pair()
+    saved=total(surface,soil)
+    alias_surface=dict(surface)
+    alias_surface[(1,0)]=alias_surface[(0,0)]
+    with pytest.raises(ValueError,match='multiple active regions'):
+        exchange(alias_surface,soil,duration_s=.2)
+    alias_soil=dict(soil)
+    alias_soil[(1,0)]=alias_soil[(0,0)]
+    with pytest.raises(ValueError,match='multiple active regions'):
+        exchange(surface,alias_soil,duration_s=.2)
+    assert total(surface,soil) == saved
