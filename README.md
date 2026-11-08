@@ -1,6 +1,6 @@
 # 인간시뮬레이션 — System A
 
-> **통합 개발 산출물 v0.7 / 실행 가능한 축약 다중물리 연구용 기준 구현.**
+> **통합 개발 산출물 v0.22 / 실행 가능한 축약 다중물리 연구용 기준 구현.**
 >
 > **중요:** 이 패키지는 8개 물리 분야의 일부 현상을 실제 계산하는 **연결된 CPU 레퍼런스**이며, 합의한 **현실 수준의 범용 3D 다중물리 세계가 완성되었다는 의미는 아닙니다.** `docs/STATUS.md`에 구현/검증/미구현을 구분했습니다. 아직 충족되지 않은 부분은 임의로 요구사항에서 제외하지 않았습니다.
 
@@ -288,3 +288,34 @@ uv run python scripts/run_validation.py
 ### v0.18 — Chrono 접촉 관찰·거리 관절·다중물리 실행 경로
 
 `World.native_contact_observations()`가 실제 PyChrono 접촉 콜백의 위치·법선·국소 반력 데이터를 CPU 임펄스와 분리해 전달한다. `CoupledSimulator.step(..., native_contact_mode='observe_only')`와 `advance`는 Chrono 단독 역학 적분과 열/화학/유체의 시간 진행을 결합하되, 네이티브 반력으로 임펄스/마모/소리를 **추정하지 않는다**. `DistanceJoint`는 Chrono `ChLinkTSDA` 스프링-댐퍼로 구현되고 수정 시 자동 재등록된다. `native_contact_chrono`, `native_joint_chrono` 실제 패키지 검증은 로컬 네이티브 설치가 없어 다음 사용자 PC ZIP에서 확인 필요. 상세: `docs/V18_IMPLEMENTATION.md`.
+
+## v0.19–v0.22 통합 물리·생태·진단 업데이트 (2026-11-08)
+
+- **v0.19 지형 공통화:** 선택적 3D 연속 지형/표면 재질/법선,
+  CPU 강체 및 점유 복셀 지형 접촉, 수문·지역 메타데이터 연동.
+  Native Chrono 지형 충돌은 오구현을 피하기 위해 명시적으로 거부.
+- **v0.20 물/생태 물질량 소유권:** 같은 표면 격자로 연결된 토양수
+  침투, 명시적 탄소/물 원장을 가진 개별 식물 모형.
+  지역 집계 생태 모형과 분리되어 중복 생물량으로 간주하지 않음.
+- **v0.21 열·물체 분리:** 외부 연결이 없는 열소유자만 물체 절단 후
+  조각으로 재배분. 미지원 화학·회로·열 연결은 기존대로 거부.
+- **v0.22 연산 단계 추적:** 선택적 수치 진단 및 단계별 오류 위치,
+  재현 가능한 사전 스텝 스냅샷 저장(네이티브 내부상태는 미포함).
+
+```bash
+uv run python scripts/smoke_terrain_world.py
+uv run python scripts/smoke_ecohydrology.py
+uv run python scripts/smoke_thermal_topology.py
+uv run python scripts/smoke_stage_diagnostics.py
+uv run python scripts/run_validation.py --profile full
+```
+
+GitHub Actions `system-a-reference-tests`는 Python 3.11–3.13,
+`system-a-native-engines`는 설치된 실제 Chrono 10/Newton/Cantera로
+기본·네이티브 스모크를 수행하고 검증 ZIP을 아티팩트로 보관합니다.
+최신 문서 `docs/V19_IMPLEMENTATION.md`부터
+`docs/V22_IMPLEMENTATION.md`까지 실제 지원 범위와 제한을 확인하세요.
+
+**엄격한 최종 48개 완료 기준은 아직 충족되지 않았습니다.**
+시스템은 거시 3D 전 물리·생태계의 고충실 완제품이 아닌, 검증된
+축약 모델과 부분적인 통합 모델을 포함한 연구용 구현입니다.

@@ -114,3 +114,16 @@ The full validation profile additionally checks `native_world_chrono` using `scr
 ## v0.18 실제 PyChrono 신규 검증
 
 `native_contact_chrono`는 실제 `ReportAllContacts` 접촉 콜백 및 다중물리 `observe_only` 실행을 검사. `native_joint_chrono`는 실제 `ChLinkTSDA` 거리 관절과 변동 시 재등록을 검사. 두 검증은 PyChrono 설치 시 **필수로 실행**되며, 미설치 시 `skipped`로 기록된다. 기존 macOS Conda 환경에서 `uv run --no-project --python "$CONDA_PREFIX/bin/python" python scripts/run_validation.py`로 전부 실행 후 ZIP 제출.
+
+## 자동 네이티브 검증 (GitHub Actions)
+
+`.github/workflows/native-chrono.yml`은 `main`의 소스/테스트/스크립트
+변경 및 수동 실행에 대해 실제 Linux x86_64 + Python 3.12 환경을
+준비하고 Chrono 10.0/Cantera/Newton/Warp를 설치하여
+`scripts/run_validation.py --profile full`을 수행합니다.
+
+실패·성공 여부와 무관하게 `native-linux-validation` 아티팩트에
+검증 ZIP을 저장합니다(기본 보관 14일).
+`system-a-reference-tests`는 Python 3.11/3.12/3.13의 테스트·수치
+시연을 별도로 실행합니다. Linux의 네이티브 스모크 통과만으로
+macOS ARM64나 NVIDIA CUDA, 복잡한 FEM/FSI 정밀도를 보증하지 않습니다.
