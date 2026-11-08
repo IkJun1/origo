@@ -408,8 +408,9 @@ class CoupledSimulator:
             erosion_rate_m_s=erosion_rate_m_s,
             settling_rate_s=settling_rate_s)
         self.world.terrain.sediment_layer=layer
-        self.water.terrain=self.world.terrain.grid(
-            self.water_origin_xy,self.water.depth.shape,self.water.dx)
+        # All previously rooted plants and their static collision geometry
+        # must move immediately to the raised soil surface, not on first rain.
+        self._refresh_mobile_terrain()
         return layer
 
     def _refresh_mobile_terrain(self):
