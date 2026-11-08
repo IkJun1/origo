@@ -114,3 +114,38 @@ def test_sparse_nonadjacent_regions_have_no_transport():
     assert schedule_passive_diffusion(q, resource='tracer_kg', volumes_m3=volumes,
         diffusivity_m2_s=1., interface_area_m2=1., center_spacing_m=1., duration_s=1.) == ()
     assert q.pending == []
+
+
+def test_ledger_roundoff_tolerance_does_not_create_new_mass():
+    q = RegionalFluxLedger()
+    q.seed((0, 0), 'tracer_kg', 1.)
+    q.plan((0, 0), (1, 0), 'tracer_kg', 1.+5e-11, 0, 'roundoff')
+    q.catch_up(1)
+    assert q.total('tracer_kg') == pytest.approx(1., abs=0)
+    assert q.balances[(1, 0)]['tracer_kg'] == 1.
+    assert q.balances[(0, 0)]['tracer_kg'] == 0.
+
+
+def test_ledger_seed_overflow_and_recipient_overflow_roll_back():
+    q = RegionalFluxLedger()
+    q.seed((0, 0), 'tracer_kg', 1e308)
+    before = q.to_dict()
+    with pytest.raises(ValueError, match='overflow'):
+        q.seed((0, 0), 'tracer_kg', 1e308)
+    assert q.to_dict() == before
+    q.seed((1, 0), 'tracer_kg', 1e308)
+    q.plan((0, 0), (1, 0), 'tracer_kg', 1e308, 0, 'overflow')
+    before = q.to_dict()
+    with pytest.raises(ValueError, match='overflow'):
+        q.catch_up(1)
+    assert q.to_dict() == before
+
+
+def test_zero_inventory_zero_transfer_from_unseeded_source_is_well_defined():
+    q = RegionalFluxLedger()
+    q.seed((3, 3), 'tracer_kg', 1.)
+    q.plan((0, 0), (1, 0), 'tracer_kg', 0., 0, 'zero')
+    q.catch_up(1)
+    assert q.total('tracer_kg') == 1.
+    assert q.balances[(0, 0)]['tracer_kg'] == 0.
+    assert q.balances[(1, 0)]['tracer_kg'] == 0.
