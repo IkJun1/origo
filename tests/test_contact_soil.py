@@ -24,8 +24,7 @@ def test_quasistatic_work_density_uses_soil_yield_strength_not_abrasion():
     sim=make()
     old=sim.mobile_soil_and_debris_mass_kg()
     work=60.
-    mass=sim.excavate_soil((65,65),1.2,work,'iron') if False else sim.excavate_soil(
-        (65,65),1.2,work,tool_material='iron')
+    mass=sim.excavate_soil((65,65),1.2,work,tool_material='iron')
     expected=work/(2*get_material('soil').yield_strength)*1600.
     assert mass==pytest.approx(expected,rel=1e-10)
     assert sim.mobile_soil_and_debris_mass_kg()==pytest.approx(old,rel=1e-12)
