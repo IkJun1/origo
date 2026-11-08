@@ -174,6 +174,54 @@ class CoupledSimulator:
         self.world.register_topology_guard(self._guard_topology)
         self.world.register_geometry_edit_guard(self._guard_geometry_edit)
 
+    def transactional_advance(self,seconds,dt=1/60,*,max_steps=50000,
+                               mechanics_substeps=2,trace_entries=256,
+                               native_contact_mode='reject',ballistic_ccd=False):
+        """Run a FULL multi-step candidate atomically, without touching owner.
+
+        Unlike repeated transactional_step calls, the full snapshot is
+        cloned once, saving O(N) serialize/deserialize overhead, while every
+        accepted candidate substep checks all explicitly closed inventories
+        and finite stage metrics. The caller ADOPTS the returned candidate;
+        this never silently mutates the original simulator.
+        """
+        total=float(seconds)
+        preferred=float(dt)
+        if (not math.isfinite(total) or total<=0 or
+            not math.isfinite(preferred) or preferred<=0 or
+            isinstance(max_steps,bool) or type(max_steps) is not int
+            or max_steps<1 or max_steps>1_000_000 or
+            isinstance(trace_entries,bool) or type(trace_entries) is not int
+            or trace_entries<1):
+            raise ValueError('invalid finite batch step horizon/budget')
+        n=int(math.ceil(total/preferred))
+        if n>max_steps:
+            raise ValueError(f'batch requires {n} steps, over max_steps={max_steps}')
+        native=self.world._native_runtime
+        if native is not None:
+            if not getattr(native,'_default_chrono',False):
+                raise RuntimeError('custom native runtime cannot be cloned for batch')
+            if native_contact_mode!='observe_only':
+                raise RuntimeError('native transaction requires observe_only mode')
+        baseline=self.to_dict()
+        candidate=type(self).from_dict(baseline)
+        candidate.enable_stage_trace(max_entries=trace_entries,capture_replay=False)
+        h=total/n
+        try:
+            if native is not None:
+                candidate.world.use_native_mechanics('chrono')
+            original_budgets=closed_budgets(candidate)
+            for _ in range(n):
+                candidate.step(h,mechanics_substeps=mechanics_substeps,
+                               native_contact_mode=native_contact_mode,
+                               ballistic_ccd=ballistic_ccd)
+                capture_stage_metrics(candidate)
+                check_closed_budgets(original_budgets,closed_budgets(candidate))
+        except Exception as exc:
+            raise TransactionFailure(exc,candidate.stage_trace(),
+                                     replay_snapshot=baseline) from exc
+        return candidate
+
     def transactional_step(self, dt, mechanics_substeps=2, *,
                            trace_entries=256, native_contact_mode='reject',
                            ballistic_ccd=False):

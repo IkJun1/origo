@@ -152,6 +152,7 @@ def main():
             ('proprioception', [sys.executable, 'scripts/smoke_proprioception.py'], 180),
             ('ballistic_ccd', [sys.executable, 'scripts/smoke_ballistic_ccd.py'], 180),
             ('contact_soil', [sys.executable, 'scripts/smoke_contact_soil.py'], 180),
+            ('transaction_batch', [sys.executable, 'scripts/smoke_transaction_batch.py'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:

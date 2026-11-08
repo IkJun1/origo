@@ -28,7 +28,14 @@ def closed_budgets(sim):
     if sim.local_plants is not None:
         budgets['carbon_kg']=sim.local_plants.total_carbon_kg
     if sim.world.terrain is not None and sim.world.terrain.sediment_layer is not None:
-        budgets['sediment_kg']=sim.world.terrain.sediment_layer.total_mass_kg
+        # Soil moves between the mobile ground surface, editable soil voxels
+        # and detached debris. Testing the MOBILE BED alone would falsely
+        # reject real conservation-respecting excavation.
+        soil_mass=sim.world.terrain.sediment_layer.total_mass_kg
+        soil_mass+=float(sim.world.debris.get('soil',{}).get('mass_kg',0.))
+        for solid in sim.world.geometry.values():
+            soil_mass+=solid.mass_by_material().get('soil',0.)
+        budgets['sediment_kg']=soil_mass
     for name,value in budgets.items():
         if not math.isfinite(value) or value<0:
             raise FloatingPointError(f'invalid closed {name} budget')
