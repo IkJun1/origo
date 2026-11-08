@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """Run System A verification and produce a shareable diagnostic ZIP.
 
-Usage: python scripts/run_validation.py [--profile quick|full] [--output PATH]
+Usage: uv run python scripts/run_validation.py [--profile quick|full] [--output PATH]
 No third-party dependencies required for the runner itself.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import importlib.metadata
 import importlib.util
 import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,6 +106,14 @@ def main():
         (base / 'environment.json').write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding='utf-8')
         results = []
         for name, command, timeout in cases:
+            if name == 'pytest' and meta['packages']['pytest'] is None and importlib.util.find_spec('pytest') is None:
+                message = ('pytest is not installed in this Python environment. '
+                           'Use `uv run python scripts/run_validation.py` from the repository root '
+                           '(uv automatically installs the default dev group), or run `uv sync`.')
+                (logs / 'pytest.log').write_text(message + '\n', encoding='utf-8')
+                results.append({'name': name, 'status': 'error', 'reason': message, 'log': 'logs/pytest.log'})
+                print(f'[ERROR] {name}: {message}', flush=True)
+                continue
             if name.startswith('native_'):
                 backend = name.removeprefix('native_')
                 if meta['packages'].get(OPTIONAL[backend]) is None and importlib.util.find_spec(OPTIONAL[backend]) is None:

@@ -10,40 +10,43 @@
 
 기존 v0.1 기준 구현 기능: Python/NumPy 강체 기준 솔버(선형·각운동, 탄성 접촉, 마찰, 컴플라이언트 거리 관절, sweep-and-prune), 미소변형 선형 사면체 FEM, 복셀 분리/마모, 1mm급 국소 표면 마모장, 보존형 2D 표면수 이동, 열교환·상변화, 원소 균형을 검사하는 화학 반응망, RGB 핀홀 카메라, 지연 음향, 기초 전기장·자기쌍극자·회로, 식생/포식/미생물/질병 집합 모델, 규칙 기반 동물 제어, 64×64 지역의 결정론적 지연 갱신, 저장/복원, 10개 시나리오, local observer 웹 UI, GLB 내보내기.
 
-## 바로 실행하기
+## 바로 실행하기 (uv 권장)
 
-Python **3.11+** 및 인터넷 가능한 개발 PC에서:
+Python 3.11+과 `uv`가 설치된 개발 PC의 저장소 루트에서:
 
 ```bash
-cd system-a
-python3 -m venv .venv
-source .venv/bin/activate           # Windows: .venv\\Scripts\\activate
-python -m pip install -e '.[test,visualize]'
-pytest -q
-python -m systema scenarios         # 10개 실험 JSON
-python -m systema demo --seconds 2 --out output/demo
-python -m systema export-glb --out output/scene.glb
-python -m systema background --days 3650
-python -m systema serve --port 8765  # http://127.0.0.1:8765
+uv sync                     # 프로젝트 및 개발용 pytest 의존성 설치
+uv run python scripts/run_validation.py
 ```
 
-`numpy`, `scipy`, `Pillow`만으로 핵심 계산이 동작하며 `trimesh`는 GLB 내보내기용입니다. 현재 ZIP에는 이미 실행된 `output/` 샘플이 포함됩니다. 현재 사용한 환경의 패키지 버전은 `requirements-tested.txt` 참조.
+기본 검증 ZIP은 `verification_results/` 폴더에 자동 저장되며 Git에서 제외됩니다. `uv run`도 환경과 의존성을 자동 동기화하므로 이후에는 두 번째 명령어만 실행하면 됩니다. 자세한 내용은 `docs/VALIDATION_WORKFLOW.md` 참고.
 
-Windows에서 Linux shell 스크립트 대신 위 Python 명령을 실행하면 됩니다. CUDA 없이도 CPU 레퍼런스는 동작합니다.
+다른 실행 예시:
+
+```bash
+uv run pytest -q
+uv run python -m systema scenarios
+uv run python -m systema demo --seconds 2 --out output/demo
+uv run python -m systema export-glb --out output/scene.glb
+uv run python -m systema background --days 3650
+uv run python -m systema serve --port 8765
+```
+
+`numpy`, `scipy`, `Pillow`만으로 핵심 계산이 동작하며 `trimesh`는 GLB 내보내기용입니다. GLB 내보내기 기능은 `uv sync --extra mesh`로 해당 선택 의존성을 설치하면 됩니다. CUDA 없이도 CPU 레퍼런스는 동작합니다.
 
 ## 주요 명령
 
 | 명령 | 동작 | 결과 |
 |---|---|---|
-| `python -m systema demo` | 물리·열·화학·음향·수문·전기 통합 실행 | `output/demo/{before,after}.png`, `world.json`, `report.json` |
-| `python -m systema scenarios` | 10개 대표 물리 행동 실험 | `output/scenarios.json` |
-| `python -m systema export-glb` | 생태 환경·물체 메시 GLB 생성 | `output/scene.glb` |
-| `python -m systema background --days 3650` | 10년 가상 시간 후 지연 지역 상태 갱신 | `output/background.json` |
-| `python -m systema benchmark` | CPU 기준 시뮬레이션 처리량 | JSON stdout |
-| `python -m systema inspect path` | 저장된 월드 읽기 | JSON stdout |
-| `python -m systema serve` | 로컬 웹 관찰자/디버그 제어기 | http://127.0.0.1:8765 |
-| `python scripts/validate_numeric.py` | 물리 수치 불변량/수렴 검증 | `output/numeric_validation.json` |
-| `python scripts/check_backends.py` | 설치된 Chrono/Newton 실험 | `output/backends.json` |
+| `uv run python -m systema demo` | 물리·열·화학·음향·수문·전기 통합 실행 | `output/demo/{before,after}.png`, `world.json`, `report.json` |
+| `uv run python -m systema scenarios` | 10개 대표 물리 행동 실험 | `output/scenarios.json` |
+| `uv run python -m systema export-glb` | 생태 환경·물체 메시 GLB 생성 | `output/scene.glb` |
+| `uv run python -m systema background --days 3650` | 10년 가상 시간 후 지연 지역 상태 갱신 | `output/background.json` |
+| `uv run python -m systema benchmark` | CPU 기준 시뮬레이션 처리량 | JSON stdout |
+| `uv run python -m systema inspect path` | 저장된 월드 읽기 | JSON stdout |
+| `uv run python -m systema serve` | 로컬 웹 관찰자/디버그 제어기 | http://127.0.0.1:8765 |
+| `uv run python scripts/validate_numeric.py` | 물리 수치 불변량/수렴 검증 | `output/numeric_validation.json` |
+| `uv run python scripts/check_backends.py` | 설치된 Chrono/Newton 실험 | `output/backends.json` |
 
 ## 고성능 PC에서 전문 엔진 사용
 
@@ -55,19 +58,20 @@ Windows에서 Linux shell 스크립트 대신 위 Python 명령을 실행하면 
 conda create -n system-a-chrono python=3.12 -y
 conda activate system-a-chrono
 conda install projectchrono::pychrono -c conda-forge
-python -m pip install -e '.[test,visualize]'
-python scripts/check_backends.py
+uv pip install --python "$CONDA_PREFIX/bin/python" -e '.[test,visualize]'
+uv run --no-project --python "$CONDA_PREFIX/bin/python" python scripts/check_backends.py
 ```
 
 ### Newton
 
 ```bash
-python3.12 -m venv .venv-newton
-source .venv-newton/bin/activate
-python -m pip install -e '.[test,visualize]'
-python -m pip install 'newton>=1.7,<1.9'
-python scripts/check_backends.py
+uv venv --python 3.12 .venv-newton
+uv pip install --python .venv-newton/bin/python -e '.[test,visualize]'
+uv pip install --python .venv-newton/bin/python 'newton>=1.7,<1.9'
+uv run --no-project --python .venv-newton/bin/python python scripts/check_backends.py
 ```
+
+`--no-project`는 네이티브 패키지를 별도 설치한 환경에서 확인하기 위한 옵션으로, 기본 `uv run`의 프로젝트 환경 동기화와 구분됩니다. 위 예시는 macOS/Linux 셸 기준입니다.
 
 Newton의 Warp 설치 조건은 드라이버·CUDA 지원 조합별로 다릅니다. NVIDIA R580 미만이면 최신 표준 Warp 휠과 충돌할 수 있어, 정확한 버전을 공식 설치 안내와 비교해야 합니다. `docs/ENGINE_INTEGRATION.md` 참고.
 
@@ -117,12 +121,12 @@ Newton의 Warp 설치 조건은 드라이버·CUDA 지원 조합별로 다릅니
 새 명령:
 
 ```bash
-python -m systema advanced-demo --out output/advanced_demo
-python -m systema export-engine --out output/engine_scene
-python scripts/validate_advanced_numeric.py
-python scripts/smoke_optional_backends.py --backend chrono  # Chrono 설치된 PC에서만
-python scripts/smoke_optional_backends.py --backend newton  # Newton 설치된 PC에서만
-python scripts/smoke_optional_backends.py --backend cantera # Cantera 설치된 PC에서만
+uv run python -m systema advanced-demo --out output/advanced_demo
+uv run python -m systema export-engine --out output/engine_scene
+uv run python scripts/validate_advanced_numeric.py
+uv run python scripts/smoke_optional_backends.py --backend chrono  # Chrono 설치된 PC에서만
+uv run python scripts/smoke_optional_backends.py --backend newton  # Newton 설치된 PC에서만
+uv run python scripts/smoke_optional_backends.py --backend cantera # Cantera 설치된 PC에서만
 ```
 
 `output/advanced_demo/`에 고체/기체 반응, 열·유체·전기장 계산, 청크 지연 사건 샘플, 결합 스냅샷이 저장됩니다.
@@ -134,7 +138,7 @@ python scripts/smoke_optional_backends.py --backend cantera # Cantera 설치된 
 
 ## v0.3 agent process boundary
 
-Run `python -m systema agent-demo --steps 10` to verify JSON-lines sensor/action exchange with a separate child process. See `docs/V03_IMPLEMENTATION.md`. This is an API separation, **not an OS security sandbox**.
+Run `uv run python -m systema agent-demo --steps 10` to verify JSON-lines sensor/action exchange with a separate child process. See `docs/V03_IMPLEMENTATION.md`. This is an API separation, **not an OS security sandbox**.
 
 
 ## v0.4 workstation follow-up

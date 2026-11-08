@@ -71,3 +71,26 @@ CPU-only environment. Existing 46 baseline tests were retained; **78/78 tests pa
 `output/advanced_demo/report.json` demonstrates reduced-order reactive object, 3D heat/flow/electrostatic fields, and long-term regional event catch-up. It is **not** a realistic pyrolysis/CFD/FSI benchmark. `output/engine_scene/engine_scene.json` stores exported collision candidate geometry information.
 
 Scope and external verification limitations are listed in `docs/STATUS.md` and `docs/V02_TECHNICAL_NOTES.md`; do not interpret a unit-test passing as an empirical validation of the general-purpose physics engine.
+
+## 2026-11-08 user workstation diagnostics follow-up (v0.5)
+
+Source: uploaded `verification_results_20261108T002656Z.zip`, git commit
+`22a088b382e5950ca00d42cb30708b35e2d3929f`, macOS arm64, Python 3.13.5.
+
+- Summary: **6 passed**, **1 failed** (`pytest`), **3 skipped** optional native backends.
+- `pytest` failed before test collection with `No module named pytest`; this is an
+  installation/dependency-provisioning issue, **not evidence of failed physics tests**.
+- The 11 basic and 7 advanced numerical assertions passed, plus scenario, agent,
+  advanced demo and backend discovery commands.
+- Chrono/Newton/Cantera were unavailable in this PC environment; their behavior
+  remains unverified in this ZIP.
+- Remediation: add pytest to the default `uv` dev dependency group so
+  `uv run python scripts/run_validation.py` provisions it automatically. The
+  validation runner also reports an actionable error in its ZIP when pytest is missing.
+- Container-side regression after the fix: **94/94 pytest tests passed** (the
+  original 91 plus three runner regression tests); full validation profile with
+  `--skip-native` completed **7/7 commands successfully**. These results do not
+  establish macOS native-engine compatibility or real-world physics fidelity.
+- uv online dependency locking/synchronization was **not** exercised in this
+  isolated execution environment because package-index DNS access was unavailable.
+  It must be confirmed by the next workstation run.
