@@ -26,6 +26,8 @@ def closed_budgets(sim):
         budgets['water_m3']=sim.soil_water.total_water_m3(sim.water)
     if sim.local_plants is not None:
         budgets['carbon_kg']=sim.local_plants.total_carbon_kg
+    if sim.world.terrain is not None and sim.world.terrain.sediment_layer is not None:
+        budgets['sediment_kg']=sim.world.terrain.sediment_layer.total_mass_kg
     for name,value in budgets.items():
         if not math.isfinite(value) or value<0:
             raise FloatingPointError(f'invalid closed {name} budget')

@@ -32,6 +32,7 @@ from .grazing import GrazingLink
 from .plant_colliders import (PlantColliderLink, build_plant_solid,
                               DRY_BIOMASS_CARBON_FRACTION)
 from .climate_boundary import RegionalClimateBoundary
+from .sediment import TerrainSedimentLayer
 from .maxwell import PeriodicMaxwell3D
 from .acoustic_wave import AcousticWaveField3D
 from .acoustic_sources import AcousticSourceLink
@@ -90,6 +91,9 @@ class CouplingDiagnostics:
     retired_gas_reference_to_field_j:float=0.
     soil_infiltrated_m3:float=0.
     soil_diffusion_substeps:int=0
+    sediment_entrained_kg:float=0.
+    sediment_settled_kg:float=0.
+    sediment_advected_kg:float=0.
     plant_carbon_assimilated_kg:float=0.
     plant_water_transpired_m3:float=0.
     atmosphere_rain_m3:float=0.
@@ -379,6 +383,31 @@ class CoupledSimulator:
         self.water=SurfaceWater(np.full(bed.shape,float(initial_depth_m)),bed,float(dx))
         self.water_origin_xy=tuple(float(v) for v in origin_xy)
         return self.water
+
+    def register_terrain_sediment(self, *, initial_bed_depth_m=.08,
+                                  dry_density_kg_m3=1600.,
+                                  erosion_rate_m_s=2e-5,
+                                  settling_rate_s=.02):
+        """Opt-in finite sediment owner attached to authoritative terrain.
+
+        Refuse unsupported native dynamic terrain and mismatched water grids.
+        The procedural geological substrate is not consumed by this model.
+        """
+        if self.world.terrain is None or self.water is None:
+            raise RuntimeError('sediment requires shared terrain and surface water')
+        if self.world._native_runtime is not None:
+            raise RuntimeError('native terrain cannot synchronize dynamic sediment')
+        if self.world.terrain.sediment_layer is not None:
+            raise ValueError('sediment layer already registered')
+        layer=TerrainSedimentLayer.uniform(
+            self.water.depth.shape,self.water_origin_xy,self.water.dx,
+            initial_bed_depth_m,dry_density_kg_m3=dry_density_kg_m3,
+            erosion_rate_m_s=erosion_rate_m_s,
+            settling_rate_s=settling_rate_s)
+        self.world.terrain.sediment_layer=layer
+        self.water.terrain=self.world.terrain.grid(
+            self.water_origin_xy,self.water.depth.shape,self.water.dx)
+        return layer
 
     def register_terrain_soil(self, *, depth_m=1., porosity=.35, saturation=.3,
                               infiltration_m_s=2e-6,
@@ -1612,7 +1641,27 @@ class CoupledSimulator:
             report=self.hydrologic_cycle.exchange(self.water,self.soil_water,dt)
             self.diagnostics.atmosphere_rain_m3+=report['rain_m3']
             self.diagnostics.surface_evaporation_m3+=report['evaporation_m3']
-        self.water.step(dt)
+        sediment=(self.world.terrain.sediment_layer
+                  if self.world.terrain is not None else None)
+        prior_water=self.water.depth.copy() if sediment is not None else None
+        fluxes=self.water.step(dt,return_flux=(sediment is not None))
+        if sediment is not None:
+            result=sediment.step(self.water,dt,prior_water,fluxes)
+            self.diagnostics.sediment_entrained_kg+=result['eroded_m3']*sediment.dry_density
+            self.diagnostics.sediment_settled_kg+=result['deposited_m3']*sediment.dry_density
+            self.diagnostics.sediment_advected_kg+=result['advected_m3']*sediment.dry_density
+            # Hydrology, body/voxel terrain contacts and RGB/GLB now sample
+            # exactly the same changed land surface as the reference terrain.
+            self.water.terrain=self.world.terrain.grid(
+                self.water_origin_xy,self.water.depth.shape,self.water.dx)
+            if self.local_plants is not None:
+                for plant in self.local_plants.plants.values():
+                    x,y,old_z=plant.position_m
+                    new_z=self.world.terrain.height(x,y)
+                    plant.position_m=(x,y,new_z)
+                    link=self.plant_colliders.get(plant.id)
+                    if link is not None:
+                        self.world.mechanics.bodies[link.body_id].position[2]+=(new_z-old_z)
         if self.soil_water is not None:
             amount=self.soil_water.infiltrate(self.water,dt)
             self.diagnostics.soil_infiltrated_m3+=amount
@@ -1822,6 +1871,17 @@ class CoupledSimulator:
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
+        if x.world.terrain is not None and x.world.terrain.sediment_layer is not None:
+            if x.water is None:
+                raise ValueError('mobile sediment snapshot has no surface-water owner')
+            layer=x.world.terrain.sediment_layer
+            if (layer.bed_m3.shape!=x.water.depth.shape
+                or not math.isclose(layer.dx,x.water.dx,rel_tol=1e-12)
+                or not np.allclose(x.water.terrain,
+                    x.world.terrain.grid(d.get('water_origin_xy',(0,0)),
+                                         x.water.depth.shape,x.water.dx),
+                    rtol=0.,atol=1e-9)):
+                raise ValueError('mobile sediment and surface-water bed mismatch')
         x.water_origin_xy=tuple(d.get('water_origin_xy',(0,0)))
         if d.get('hydrologic_cycle') is not None:
             x.hydrologic_cycle=HydrologicCycle.from_dict(d['hydrologic_cycle'])

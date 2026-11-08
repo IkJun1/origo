@@ -36,6 +36,7 @@ class TerrainHeightfield:
         self.cell_m=float(cell_m)
         self.amplitude_m=float(amplitude_m)
         self.base_height_m=float(base_height_m)
+        self.sediment_layer=None  # authoritative finite mobile surface stock
 
     def _node(self, octave, x, y):
         payload=f'{self.seed}:{octave}:{x}:{y}'.encode()
@@ -74,6 +75,10 @@ class TerrainHeightfield:
             height+=scale*weight*value
             gradx+=scale*weight*dx
             grady+=scale*weight*dy
+        if self.sediment_layer is not None:
+            sediment,dsx,dsy=self.sediment_layer.displacement_gradient(x,y)
+            height+=float(sediment)
+            gradx+=float(dsx);grady+=float(dsy)
         slope=math.hypot(gradx,grady)
         length=math.sqrt(1.+slope*slope)
         normal=(-gradx/length,-grady/length,1./length)
@@ -115,6 +120,8 @@ class TerrainHeightfield:
             low=a+(b-a)*sx
             high=c+(d-c)*sx
             out+=scale*weight*(low+(high-low)*sy)
+        if self.sediment_layer is not None:
+            out+=self.sediment_layer.height_many(xx,yy)
         return out
 
     def grid(self, origin_xy, shape, dx):
@@ -136,9 +143,18 @@ class TerrainHeightfield:
                         dtype=np.float64)
 
     def to_dict(self):
-        return dict(seed=self.seed,cell_m=self.cell_m,amplitude_m=self.amplitude_m,
+        record=dict(seed=self.seed,cell_m=self.cell_m,amplitude_m=self.amplitude_m,
                     base_height_m=self.base_height_m)
+        if self.sediment_layer is not None:
+            record['sediment_layer']=self.sediment_layer.to_dict()
+        return record
 
     @classmethod
-    def from_dict(cls, data):
-        return cls(**data)
+    def from_dict(cls,data):
+        record=dict(data)
+        sediment=record.pop('sediment_layer',None)
+        obj=cls(**record)
+        if sediment is not None:
+            from .sediment import TerrainSedimentLayer
+            obj.sediment_layer=TerrainSedimentLayer.from_dict(sediment)
+        return obj

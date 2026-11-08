@@ -55,6 +55,12 @@ def capture_stage_metrics(sim):
         metrics['soil_water_m3']=_finite_number(soil.stored_water_m3,'soil water')
         metrics['atmospheric_water_m3']=_finite_number(
             soil.atmospheric_water_m3,'atmospheric water')
+    if world.terrain is not None and world.terrain.sediment_layer is not None:
+        layer=world.terrain.sediment_layer
+        metrics['sediment_mass_kg']=_finite_number(
+            layer.total_mass_kg,'total mobile sediment')
+        metrics['suspended_sediment_kg']=_finite_number(
+            layer.suspended_mass_kg,'suspended sediment')
     if sim.local_plants is not None:
         metrics['plant_plus_atmospheric_carbon_kg']=_finite_number(
             sim.local_plants.total_carbon_kg,'plant carbon')

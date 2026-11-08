@@ -25,11 +25,15 @@ class SurfaceWater:
     def rain(self,rate_m_s,dt):
         if rate_m_s<0:raise ValueError('negative rain')
         self.depth+=rate_m_s*dt
-    def step(self,dt:float):
+    def step(self,dt:float,*,return_flux=False):
         """Donor-limited face flux keeps exact discrete water conservation in closed domains.
         Intended for overland flow, not waves or hydraulic shocks.
         """
-        if dt<=0:return
+        if dt<=0:
+            if return_flux:
+                return dict(x=np.zeros((self.depth.shape[0]-1,self.depth.shape[1])),
+                            y=np.zeros((self.depth.shape[0],self.depth.shape[1]-1)))
+            return
         surface=self.terrain+self.depth
         # face flux m^3 per second, oriented positive in +i or +j
         def face(a,b):
@@ -61,6 +65,8 @@ class SurfaceWater:
         # Numerical roundoff only; no routine clipping that invents or removes water.
         if np.min(self.depth)<-1e-9:raise FloatingPointError('negative water: flux limiter failed')
         self.depth=np.maximum(0.,self.depth)
+        if return_flux:
+            return dict(x=transx.copy(),y=transy.copy())
     def sphere_buoyancy(self,radius,center_height,water_level,density=1000.):
         """Hydrostatic force on immersed part of sphere; center_height global z."""
         h=np.clip(water_level-(center_height-radius),0,2*radius)
