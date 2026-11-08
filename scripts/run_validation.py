@@ -133,6 +133,7 @@ def main():
             ('water_cycle', [sys.executable, 'scripts/smoke_water_cycle.py'], 180),
             ('animal_physics', [sys.executable, 'scripts/smoke_animal_physics.py'], 180),
             ('contact_energy', [sys.executable, 'scripts/smoke_contact_energy.py'], 180),
+            ('integrated_stress', [sys.executable, 'scripts/benchmark_integrated_world.py', '--steps', '400'], 180),
             ('backends', [sys.executable, 'scripts/check_backends.py'], 120),
         ]
         if not args.skip_native:
