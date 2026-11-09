@@ -146,7 +146,7 @@ def step_ballistic_spheres(mechanics,dt,max_events=128):
             point=a.position-np.array([0.,0.,a.radius])
             mu=min(get_material(a.material).friction,
                    get_material(mechanics.ground_material).friction)
-            impulse,speed=Mechanics._shape_impulse(
+            impulse,speed,_=Mechanics._shape_impulse(
                 a,None,np.array([0.,0.,-1.]),point,0.,.12,mu)
             if impulse>0:
                 events.append(Contact(aid,None,impulse,point.copy(),
@@ -162,7 +162,7 @@ def step_ballistic_spheres(mechanics,dt,max_events=128):
                 get_material(a.material).friction+
                 get_material(b.material).friction))
             mu=min(get_material(a.material).friction,get_material(b.material).friction)
-            impulse=Mechanics._collision(a,b,n,restitution,mu)
+            impulse,_=Mechanics._collision(a,b,n,restitution,mu)
             if impulse>0:
                 events.append(Contact(aid,bid,impulse,
                     (a.position+n*a.radius).copy(),n.copy(),rel,
