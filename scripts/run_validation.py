@@ -111,6 +111,7 @@ def main():
         ('pytest', [sys.executable, '-m', 'pytest', '-q', 'tests'], 300),
         ('numeric', [sys.executable, 'scripts/validate_numeric.py'], 180),
         ('advanced_numeric', [sys.executable, 'scripts/validate_advanced_numeric.py'], 180),
+        ('structural', [sys.executable, 'scripts/validate_structural.py'], 180),
         ('regional_boundaries', [sys.executable, 'scripts/validate_region_boundaries.py'], 180),
         ('region_residency', [sys.executable, 'scripts/validate_region_residency.py'], 180),
         ('local_region_fields', [sys.executable, 'scripts/validate_local_region_fields.py'], 180),

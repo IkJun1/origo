@@ -18,6 +18,7 @@ jobs:
         run: node scripts/smoke_observer_interaction.js
       - run: python scripts/validate_numeric.py
       - run: python scripts/validate_advanced_numeric.py
+      - run: python scripts/validate_structural.py
       - run: python scripts/validate_radiative_heat.py
       - run: python scripts/validate_contact_heat.py
       - run: python scripts/validate_contact_heat_grid.py

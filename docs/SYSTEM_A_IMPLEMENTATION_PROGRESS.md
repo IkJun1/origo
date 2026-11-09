@@ -99,6 +99,7 @@
 ### S · 재료역학
 
 **S01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** 합성 nu=0 재료의 3D 순수 굽힘·축방향 패치 해석해 비교; 0.05 m 굽힘 변위 오차 17.65% 실패를 보존하고 0.025 m에서 5.17%로 세분화 수렴 — `scripts/validate_structural.py`, `tests/test_fem.py`
 - [x] **부분 구현·검증:** 소변형 선형 사면체 FEM 응력·변형 계산 — `tests/test_fem.py`
 - [ ] **최종 게이트 미충족:** 탄소성·이방성·대변형 및 문헌/실측 대조
 
