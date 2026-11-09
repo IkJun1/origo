@@ -161,6 +161,7 @@
 
 **T03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 충돌 소산·그리퍼 감쇠·외부 모터 일 측정 — `tests/test_contact_energy.py`
+- [x] **부분 구현·검증:** 실제 CPU 충돌별 양의 운동에너지 손실을 사용자 지정 분율로 실제 물체 ThermalNode에 전환, 잔여 손실은 미해결 소유자로 유지, 공유 충돌 이중 지출·원자적 롤백·재시작 검증 — `tests/test_contact_heat_transfer.py` (지반·변형·소리 에너지의 실제 열 소유권은 미구현)
 - [x] **부분 구현·검증:** 수문 경계 이동 중 손실된 중력 위치에너지를 미해결 소산으로 진단 — `tests/test_surface_boundary_transport.py`
 - [ ] **최종 게이트 미충족:** 실제 소산열/변형에너지로의 닫힌 거래
 
@@ -455,3 +456,11 @@
 - `active_region_runtime.py`: opt-in `radiative_heat_exchange=True`, World 시간·사건 장부·적응 소스, 영속 스냅샷/리플레이; `region_residency.py` 및 `disk_region_store.py`의 언로드 청크 복구·디스크 재시작 경로와 동등성.
 - `scripts/validate_radiative_heat.py`: 두 표면 패치 참조 ODE에 대한 시간 간격 정량 수렴/양쪽 셀 에너지 총합 보존.
 - **범위 한계:** 패치의 노출 여부/가림/방향/시야율을 메시·복셀에서 자동 계산하지 않는다. 외부 우주 공간으로의 복사, 재방출, 재료 방출율의 파장 의존성, 유체-열-광의 완전 상호작용은 미구현. T01 및 48개 최종 승인 게이트는 계속 미완료.
+
+
+## 진행 기록 — v0.97 T03 실제 CPU 접촉 운동에너지 손실의 고체 열전환 (2026-11-09)
+
+- `mechanics.py`: 매 접촉 CPU 충격량 연산의 전후 회전+병진 운동에너지 중 양의 감소량을 실제 접촉 이벤트에 귀속한다. 음의 감소량은 기존 수치적 이득 장부에 남겨 열원으로 사용하지 않는다.
+- `coupling.py`: 각 강체의 `ThermalNode`에 양의 접촉 손실을 명시적 분율만큼 실제 J로 이전하고 `contact_thermalized_j`와 `unresolved_contact_dissipation_j` 차이를 관리한다. 양쪽 강체의 각 분율 합은 1 이하로 제한한다. 접촉의 재처리는 거부하며 월드 사건과 저장·재시작이 일치한다.
+- `scripts/validate_contact_heat.py`: 고립 충돌에서 `K_before + H_before ≈ K_after + H_after + unallocated_loss` 단위 J의 제한된 에너지 수지를 독립 계산한다.
+- **한계:** 실제 미시 마찰, 재료 소성변형/파괴/음향 에너지, 지반 열 저장소, 위치에너지, 네이티브 엔진 및 CCD 접촉별 소산 계측은 포함하지 않는다. T03·T04 최종 승인 게이트 미완료.
