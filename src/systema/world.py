@@ -561,6 +561,19 @@ class World:
                             observed_interval_start_s=begin_s+substep*h,
                             observed_interval_end_s=begin_s+(substep+1)*h,
                             time_precision='physics_substep_bracket'))
+                elif (current is None) != (prior is None):
+                    # The physical body can leave/re-enter the defined 8.2 km
+                    # logical map. Do not silently discard the transition or
+                    # invent a valid destination outside the World.
+                    crossings.append(dict(
+                        type='body_world_boundary_transition',body_id=name,
+                        boundary_kind='exit' if current is None else 'entry',
+                        from_region=None if prior is None else list(prior),
+                        to_region=None if current is None else list(current),
+                        observed_interval_start_s=begin_s+substep*h,
+                        observed_interval_end_s=begin_s+(substep+1)*h,
+                        time_precision='physics_substep_bracket',
+                        spatial_precision='endpoint_only_unresolved_boundary'))
                 previous[name]=current
                 previous_xy[name]=endpoint
         self.time+=seconds

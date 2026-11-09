@@ -49,6 +49,7 @@
 - [x] **부분 구현·검증:** 비활성 청크에도 경계 물·열·기체 계산과 보존량을 누락하지 않는 지연 복원 — `tests/test_region_residency.py`
 - [x] **부분 구현·검증:** CPU 강체가 128m 청크 경계를 통과하면 서브스텝 시간 구간·출발/도착 지역·영속 ID를 기록하고 재시작에서 보존 — `tests/test_world_region_crossing_events.py`
 - [x] **부분 구현·검증:** 한 서브스텝에서 다중 지역을 통과한 강체의 양 끝점 직선 경계 추정을 순서대로 기록; 코너·역방향·스냅샷 검증 — `tests/test_world_region_crossing_events.py` (실제 궤적/TOI 검증 아님)
+- [x] **부분 구현·검증:** 강체가 논리 월드의 열린 경계를 이탈하거나 재진입할 때 출발/도착을 null로 명시해 영속 사건으로 기록; 실제 충돌 경계 및 외부 월드 물리는 미구현 — `tests/test_world_region_crossing_events.py`
 - [x] **부분 구현·검증:** 원본 기반 소분할 경계 물·열·기체 이동량 감사, 모든 소분할 통과 시에만 실제 World와 디스크 아카이브 커밋 — `tests/test_adaptive_region_integrator.py`
 - [x] **부분 구현·검증:** 실제 지표수·토양수·3D 열·3D O₂/CO₂ 솔버의 출발/도착 청크별 방향 유량을 단일 World 시간 구간 사건으로 기록하고 저장/재시작·롤백 검증 — `tests/test_region_flux_journal.py`
 - [x] **부분 구현·검증:** 별도 지정한 청크 경계 정상체적 균형 풍속에 따라 O₂/CO₂ 실제 셀 재고를 보존적으로 양방향 이동·기록·저장/재시작 — `tests/test_inter_region_wind.py`
@@ -429,3 +430,10 @@
 - `world.py`: 실제 강체 시작/종료 상태 및 실제 World 서브스텝 시간 구간에 따라 추정 중간 청크 사건을 누락하지 않고 저장한다.
 - `tests/test_world_region_crossing_events.py`: 고속 3청크 이동, 경계 끝점, 역방향, 대각선, 멀티 바디 순서, 재시작 테스트.
 - **한계:** 양 끝점 직선은 실제 충돌/곡선 중간 궤적의 관측이 아니며 TOI/충돌/다른 물리 도메인의 경유는 증명하지 않는다. W04 및 전체 SA-1.0 최종 게이트 미승인.
+
+
+## 진행 기록 — v0.94 W04 열린 월드 경계 이탈·재진입 사건
+
+- `world.py`: 현재 강체가 논리 64×64 청크 영역 밖으로 나가거나 다시 들어올 때 `body_world_boundary_transition` 사건과 `boundary_kind=exit/entry`를 기록한다. 불명인 외부 지역은 JSON null이며 실제 시간 서브스텝 구간을 가진다.
+- `tests/test_world_region_crossing_events.py`: 이탈, 재진입, 처음부터 외부에 있던 강체의 진입, 스냅샷 재생, 정상 내부 통과에서 유령 경계 사건이 없는지 확인한다.
+- **한계:** 공간적 경계는 열린 정책이며 충돌벽/반사/중력 에너지 정산이나 외부 지역의 물리적 소유권은 구현하지 않는다. 끝점 둘 다 외부인 경우 중간의 내부 경유는 알 수 없다. W01/W04 최종 게이트 미승인.

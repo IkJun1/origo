@@ -181,3 +181,56 @@ def test_nan_endpoint_fails_closed_instead_of_creating_fabricated_path():
     for xy in ((float('nan'),10.),(float('inf'),10.)):
         with pytest.raises(ValueError,match='nonfinite'):
             trace_region_chord((10.,10.),xy,(0,0),(1,0))
+
+
+def test_open_world_boundary_exit_and_reentry_are_audited_not_discarded():
+    world=World(785)
+    world.add_body(Body('exit',(64*REGION_SIZE-1.,45.,500.),(50.,0.,0.)))
+    world.advance(.1,physics_step=.1)
+    log=[e for e in world.log if e['type']=='body_world_boundary_transition']
+    assert len(log)==1
+    assert log[0]['boundary_kind']=='exit'
+    assert log[0]['from_region']==[63,0]
+    assert log[0]['to_region'] is None
+    assert log[0]['time_precision']=='physics_substep_bracket'
+    assert log[0]['spatial_precision']=='endpoint_only_unresolved_boundary'
+    assert log[0]['observed_interval_start_s']==pytest.approx(0.)
+    assert log[0]['observed_interval_end_s']==pytest.approx(.1)
+    assert crossings(world)==[]
+    assert world.mechanics.bodies['exit'].position[0]>64*REGION_SIZE
+    # The model currently has OPEN boundaries: the log is an honest event,
+    # not a reflection, clamp, synthetic collision or fake in-world owner.
+    restored=World.from_dict(world.to_dict())
+    for w in (world,restored):
+        w.mechanics.bodies['exit'].velocity[0]=-50.
+        w.advance(.1,physics_step=.1)
+    assert world.to_dict()==restored.to_dict()
+    records=[e for e in world.log if e['type']=='body_world_boundary_transition']
+    assert [(e['boundary_kind'],e['from_region'],e['to_region'])
+            for e in records]==[
+        ('exit',[63,0],None),('entry',None,[63,0])]
+    assert records[1]['observed_interval_start_s']==pytest.approx(.1)
+    assert records[1]['observed_interval_end_s']==pytest.approx(.2)
+
+
+def test_south_edge_exit_and_reentry_do_not_invent_neighbor_regions():
+    world=World(786)
+    world.add_body(Body('incoming',(20.,.5,500.),(0.,-50.,0.)))
+    world.advance(.1,physics_step=.1)
+    world.mechanics.bodies['incoming'].velocity[1]=50.
+    world.advance(.1,physics_step=.1)
+    boundary=[e for e in world.log if e['type']=='body_world_boundary_transition']
+    assert len(boundary)==2
+    assert [e['boundary_kind'] for e in boundary]==['exit','entry']
+    assert boundary[0]['from_region']==[0,0]
+    assert boundary[0]['to_region'] is None
+    assert boundary[1]['from_region'] is None
+    assert boundary[1]['to_region']==[0,0]
+    assert world.chunk_of(world.mechanics.bodies['incoming'].position)==(0,0)
+
+
+def test_no_boundary_event_for_ordinary_in_bounds_motion():
+    world=one_body(787)
+    world.advance(.05,physics_step=.01)
+    assert all(x.get('type')!='body_world_boundary_transition'
+               for x in world.log)
