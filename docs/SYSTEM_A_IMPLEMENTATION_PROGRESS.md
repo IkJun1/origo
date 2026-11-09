@@ -36,6 +36,7 @@
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
 - [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열·선택적 기체 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
 - [x] **부분 구현·검증:** 지역 내부 반 스텝–경계 전 스텝–내부 반 스텝 연산자 분할과 World 시간 동시 커밋 — `tests/test_local_region_fields.py`
+- [x] **부분 구현·검증:** 경계 수송의 CFL 초과 시 물·열·기체·CPU 강체/World 시간을 원자적으로 더 작은 시간 간격으로 나누어 안정성 재검증 및 재시작 — `tests/test_adaptive_region_integrator.py`
 - [ ] **최종 게이트 미충족:** 복합 네이티브 솔버의 장기 저장·복원 비교
 
 **W04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -47,6 +48,7 @@
 - [x] **부분 구현·검증:** 독립 기체종 `GasSpeciesField3D` 사이 실제 몰수의 인접 3D 경계 확산 및 원자적 보존 — `tests/test_gas_boundary_transport.py`
 - [x] **부분 구현·검증:** 비활성 청크에도 경계 물·열·기체 계산과 보존량을 누락하지 않는 지연 복원 — `tests/test_region_residency.py`
 - [x] **부분 구현·검증:** CPU 강체가 128m 청크 경계를 통과하면 서브스텝 시간 구간·출발/도착 지역·영속 ID를 기록하고 재시작에서 보존 — `tests/test_world_region_crossing_events.py`
+- [x] **부분 구현·검증:** 원본 기반 소분할 경계 물·열·기체 이동량 감사, 모든 소분할 통과 시에만 실제 World와 디스크 아카이브 커밋 — `tests/test_adaptive_region_integrator.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
 
@@ -123,6 +125,7 @@
 - [x] **부분 구현·검증:** 지표수 경계 수면 CFL 및 중력 위치에너지 비증가 검사 — `tests/test_surface_boundary_transport.py`
 - [x] **부분 구현·검증:** 표면·토양 경계 수송의 통합 보존량과 원자적 실패 복원 — `tests/test_active_region_water.py`
 - [x] **부분 구현·검증:** 실제 수면 내부 유량·공극 제한 침투·토양 수평 확산과 경계 수송의 원자적 분할 — `tests/test_local_region_fields.py`
+- [x] **부분 구현·검증:** 토양수 경계의 명시적 안정성 한계 자동 시간세분화와 2셀 해석해/물 수지 수렴 검사 — `scripts/validate_adaptive_boundary.py`
 - [ ] **최종 게이트 미충족:** 지하수 수두 기반 유동·청크 물리 경계·현실 교정
 
 **F04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -337,6 +340,14 @@
 - 렌더: 3D 카메라를 `requestAnimationFrame`에서 갱신, 정적 3D 지형/장식용 WebGL VBO 캐시, `/api/scene3d?dynamic=1`로 동적 본체만 갱신.
 - 테스트: `tests/test_explorer_observer.py`(실제 CPU 보존/재시작·서버 HTTP·프록시 무결성·자바스크립트 문법 및 경량 상태), `scripts/smoke_observer_interaction.js`(재생 유지·F/WASD/E 이벤트/서버 요청).
 - **미완성:** 실제 강·산·동굴/숲 배경의 충돌·수문·생태 물리, 사람 근골격/보행·촉각 시스템 C, 모바일 제스처 실제기기 검증, 실제 브라우저 GPU 픽셀/FPS·모바일 실기기 E2E. I03/W01/G02/F03의 최종 승인 미충족.
+
+## 진행 기록 — 2026-11-09 v0.84 CFL 적응형 경계 계산
+
+- `active_region_runtime.py`: 기존 실제 물·열·기체·강체/시간 공동 실행에서 CFL/Courant 초과 시 후보 상태를 폐기하고 절반·4분의 1·... 시간 분할로 재실행. 한 틱이 아니라 **전체 분할이 성공한 경우에만 커밋**, 모든 실제 서브스텝 경계 전송량을 집계.
+- `region_residency.py`, `disk_region_store.py`: 압축/디스크 청크 복원과 재저장을 포함한 동일 시간 적응 경로, 0유량 추측 최적화와의 불안전한 조합 거부.
+- `tests/test_adaptive_region_integrator.py`: 인위적으로 CFL이 초과되는 실제 지형 수면, 2D 토양수·3D 열·3D O₂/CO₂, 강체 스텝, 수동 적분과 정확 비교, 실패 롤백, 순서 독립, 저장 재시작, 로그 일치.
+- `scripts/validate_adaptive_boundary.py`: 두 셀의 exp(-2Dt/dx²) 해석해에서 2/4/8 스텝 시간 수렴, 열·토양수·산소의 폐쇄계 에너지/물량/몰수 수지.
+- `docs/V84_ADAPTIVE_REGION_INTEGRATOR.md`: 적용범위 및 한계 명시. 공간적 LOD·Darcy–Richards 압력장·고충실 유체·네이티브 상태 보관은 완료되지 않았으므로 SA-1.0 게이트 미승인.
 
 ## 10개 통합 실험의 상태
 
