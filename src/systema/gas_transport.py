@@ -15,7 +15,8 @@ from .reactive_objects import GASEOUS
 
 
 class GasSpeciesField3D:
-    def __init__(self, shape, dx, diffusion_m2_s=1e-5, concentrations=None):
+    def __init__(self, shape, dx, diffusion_m2_s=1e-5, concentrations=None,
+                 flow=None):
         self.shape = tuple(map(int, shape))
         if len(self.shape) != 3 or min(self.shape) < 2:
             raise ValueError('gas field requires a 3D shape with each axis >= 2')
@@ -32,6 +33,25 @@ class GasSpeciesField3D:
             if field.shape != self.shape or np.any(field < 0):
                 raise ValueError('gas concentrations require nonnegative matching 3D arrays')
             self.concentrations[name] = field
+        # A supplied closed-box MAC flow is a *persistent input owner* for
+        # local passive gas advection. The velocity field is copied so no
+        # external mutable alias can silently change World evolution.
+        self.flow=None
+        if flow is not None:
+            if (not isinstance(flow,IncompressibleMAC3D) or
+                flow.shape!=self.shape or
+                not math.isclose(flow.dx,self.dx,rel_tol=1e-12,abs_tol=0)):
+                raise ValueError('persistent gas flow MAC shape/pitch mismatch')
+            if (not math.isfinite(flow.density) or flow.density<=0 or
+                any(not np.isfinite(getattr(flow,name)).all()
+                    for name in ('u','v','w')) or
+                np.any(flow.u[0]!=0) or np.any(flow.u[-1]!=0) or
+                np.any(flow.v[:,0]!=0) or np.any(flow.v[:,-1]!=0) or
+                np.any(flow.w[:,:,0]!=0) or np.any(flow.w[:,:,-1]!=0)):
+                raise ValueError('persistent gas flow requires finite closed-wall MAC fields')
+            if flow.max_divergence>1e-7:
+                raise ValueError('persistent gas flow is not discretely divergence-free')
+            self.flow=IncompressibleMAC3D.from_dict(flow.to_dict())
 
     @staticmethod
     def _validate_species(name):
@@ -152,9 +172,18 @@ class GasSpeciesField3D:
         return total_substeps
 
     def to_dict(self):
-        return dict(shape=list(self.shape), dx=self.dx, diffusion_m2_s=self.diffusion_m2_s,
-                    concentrations={name: field.tolist() for name, field in self.concentrations.items()})
+        record=dict(
+            shape=list(self.shape),dx=self.dx,diffusion_m2_s=self.diffusion_m2_s,
+            concentrations={name:field.tolist()
+                            for name,field in self.concentrations.items()})
+        if self.flow is not None:
+            record['flow']=self.flow.to_dict()
+        return record
 
     @classmethod
     def from_dict(cls, data):
-        return cls(data['shape'], data['dx'], data.get('diffusion_m2_s', 1e-5), data.get('concentrations', {}))
+        flow=(None if data.get('flow') is None else
+              IncompressibleMAC3D.from_dict(data['flow']))
+        return cls(data['shape'],data['dx'],
+                   data.get('diffusion_m2_s',1e-5),
+                   data.get('concentrations',{}),flow=flow)
