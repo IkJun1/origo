@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass,field
 from pathlib import Path
 import hashlib,json,math
+import copy
 import numpy as np
 from .ecology import Ecology,Animal
 from .mechanics import Body,Mechanics
@@ -73,10 +74,13 @@ class Region:
         self.last_day=target_day
     def to_dict(self):
         return dict(x=self.x,y=self.y,seed=self.seed,ecology=self.ecology.to_dict(),last_day=self.last_day,
-                    terrain_mean=self.terrain_mean,groundwater_m=self.groundwater_m,fire_damage=self.fire_damage,events=self.events)
+                    terrain_mean=self.terrain_mean,groundwater_m=self.groundwater_m,fire_damage=self.fire_damage,
+                    events=copy.deepcopy(self.events))
     @classmethod
     def from_dict(cls,d):
-        d=dict(d);d['ecology']=Ecology.from_dict(d['ecology']);return cls(**d)
+        d=dict(d);d['ecology']=Ecology.from_dict(d['ecology'])
+        d['events']=copy.deepcopy(d.get('events',[]))
+        return cls(**d)
 
 class World:
     def __init__(self,seed=42):
@@ -577,9 +581,10 @@ class World:
                     regions=[r.to_dict() for r in self.regions.values()],
                     geometry={k:v.to_dict() for k,v in self.geometry.items()},
                     surface_wear={k:v.to_dict() for k,v in self.surface_wear.items()},
-                    mixture={k:dict(moles=v.moles,energy_j=v.energy_j) for k,v in self.mixture.items()},
-                    animals={k:v.to_dict() for k,v in self.animals.items()},debris=self.debris,
-                    region_events=self.region_events,log=self.log,regional_flux=self.regional_flux.to_dict(),
+                    mixture={k:dict(moles=copy.deepcopy(v.moles),energy_j=v.energy_j) for k,v in self.mixture.items()},
+                    animals={k:v.to_dict() for k,v in self.animals.items()},debris=copy.deepcopy(self.debris),
+                    region_events=copy.deepcopy(self.region_events),log=copy.deepcopy(self.log),
+                    regional_flux=self.regional_flux.to_dict(),
                     acoustics=[dict(source=e.source.tolist(),emit_time=e.emit_time,frequency_hz=e.frequency_hz,amplitude_pa_m=e.amplitude_pa_m,duration_s=e.duration_s) for e in self.acoustics.events])
     @classmethod
     def from_dict(cls,d):
@@ -600,7 +605,11 @@ class World:
         x.surface_wear={k:SurfaceWearField.from_dict(v) for k,v in d.get('surface_wear',{}).items()}
         x.mixture={k:Mixture(**v) for k,v in d.get('mixture',{}).items()}
         x.animals={k:Animal.from_dict(v) for k,v in d.get('animals',{}).items()}
-        x.region_events=d.get('region_events',[]);x.log=d.get('log',[]);x.debris=d.get('debris',{})
+        # Copies are required: rejected adaptive trials must never append
+        # ghost face events through shared mutable checkpoint references.
+        x.region_events=copy.deepcopy(d.get('region_events',[]))
+        x.log=copy.deepcopy(d.get('log',[]))
+        x.debris=copy.deepcopy(d.get('debris',{}))
         x.regional_flux=RegionalFluxLedger.from_dict(d.get('regional_flux',{}))
         for event in d.get('acoustics',[]):x.acoustics.emit(Sound(**event))
         return x

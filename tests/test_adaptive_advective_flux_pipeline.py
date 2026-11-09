@@ -101,6 +101,15 @@ def test_full_multiphysics_3d_flow_flux_journal_and_disk_clock(tmp_path):
     events=[e for e in reference.world.log
             if e.get('type')=='regional_flux_transfer']
     assert events
+    # Only accepted CFL substeps may contribute persistent face events.
+    accepted_count=sum(
+        len(b['water']['surface']['face_transfers'])+
+        len(b['water']['soil']['face_transfers'])+
+        len(b['heat']['face_transfers'])+
+        len(b['gas']['face_transfers'])
+        for b in expected['adaptive_boundary']['boundary_reports'])
+    assert len(events)==accepted_count
+
     assert {'surface_water','soil_water','sensible_heat','gas_species'} <= {
         e['domain'] for e in events}
     for name,start in initial.items():
