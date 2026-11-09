@@ -72,6 +72,7 @@ const context = {
     createElement: () => create("new"),
     querySelector: () => get("stage"),
     addEventListener(name, fn) { listeners["document:" + name] = fn; },
+    hidden: false,
     pointerLockElement: null
   },
   window: {
@@ -151,13 +152,42 @@ const tick = async (ms) => {
     r.payload.move[0]!==0 || r.url==="/api/drive" && r.payload.move[1]!==0),
     "virtual joystick must issue a nonzero physical movement vector");
   get("touchStick").listeners.pointerup({pointerId:1});
+  // Window blur must release a still-held touch pointer as well as keys.
+  get("touchStick").listeners.pointerdown({
+    pointerId:2,clientX:95,clientY:57,preventDefault(){}});
+  await tick(1040);
+  listeners.blur();
+  await tick(1180);
+  let drive = requests.filter(r=>r.url==="/api/drive").at(-1);
+  assert.ok(drive.payload.move.every(v=>v===0),
+    "window blur must release the virtual joystick");
+
+  // A backgrounded tab must discard the queued jump and keyboard motion.
+  listeners.keydown({code:"KeyW",repeat:false,preventDefault(){}});
   get("touchJump").listeners.click();
-  await tick(1100);
+  context.document.hidden=true;
+  listeners["document:visibilitychange"]();
+  await tick(1320);
+  drive = requests.filter(r=>r.url==="/api/drive").at(-1);
+  assert.ok(drive.payload.move.every(v=>v===0) && !drive.payload.jump,
+    "hidden tab must release keys and cancel a pending jump");
+  context.document.hidden=false;
+  get("touchJump").listeners.click();
+  await tick(1460);
   assert.ok(requests.some(r=>r.url==="/api/drive" && r.payload.jump),
     "touch jump must reach the physical character command");
   get("touchInteract").listeners.click();
   await flush();
 
+  get("touchStick").listeners.pointerdown({
+    pointerId:3,clientX:95,clientY:57,preventDefault(){}});
+  get("viewSwitch").listeners.click();
+  assert.equal(get("viewModeName").textContent, "OBSERVER");
+  get("viewSwitch").listeners.click();
+  await tick(1600);
+  drive = requests.filter(r=>r.url==="/api/drive").at(-1);
+  assert.ok(drive.payload.move.every(v=>v===0),
+    "re-entering character mode must not retain observer-era touch input");
   get("viewSwitch").listeners.click();
   assert.equal(get("viewModeName").textContent, "OBSERVER");
   assert.equal(get("runStatus").textContent, "재생 중");

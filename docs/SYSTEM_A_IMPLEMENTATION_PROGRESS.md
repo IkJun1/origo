@@ -280,6 +280,7 @@
 - [x] **부분 구현·검증:** 116m 3D 관찰 지형·시각 프록시 산/강/숲/동굴, 물리적으로 등록된 탐험 캐릭터·F 카메라 전환·WASD 물리 입력/E 근거리 힘 상호작용/Space 점프 — `tests/test_explorer_observer.py`
 - [x] **부분 구현·검증:** 재생 중 힘 적용으로 인한 UI 강제 일시정지 제거, 60Hz 카메라 렌더·정적 메시 캐시·경량 동적 상태 요청 및 키보드 장시간 replay 이력 컴팩션 — `scripts/smoke_observer_interaction.js` 및 `tests/test_explorer_observer.py`
 - [x] **부분 구현·검증:** 터치 캐릭터 이동 가상 스틱·상호작용·점프와 브라우저 입력 이벤트 모의 실행, 넓은 지형 동적 패킷 크기 비교 — `scripts/smoke_observer_interaction.js` 및 `scripts/validate_observer_interface.py`
+- [x] **부분 구현·검증:** 창 포커스 상실·탭 숨김·시점 전환 시 키보드/터치 이동과 예약 점프를 해제하여 의도하지 않은 캐릭터 가속을 방지 — `scripts/smoke_observer_interaction.js` (Node 가상 DOM; 실제 브라우저 E2E는 별도 필요)
 - [ ] **최종 게이트 미충족:** 대규모 E2E·실험 제어/고성능 관찰·완전 재생
 
 **I04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
