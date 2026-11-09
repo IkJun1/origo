@@ -20,6 +20,7 @@ from .units import G
 def exchange_surface_region_boundaries(
     grids: Mapping[tuple[int, int], SurfaceWater], *,
     duration_s: float, density_kg_m3: float = 1000.,
+    trace_faces: bool = False,
 ) -> dict[str, int | float]:
     """Exchange stored surface-water volumes across 4-neighbor tile interfaces.
 
@@ -31,6 +32,8 @@ def exchange_surface_region_boundaries(
     The caller remains responsible for coupling *local* SurfaceWater.step and
     the soil/atmospheric water cycle to the global time integrator.
     """
+    if type(trace_faces) is not bool:
+        raise ValueError('trace_faces must be boolean')
     if not isinstance(grids, Mapping) or not grids or len(grids) > 4096:
         raise ValueError('nonempty bounded mapping of surface water regions required')
     if isinstance(duration_s, (bool, np.bool_)):
@@ -136,6 +139,7 @@ def exchange_surface_region_boundaries(
 
     staged = {k:v.copy() for k,v in depth.items()}
     moved_total = 0.
+    directional = {} if trace_faces else None
     clipped = 0
     for src,si,dst,di,proposed in faces:
         scale = float(limit[src][si])
@@ -145,6 +149,8 @@ def exchange_surface_region_boundaries(
         staged[src][si] -= moved/dx**2
         staged[dst][di] += moved/dx**2
         moved_total += moved
+        if trace_faces and moved > 0:
+            directional.setdefault((src,dst),[]).append(moved)
 
     final = math.fsum(float(v.sum()*dx**2) for v in staged.values())
     def potential_energy(depths):
@@ -169,9 +175,15 @@ def exchange_surface_region_boundaries(
         raise ArithmeticError('surface boundary gravitational energy increased')
     for k,tile in tiles.items():
         tile.depth = staged[k]
-    return dict(transferred_m3=moved_total, active_faces=len(faces),
+    report=dict(transferred_m3=moved_total, active_faces=len(faces),
                 donor_limited_faces=clipped, total_before_m3=initial,
                 total_after_m3=final,
                 potential_before_j=potential_before,
                 potential_after_j=potential_after,
                 unresolved_gravitational_dissipation_j=max(0.,potential_before-potential_after))
+    if trace_faces:
+        report['face_transfers']=[
+            dict(source_region=list(src),target_region=list(dst),
+                 quantity=math.fsum(directional[(src,dst)]),unit='m3')
+            for src,dst in sorted(directional)]
+    return report
