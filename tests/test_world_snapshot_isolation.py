@@ -8,9 +8,12 @@ def seeded_world():
     w.log.append({'type':'regional_flux_transfer',
                   'source_region':[0,0],'target_region':[1,0],
                   'quantity':.4,'data':{'species':['O2']}})
-    w.region_events.append({'kind':'rain','targets':[[0,0]]})
-    w.debris['rock']={'sizes':[.1,.2],'owner':{'region':[0,0]}}
+    # Region events must include authoritative x/y/day coordinates.
+    # Register the region first, then add an upcoming correctly typed event.
     region=w.get_region(0,0)
+    w.region_events.append({'x':0,'y':0,'day':1,
+                            'kind':'rain','targets':[[0,0]]})
+    w.debris['rock']={'sizes':[.1,.2],'owner':{'region':[0,0]}}
     region.events.append({'kind':'fire','intensity':[.2,.3]})
     return w
 
