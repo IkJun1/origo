@@ -125,6 +125,8 @@ def integrate_local_region_fields(
         raise ValueError('local water potential is nonfinite')
     infiltrated=0.
     soil_steps=thermal_steps=gas_steps=0
+    gas_flow_solver_steps=0
+    gas_flow_regions=0
 
     if dt>0:
         for key in sorted(local_s):
@@ -139,11 +141,18 @@ def integrate_local_region_fields(
             thermal_steps+=heat_field.step(dt)
             if local_g is not None:
                 gf=local_g[key]
-                for name in sorted(gf.concentrations):
-                    concentration, n=gf._diffuse(
-                        gf.concentrations[name].copy(),dt)
-                    gf.concentrations[name]=concentration
-                    gas_steps+=n
+                if gf.flow is not None:
+                    # Existing MAC donor-cell finite-volume advection
+                    # followed by Fickian mixing. Velocity is a stored
+                    # prescribed closed-box field, NOT solved from gas density.
+                    gas_flow_solver_steps+=gf.step(gf.flow,dt)
+                    gas_flow_regions+=1
+                else:
+                    for name in sorted(gf.concentrations):
+                        concentration, n=gf._diffuse(
+                            gf.concentrations[name].copy(),dt)
+                        gf.concentrations[name]=concentration
+                        gas_steps+=n
 
     after=_budgets(local_s,local_w,local_h,local_g)
     potential_after=_surface_potential(local_s)
@@ -188,6 +197,8 @@ def integrate_local_region_fields(
                 soil_diffusion_substeps=soil_steps,
                 heat_substeps=thermal_steps,
                 gas_diffusion_substeps=gas_steps,
+                gas_mac_advection_diffusion_steps=gas_flow_solver_steps,
+                gas_mac_flow_regions=gas_flow_regions,
                 closed_budget_before=before,closed_budget_after=after,
                 potential_before_j=potential_before,
                 potential_after_j=potential_after,
