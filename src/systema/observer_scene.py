@@ -14,26 +14,33 @@ from .materials import get_material
 
 
 def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
-                   max_mesh_triangles=16000, showcase=False):
+                   max_mesh_triangles=16000, showcase=False,
+                   include_terrain=True):
     """Bounded geometry+pose snapshot in Z-up world coordinates (metres).
 
     Geometry is read-only: querying the scene does not create regions,
     advance time, alter RNG state or modify any world inventory.
     """
     if (type(grid_size) is not int or not 8 <= grid_size <= 65
-            or not math.isfinite(float(extent_m)) or not 2 <= extent_m <= 75 or type(showcase) is not bool):
+            or not math.isfinite(float(extent_m)) or not 2 <= extent_m <= 75 or type(showcase) is not bool or
+            type(include_terrain) is not bool):
         raise ValueError("invalid visualization sampling budget")
     focus = np.asarray(center, dtype=float)
     if focus.shape != (2,) or not np.isfinite(focus).all():
         raise ValueError("invalid visualization center")
     w = sim.world
-    edge = np.linspace(-extent_m, extent_m, grid_size)
-    xx, yy = np.meshgrid(focus[0] + edge, focus[1] + edge, indexing="ij")
-    if w.terrain is not None:
-        height = w.terrain.height_many(xx, yy)
-    else:
-        height = np.full(xx.shape, w.mechanics.ground_z, dtype=float)
-    pitch = float(2 * extent_m / (grid_size - 1))
+    terrain_record=None
+    if include_terrain:
+        edge = np.linspace(-extent_m, extent_m, grid_size)
+        xx, yy = np.meshgrid(focus[0] + edge, focus[1] + edge, indexing="ij")
+        if w.terrain is not None:
+            height = w.terrain.height_many(xx, yy)
+        else:
+            height = np.full(xx.shape, w.mechanics.ground_z, dtype=float)
+        pitch = float(2 * extent_m / (grid_size - 1))
+        terrain_record=dict(
+            origin=[float(xx[0, 0]),float(yy[0, 0])],
+            pitch_m=pitch,heights_m=height.tolist(),physical=True)
     color_by_material = {}
     def material_rgb(name):
         if name not in color_by_material:
@@ -131,7 +138,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
             })
 
     landscape=None
-    if showcase:
+    if showcase and include_terrain:
         # Reproducible *render-only* world dressing. None of these landscape
         # meshes has a registered collision, water, climate or ecology owner.
         # Real plants, bodies, surface water and heightfield are separately
@@ -192,12 +199,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
         "time_s": float(w.time),
         "seed": w.seed,
         "center": focus.tolist(),
-        "terrain": {
-            "origin": [float(xx[0, 0]), float(yy[0, 0])],
-            "pitch_m": pitch,
-            "heights_m": height.tolist(),
-            "physical": True,
-        },
+        "terrain": terrain_record,
         "water": water,
         "landscape": landscape,
         "explorer_id": "explorer_avatar" if "explorer_avatar" in w.mechanics.bodies else None,
