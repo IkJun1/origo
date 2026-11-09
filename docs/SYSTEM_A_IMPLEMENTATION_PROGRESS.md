@@ -49,6 +49,7 @@
 - [x] **부분 구현·검증:** 비활성 청크에도 경계 물·열·기체 계산과 보존량을 누락하지 않는 지연 복원 — `tests/test_region_residency.py`
 - [x] **부분 구현·검증:** CPU 강체가 128m 청크 경계를 통과하면 서브스텝 시간 구간·출발/도착 지역·영속 ID를 기록하고 재시작에서 보존 — `tests/test_world_region_crossing_events.py`
 - [x] **부분 구현·검증:** 원본 기반 소분할 경계 물·열·기체 이동량 감사, 모든 소분할 통과 시에만 실제 World와 디스크 아카이브 커밋 — `tests/test_adaptive_region_integrator.py`
+- [x] **부분 구현·검증:** 실제 지표수·토양수·3D 열·3D O₂/CO₂ 솔버의 출발/도착 청크별 방향 유량을 단일 World 시간 구간 사건으로 기록하고 저장/재시작·롤백 검증 — `tests/test_region_flux_journal.py`
 - [ ] **최종 게이트 미충족:** 지표수·열·기체·동물의 인과적 실제 경계 수송
 
 
@@ -348,6 +349,15 @@
 - `tests/test_adaptive_region_integrator.py`: 인위적으로 CFL이 초과되는 실제 지형 수면, 2D 토양수·3D 열·3D O₂/CO₂, 강체 스텝, 수동 적분과 정확 비교, 실패 롤백, 순서 독립, 저장 재시작, 로그 일치.
 - `scripts/validate_adaptive_boundary.py`: 두 셀의 exp(-2Dt/dx²) 해석해에서 2/4/8 스텝 시간 수렴, 열·토양수·산소의 폐쇄계 에너지/물량/몰수 수지.
 - `docs/V84_ADAPTIVE_REGION_INTEGRATOR.md`: 적용범위 및 한계 명시. 공간적 LOD·Darcy–Richards 압력장·고충실 유체·네이티브 상태 보관은 완료되지 않았으므로 SA-1.0 게이트 미승인.
+
+## 진행 기록 — 2026-11-09 v0.85 청크 경계 실제 유량/시간 사건
+
+- `surface_boundary_transport.py`·`soil_boundary_transport.py`·`heat_boundary_transport.py`·`gas_boundary_transport.py`의 실제 도너 제한/열 전도/기체 확산 이후 승인된 방향별 청크 페어 유량을 선택적으로 집계.
+- `active_region_fields.py`: 실제 솔버 전송 합계와 방향별 이벤트 합계를 독립적으로 비교해 일치하지 않으면 후보 단계 롤백.
+- `active_region_runtime.py` 및 paging/disk World: `trace_face_ledger=True`에서 실제 청크 사이 표면수[m³]·토양수[m³]·열[J]·기체종[mol] 이동 기록을 관측된 월드 소분할 시간 구간에 등록. 다중 시간 간격 적응 실패 시에만 남는 가짜 사건을 원본에 적재하지 않음.
+- `tests/test_region_flux_journal.py`: 4지역 양방향 실제 유량과 폐쇄계 수지·시간 구간·순서 독립·메모리/디스크 영속성·실패 시 완전 롤백.
+- `scripts/validate_region_flux_journal.py`·`docs/V85_FACE_FLUX_PROVENANCE.md`: 4청크 정량 감사와 한계 기록.
+- **제약:** 병원체/동물/화재의 전체 물리적 이동 사건, 진정한 대규모 out-of-core 시공간 소유권, 실측 교정 등 W04 최종 승인 조건은 여전히 미완료.
 
 ## 10개 통합 실험의 상태
 
