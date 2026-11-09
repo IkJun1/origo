@@ -59,12 +59,14 @@ class ObserverServer:
                                                  terrain=w.terrain,geometry=w.geometry)
                             buf=BytesIO();Image.fromarray(raw).save(buf,'PNG')
                         return self.response(200,buf.getvalue(),'image/png')
-                    if self.path=='/api/scene3d':
+                    if self.path in ('/api/scene3d','/api/scene3d?dynamic=1'):
+                        dynamic=self.path.endswith('?dynamic=1')
                         with outer.lock:
                             frame=observer_scene(outer.sim,
                                 grid_size=49 if outer.scene=='nature' else 41,
                                 extent_m=58. if outer.scene=='nature' else 14.,
-                                showcase=(outer.scene=='nature'))
+                                showcase=(outer.scene=='nature'),
+                                include_terrain=not dynamic)
                         return self.response(200,json.dumps(frame,allow_nan=False).encode())
                     if self.path=='/api/state':
                         with outer.lock:
