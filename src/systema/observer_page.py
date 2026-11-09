@@ -505,8 +505,7 @@ function switchView(){
   $("viewLabel").textContent="· 관찰자 모드";
   $("viewportHelp").textContent="드래그: 자유 회전 · WASD: 시점 이동";
   $("playHint").textContent="재생 중에도 물체를 조작할 수 있습니다. 관찰자 이동은 월드 시간을 변경하지 않습니다.";
-  Object.keys(pressed).forEach(function(k){pressed[k]=false;});
-  releaseStick();
+  resetControls();
  }
  build();render();
 }
@@ -536,6 +535,14 @@ function releaseStick(e){
  if(stickPointer!==null&&(e===undefined||e.pointerId===stickPointer)){
   stickPointer=null;stickAxis=[0,0];touchKnob.style.transform="";
  }
+}
+// A lost window focus, hidden tab or view change must never replay
+// stale locomotion or a queued jump when the user returns.
+function resetControls(){
+ Object.keys(pressed).forEach(function(k){pressed[k]=false;});
+ jumpPending=false;
+ releaseStick();
+ dragging=false;
 }
 touchStick.addEventListener("pointerdown",function(e){
  e.preventDefault();stickPointer=e.pointerId;
@@ -594,9 +601,9 @@ window.addEventListener("keydown",function(e){
  }
 });
 window.addEventListener("keyup",function(e){pressed[e.code]=false;});
-window.addEventListener("blur",function(){
- Object.keys(pressed).forEach(function(k){pressed[k]=false;});
- jumpPending=false;
+window.addEventListener("blur",resetControls);
+document.addEventListener("visibilitychange",function(){
+ if(document.hidden)resetControls();
 });
 var dragging=false,start=[0,0];
 canvas.addEventListener("pointerdown",function(e){
