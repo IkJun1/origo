@@ -52,51 +52,117 @@ class ActiveRegionFieldWorld:
         self.gas_tiles=None if gas_tiles is None else dict(gas_tiles)
 
     def advance(self, seconds: float, *, physics_step: float = 1./120.,
-                local_transport: bool = False) -> dict:
-        """Step active region fields and World under ONE all-or-nothing commit.
+                local_transport: bool = False,
+                adaptive_boundary: bool = False,
+                max_boundary_substeps: int = 128) -> dict:
+        """Atomically integrate World and owned region fields.
 
-        Caller must not advance this World instance independently between
-        steps. When a move or arithmetic error is found, the wrapper retains
-        its exact previous World, tiles and authoritative clock. CPU body
-        mechanics still advances through the real World.advance path.
+        Opt-in CFL adaptation halves a *whole coupled step* (local half,
+        region interface, local half, CPU World) and retries from the SAME
+        original snapshot if a boundary CFL limit is exceeded. Individual
+        accepted substeps do not become globally visible until every step
+        has passed. The physics time is advanced by the total requested dt
+        exactly once, up to floating-point time representation.
+
+        This is time refinement, NOT spatial LOD or a variable-density
+        Navier-Stokes solver; no failed state is ever committed.
         """
+        import math
         if self.world._native_runtime is not None:
             raise RuntimeError('native engine internals cannot be cloned atomically')
         if self.world._topology_guards or self.world._geometry_edit_guards:
             raise RuntimeError('live external ownership guards cannot be cloned atomically')
-        if type(local_transport) is not bool:
-            raise ValueError('local transport switch must be boolean')
-        candidate=type(self).from_dict(self.to_dict())
-        first_local=second_local=None
-        if local_transport and seconds>0:
-            from .local_region_fields import integrate_local_region_fields
-            first_local=integrate_local_region_fields(
+        if type(local_transport) is not bool or type(adaptive_boundary) is not bool:
+            raise ValueError('transport switches must be boolean')
+        if (type(max_boundary_substeps) is not int or
+            not 1 <= max_boundary_substeps <= 4096):
+            raise ValueError('adaptive boundary step budget must be 1..4096')
+        if isinstance(seconds,bool):
+            raise ValueError('invalid finite world step duration')
+        try:
+            requested=float(seconds)
+        except (TypeError,ValueError,OverflowError) as exc:
+            raise ValueError('invalid finite world step duration') from exc
+        if not math.isfinite(requested) or requested < 0:
+            raise ValueError('invalid finite world step duration')
+
+        # Only CFL / Courant instability may request retry. Structural
+        # errors, capacity or energy failures are always propagated.
+        def _cfl_failure(exc):
+            message=str(exc).lower()
+            return ('cfl' in message or 'courant' in message or
+                    'stability' in message)
+
+        def _one_step(candidate, dt):
+            first_local=second_local=None
+            if local_transport and dt>0:
+                from .local_region_fields import integrate_local_region_fields
+                first_local=integrate_local_region_fields(
+                    candidate.surface_tiles,candidate.soil_tiles,
+                    candidate.heat_tiles,duration_s=dt/2.,
+                    gas=candidate.gas_tiles)
+            boundary=exchange_active_region_fields(
                 candidate.surface_tiles,candidate.soil_tiles,
-                candidate.heat_tiles,duration_s=seconds/2.,
-                gas=candidate.gas_tiles)
-        report=exchange_active_region_fields(
-            candidate.surface_tiles,candidate.soil_tiles,candidate.heat_tiles,
-            duration_s=seconds,gas_grids=candidate.gas_tiles)
-        if local_transport and seconds>0:
-            second_local=integrate_local_region_fields(
-                candidate.surface_tiles,candidate.soil_tiles,
-                candidate.heat_tiles,duration_s=seconds/2.,
-                gas=candidate.gas_tiles)
-        before=self.world.time
-        candidate.world.advance(seconds,physics_step=physics_step)
-        # One commit after both domain exchange and CPU mechanics succeeded.
+                candidate.heat_tiles,duration_s=dt,
+                gas_grids=candidate.gas_tiles)
+            if local_transport and dt>0:
+                second_local=integrate_local_region_fields(
+                    candidate.surface_tiles,candidate.soil_tiles,
+                    candidate.heat_tiles,duration_s=dt/2.,
+                    gas=candidate.gas_tiles)
+            candidate.world.advance(dt,physics_step=physics_step)
+            return boundary,first_local,second_local
+
+        initial_time=self.world.time
+        divisions=1
+        attempts=0
+        while True:
+            attempts+=1
+            # Reset even if a later subdivision in a prior trial failed.
+            candidate=type(self).from_dict(self.to_dict())
+            boundaries=[]
+            last_locals=(None,None)
+            try:
+                for index in range(divisions):
+                    # Preserve sum(dt_i)==requested as closely as possible.
+                    # Avoid accumulating an incremental time-delta drift
+                    # by making the final subdivision the exact remainder.
+                    h=(requested/divisions if index<divisions-1
+                       else requested-(divisions-1)*(requested/divisions))
+                    result,first_local,second_local=_one_step(candidate,h)
+                    boundaries.append(result)
+                    last_locals=(first_local,second_local)
+                break
+            except ValueError as exc:
+                if (not adaptive_boundary or not _cfl_failure(exc)
+                    or divisions*2>max_boundary_substeps):
+                    raise
+                divisions*=2
+
+        # All step attempts are staged; this is the ONE authoritative commit.
         self.world=candidate.world
         self.surface_tiles=candidate.surface_tiles
         self.soil_tiles=candidate.soil_tiles
         self.heat_tiles=candidate.heat_tiles
         self.gas_tiles=candidate.gas_tiles
-        result=dict(world_time_before_s=before,
+        report=dict(world_time_before_s=initial_time,
                     world_time_after_s=self.world.time,
-                    boundary=report)
+                    boundary=boundaries[-1])
         if local_transport:
-            result['local_half_steps']=(first_local,second_local)
-            result['operator_split']='local-half / region-face / local-half'
-        return result
+            report['local_half_steps']=last_locals
+            report['operator_split']='local-half / region-face / local-half'
+        if adaptive_boundary:
+            # The legacy boundary payload summarizes the LAST substep; it
+            # must never be misrepresented as a full requested-duration flux.
+            # Retain all per-step reports for inspectable exact totals.
+            report['adaptive_boundary']=dict(
+                requested_duration_s=requested,
+                substeps=divisions,
+                attempted_refinements=attempts-1,
+                substep_duration_s=requested/divisions,
+                boundary_reports_scope='per-substep',
+                boundary_reports=boundaries)
+        return report
 
     def to_dict(self) -> dict:
         tiles=[]
