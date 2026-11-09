@@ -259,3 +259,12 @@ Docker를 사용할 수 있다는 사용자 안내에 따라 Linux ARM64 검증�
 독립 `DynamicTetSolid`를 실제 `World`에 **다른 강체 ID와 중복되지 않는 물리 소유자**로 등록하고, World.advance/step_mechanics에서 안정적인 마이크로스텝과 선택적 스냅샷으로 적분하는 경로를 추가했다. 같은 ID의 기존 강체·복셀/화학/파편 소유를 거부하고, 우회 동시 소유는 스텝·저장에서 검사한다. `tests/test_world_deformable_owners.py`로 소유권, 강체와 공존하되 미결합, 탄성 진동의 실제 시간 진행, 저장/재시작, 잘못된 충격량/과도 변형의 무변경 거부, fast_background/달력 동결 방지를 회귀 검증하도록 했다. **중요:** 이 단계는 양방향 강체-변형체 접촉 및 변형된 실제 렌더/충돌 형상은 구현하지 않는다. 이후 F1b 단일 동력학 인터페이스/접촉 권위 확립 → F2 실제 짝 힘/충격량 → F3 형상 revision/감각 동기화 → F4 파손/에너지 계정으로 이어간다. 구체 계약과 검증 명령은 `docs/DYNAMIC_FEM_HANDOFF.md` 참조. 원격 코드의 CI 실행 결과는 별도 확인하여 기록한다.
 
 - F1a 독립 해석해 검증기 `scripts/validate_world_deformable.py`를 등록했다. 균일 3D 병진 `x(t)=x₀+vt`, `∑m_i`, 선운동량, 운동에너지, 소유 참조 identity 및 checkpoint replay가 독립 기준이다. PR의 원격 CI가 시작되는지 반드시 확인하고, 코드를 실행하지 못한 경우 성공으로 적지 않는다.
+
+
+### 2026-11-10 F1a 실패 원자성 및 네이티브 경계 보완
+
+- 상태 소유자: `World.deformables`는 FEM 노드 질량/탄성에너지, `Mechanics.bodies`는 강체 운동량/접촉 원장을 각각 단독 소유한다. 교환되는 물리량은 아직 없으며 미구현 결합을 거부한다.
+- 입력: 양의 유한 `dt` [s], FEM 후보와 독립 CPU 강체 스텝. 기대 보존/안정성: 실패 시 강체 위치·속도·힘·원장과 변형체 상태 불변, 기존 객체 참조 유지; 성공 시 독립 FEM 자유 병진과 저장/재생 동일성.
+- 구현: 활성 FEM에서 native runtime 생성을 사전 거부; 강체 스텝 예외 시 기존 Body 참조를 보존하며 역학 상태를 복구.
+- 재현 (Linux Python 3.13): `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py` → 20 passed. `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed; 최대 변위 오차 1.4210854715202004e-14 m, 운동량 오차 9.936877048100784e-19 N·s, 저장/복원 동일. 초기 실행은 PYTHONPATH 미설정으로 import 실패했으나 환경 설정 후 재검증 성공.
+- 위험/다음: 전체 회귀·실제 네이티브 미검증. `Mechanics.step` 예외 후 외부에 유지된 세부 진단 참조와 native/terrain 경계까지 완전 원자성 검증이 필요. F1b 단일 접촉 권위와 F2 짝 임펄스 계약 정의 후 구현. 48 게이트/10 EXP 최종 승인 상태 변경 없음.
