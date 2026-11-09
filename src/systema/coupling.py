@@ -2183,74 +2183,118 @@ class CoupledSimulator:
                                            total_energy*fraction,toolmat.name)
                 self.diagnostics.eroded_mass_kg+=removed
     def _contact_heat_step(self,contacts,dt):
-        """Debit actual per-contact kinetic loss and credit real body heat.
+        """Credit measured CPU contact-loss Joules to collocated thermal owners.
 
-        Fractions are user-declared and may total <=1 for each collision.
-        The unallocated remainder stays in Mechanics' unresolved-loss ledger.
-        All target checks are staged before ANY thermal mutation or event.
+        Real body ThermalNodes and real spatial HeatField3D cells share one
+        per-contact finite dissipation budget. Invalid or out-of-volume grid
+        mappings cannot create fictional heat at arbitrary cells. The entire
+        transaction is prevalidated before any temperature or ledger changes.
         """
-        if not self.contact_heat_fractions:
+        if not (self.contact_heat_fractions or self.contact_grid_heat_links):
             return 0.
         if self.world._native_runtime is not None:
             raise RuntimeError('contact heat requires CPU audited impulses')
         m=self.world.mechanics
-        planned={key:0. for key in self.contact_heat_fractions}
+        planned_body={key:0. for key in self.contact_heat_fractions}
+        planned_grid={}
         events=[]
         total=0.
         for contact in contacts:
             if contact.heat_processed:
                 raise ValueError('contact heat event already processed')
             loss=float(contact.dissipated_energy_j)
-            if not math.isfinite(loss) or loss<0:
-                raise ValueError('invalid measured contact dissipation')
+            point=np.asarray(contact.point,dtype=float)
+            if (not math.isfinite(loss) or loss<0 or point.shape!=(3,)
+                or not np.isfinite(point).all()):
+                raise ValueError('invalid measured contact energy or location')
             involved=[key for key in (contact.a,contact.b) if key is not None]
             if any(key not in m.bodies for key in involved):
                 raise ValueError('contact heat requires real collision owners')
-            fractions=[self.contact_heat_fractions.get(key,0.) for key in involved]
-            if math.fsum(fractions)>1.+1e-12:
+            allocations=[]
+            for body in involved:
+                fraction=self.contact_heat_fractions.get(body,0.)
+                if fraction>0:
+                    allocations.append(('body',body,None,loss*fraction,fraction))
+                if body in self.contact_grid_heat_links:
+                    field_id,origin,field_fraction=self.contact_grid_heat_links[body]
+                    field=self.heat_fields.get(field_id)
+                    if field is None:
+                        raise ValueError('contact heat grid owner missing')
+                    indexes=tuple(int(math.floor((point[i]-origin[i])/field.dx))
+                                  for i in range(3))
+                    if all(0<=ix<n for ix,n in zip(indexes,field.temperature.shape)):
+                        allocations.append(
+                            ('grid',body,(field_id,indexes),
+                             loss*field_fraction,field_fraction))
+                    # A contact outside a declared grid volume leaves that
+                    # portion of the measured loss unresolved, never teleports
+                    # a joule into a distant or clamped boundary cell.
+            if math.fsum(part[4] for part in allocations)>1.+1e-12:
                 raise ValueError('contact heat fractions exceed one collision loss')
-            for key,fraction in zip(involved,fractions):
-                q=loss*fraction
+            for kind,body,target,q,_ in allocations:
                 if q<=0:
                     continue
-                planned[key]+=q
+                if not math.isfinite(q):
+                    raise ValueError('contact heat flux overflow')
                 total+=q
-                if not math.isfinite(planned[key]) or not math.isfinite(total):
-                    raise ValueError('contact heat allocation overflow')
-                events.append(dict(
+                if kind=='body':
+                    planned_body[body]+=q
+                else:
+                    planned_grid[target]=planned_grid.get(target,0.)+q
+                if (not math.isfinite(total) or
+                    (kind=='body' and not math.isfinite(planned_body[body])) or
+                    (kind=='grid' and not math.isfinite(planned_grid[target]))):
+                    raise ValueError('contact heat source accumulation overflow')
+                row=dict(
                     type='contact_heat_transfer',
                     domain='audited_impulse_kinetic_loss',
-                    body_id=key,
-                    other_body_id=(contact.b if key==contact.a else contact.a),
-                    contact_point_m=[float(x) for x in contact.point],
+                    body_id=body,
+                    other_body_id=(contact.b if body==contact.a else contact.a),
+                    contact_point_m=[float(v) for v in point],
                     quantity_j=q,
                     measured_contact_loss_j=loss,
                     observed_interval_start_s=self.world.time,
                     observed_interval_end_s=self.world.time+dt,
                     time_precision='coupled_step_bracket',
-                    derived_from='cpu_contact_kinetic_energy_audit'))
+                    derived_from='cpu_contact_kinetic_energy_audit')
+                if kind=='body':
+                    row['target_kind']='body_thermal_node'
+                else:
+                    row['target_kind']='3d_heat_field_cell'
+                    row['heat_field_id']=target[0]
+                    row['heat_cell']=list(target[1])
+                events.append(row)
         remaining=m.contact_dissipation_j-m.contact_thermalized_j
         if (not math.isfinite(remaining) or
             total>remaining+max(1e-9,1e-11*abs(m.contact_dissipation_j))):
             raise ArithmeticError('contact heat allocation exceeds unresolved loss')
-        for key,q in planned.items():
+        for body,q in planned_body.items():
             if q<=0:
                 continue
-            node=self.thermal[key]
+            node=self.thermal[body]
             cap=node.mass*node.heat_capacity
-            if (not math.isfinite(node.temp_k) or node.temp_k<=0 or
-                not math.isfinite(cap) or cap<=0 or
+            if (not math.isfinite(node.temp_k) or node.temp_k<=0
+                or not math.isfinite(cap) or cap<=0 or
                 not math.isfinite(node.temp_k+q/cap)):
                 raise ValueError('contact heat produces invalid body temperature')
+        for (field_id,cell),q in planned_grid.items():
+            grid=self.heat_fields[field_id]
+            capacity=float(grid.capacity[cell])
+            candidate=float(grid.temperature[cell])+q/capacity
+            if (not math.isfinite(capacity) or capacity<=0 or
+                not math.isfinite(candidate) or candidate<=0):
+                raise ValueError('contact heat produces invalid grid temperature')
         next_total=m.contact_thermalized_j+total
         if not math.isfinite(next_total):
             raise ValueError('contact heat cumulative owner overflow')
-        # Commit exactly once, after full multi-contact preflight.
-        for key,q in planned.items():
+        # All recipients, cumulative loss and provenance passed validation.
+        for body,q in planned_body.items():
             if q>0:
-                node=self.thermal[key]
+                node=self.thermal[body]
                 node.add_energy(q)
-                m.bodies[key].temperature=node.temp_k
+                m.bodies[body].temperature=node.temp_k
+        for (field_id,cell),q in planned_grid.items():
+            self.heat_fields[field_id].add_cell_heat_j(cell,q)
         m.contact_thermalized_j=next_total
         for contact in contacts:
             contact.heat_processed=True
