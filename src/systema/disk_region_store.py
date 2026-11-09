@@ -402,7 +402,8 @@ class DiskBackedRegionWorld:
                 cull_zero_flux=False, local_transport=False,
                 adaptive_boundary=False,max_boundary_substeps=128,
                 trace_face_ledger=False,gas_heat_advection=False,
-                thermal_buoyancy=False,buoyancy_reference_k=300.):
+                thermal_buoyancy=False,buoyancy_reference_k=300.,
+                wind_heat_exchange=False,wind_heat_reference_k=300.):
         candidate=self._read_snapshot()
         report=candidate.advance(
             seconds,physics_step=physics_step,
@@ -413,7 +414,9 @@ class DiskBackedRegionWorld:
             trace_face_ledger=trace_face_ledger,
             gas_heat_advection=gas_heat_advection,
             thermal_buoyancy=thermal_buoyancy,
-            buoyancy_reference_k=buoyancy_reference_k)
+            buoyancy_reference_k=buoyancy_reference_k,
+            wind_heat_exchange=wind_heat_exchange,
+            wind_heat_reference_k=wind_heat_reference_k)
         self._commit(candidate)
         return dict(**report,disk_store={
             'manifest_path':str(self.manifest_path),

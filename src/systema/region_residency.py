@@ -418,7 +418,9 @@ class PagedRegionFieldWorld:
                 trace_face_ledger: bool = False,
                 gas_heat_advection: bool = False,
                 thermal_buoyancy: bool = False,
-                buoyancy_reference_k: float = 300.) -> dict:
+                buoyancy_reference_k: float = 300.,
+                wind_heat_exchange: bool = False,
+                wind_heat_reference_k: float = 300.) -> dict:
         """Atomically integrate all potentially changing regional inventories.
 
         By default materialize every archived tile and reproduce the original
@@ -434,7 +436,8 @@ class PagedRegionFieldWorld:
             type(adaptive_boundary) is not bool or
             type(trace_face_ledger) is not bool or
             type(gas_heat_advection) is not bool or
-            type(thermal_buoyancy) is not bool):
+            type(thermal_buoyancy) is not bool or
+            type(wind_heat_exchange) is not bool):
             raise ValueError('transport, trace and adaptive boundary switches must be bool')
         if cull_zero_flux and gas_heat_advection:
             raise ValueError('gas heat advection is incompatible with zero-face culling')
@@ -475,7 +478,9 @@ class PagedRegionFieldWorld:
             trace_face_ledger=trace_face_ledger,
             gas_heat_advection=gas_heat_advection,
             thermal_buoyancy=thermal_buoyancy,
-            buoyancy_reference_k=buoyancy_reference_k)
+            buoyancy_reference_k=buoyancy_reference_k,
+            wind_heat_exchange=wind_heat_exchange,
+            wind_heat_reference_k=wind_heat_reference_k)
         # A body may cross a 128 m region boundary *during* this physics
         # step. The destination becomes resident before fields are repacked.
         protected_after=candidate._occupied_body_regions()
