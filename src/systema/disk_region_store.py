@@ -399,12 +399,15 @@ class DiskBackedRegionWorld:
         return self._read_snapshot().materialized_snapshot()
 
     def advance(self, seconds, *, physics_step=1./120.,
-                cull_zero_flux=False, local_transport=False):
+                cull_zero_flux=False, local_transport=False,
+                adaptive_boundary=False,max_boundary_substeps=128):
         candidate=self._read_snapshot()
         report=candidate.advance(
             seconds,physics_step=physics_step,
             cull_zero_flux=cull_zero_flux,
-            local_transport=local_transport)
+            local_transport=local_transport,
+            adaptive_boundary=adaptive_boundary,
+            max_boundary_substeps=max_boundary_substeps)
         self._commit(candidate)
         return dict(**report,disk_store={
             'manifest_path':str(self.manifest_path),
