@@ -20,7 +20,7 @@ from .field_solvers import HeatField3D
 
 def exchange_heat_region_boundaries(
     grids: Mapping[tuple[int, int], HeatField3D],
-    *, duration_s: float,
+    *, duration_s: float, trace_faces: bool = False,
 ) -> dict[str, int | float]:
     """Conserve sensible heat across faces of 3D active-region heat grids.
 
@@ -32,6 +32,8 @@ def exchange_heat_region_boundaries(
     Noncontiguous region keys impose insulating/no-flux boundaries.
     Failure never modifies any heat-field owner.
     """
+    if type(trace_faces) is not bool:
+        raise ValueError('trace_faces must be boolean')
     if not isinstance(grids, Mapping) or not grids or len(grids) > 4096:
         raise ValueError('nonempty bounded 3D heat tile mapping required')
     if isinstance(duration_s, (bool, np.bool_)):
@@ -81,6 +83,7 @@ def exchange_heat_region_boundaries(
     conductance_sum={k:np.zeros_like(t) for k,t in temps.items()}
     faces=0
     energy_moved_j=0.
+    directional={} if trace_faces else None
     for a in sorted(owners):
         for b,axis in (((a[0]+1,a[1]),0), ((a[0],a[1]+1),1)):
             if b not in owners:
@@ -111,6 +114,13 @@ def exchange_heat_region_boundaries(
             thermal_delta[a][aa]-=q
             thermal_delta[b][bb]+=q
             energy_moved_j+=float(np.abs(q).sum())
+            if trace_faces:
+                forward=float(np.maximum(q,0.).sum())
+                backward=float(np.maximum(-q,0.).sum())
+                if forward>0:
+                    directional.setdefault((a,b),[]).append(forward)
+                if backward>0:
+                    directional.setdefault((b,a),[]).append(backward)
             faces+=int(q.size)
 
     if any((conductance_sum[k]/cap[k]>.95+1e-12).any() for k in owners):
@@ -126,5 +136,11 @@ def exchange_heat_region_boundaries(
         raise ArithmeticError('3D heat boundary conservation / positive temperature failed')
     for k,field in owners.items():
         field.temperature=staged[k]
-    return dict(energy_transferred_j=energy_moved_j, active_faces=faces,
+    report=dict(energy_transferred_j=energy_moved_j, active_faces=faces,
                 total_before_j=initial,total_after_j=final)
+    if trace_faces:
+        report['face_transfers']=[
+            dict(source_region=list(src),target_region=list(dst),
+                 quantity=math.fsum(directional[(src,dst)]),unit='J')
+            for src,dst in sorted(directional)]
+    return report
