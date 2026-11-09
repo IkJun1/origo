@@ -28,6 +28,7 @@ const create = (id) => ({
   appendChild(child) { this.children.push(child); },
   setPointerCapture() {},
   getContext() { return null; },
+  getBoundingClientRect() { return {left:0,top:0,width:114,height:114}; },
   requestPointerLock() {}
 });
 const get = (id) => {
@@ -82,9 +83,9 @@ const context = {
   console, Math, Date, Float32Array, Promise,
   setTimeout, clearTimeout,
   fetch: async (url, options={}) => {
-    requests.push({url, method:options.method||"GET"});
+    const p = options.method==="POST" ? JSON.parse(options.body) : null;
+    requests.push({url, method:options.method||"GET",payload:p});
     if (options.method === "POST") {
-      const p = JSON.parse(options.body);
       if (url === "/api/tick" || url === "/api/drive")
         time_s += p.seconds;
       return {ok:true, json:async()=>({time_s}),text:async()=>""};
@@ -142,6 +143,20 @@ const tick = async (ms) => {
   await flush();
   assert.ok(requests.some(r=>r.url==="/api/interact"),
     "E should request proximity-limited physical interaction");
+
+  get("touchStick").listeners.pointerdown({
+    pointerId:1,clientX:95,clientY:57,preventDefault(){}});
+  await tick(900);
+  assert.ok(requests.some(r=>r.url==="/api/drive" &&
+    r.payload.move[0]!==0 || r.url==="/api/drive" && r.payload.move[1]!==0),
+    "virtual joystick must issue a nonzero physical movement vector");
+  get("touchStick").listeners.pointerup({pointerId:1});
+  get("touchJump").listeners.click();
+  await tick(1100);
+  assert.ok(requests.some(r=>r.url==="/api/drive" && r.payload.jump),
+    "touch jump must reach the physical character command");
+  get("touchInteract").listeners.click();
+  await flush();
 
   get("viewSwitch").listeners.click();
   assert.equal(get("viewModeName").textContent, "OBSERVER");
