@@ -48,7 +48,7 @@ def test_validation_runner_writes_zip_inside_results_directory(tmp_path, monkeyp
     assert list(tmp_path.glob('verification_results_*.zip')) == []
     with zipfile.ZipFile(files[0]) as z:
         summary = json.loads(z.read('summary.json'))
-        assert summary['counts']['pass'] == 9
+        assert summary['counts']['pass'] == 10
         assert summary['counts']['error'] == 0
         assert 'logs/pytest.log' in z.namelist()
 
@@ -75,7 +75,7 @@ def test_missing_pytest_has_actionable_zip_error(tmp_path, monkeypatch):
     with zipfile.ZipFile(files[0]) as z:
         summary = json.loads(z.read('summary.json'))
         assert summary['counts']['error'] == 1
-        assert summary['counts']['pass'] == 8
+        assert summary['counts']['pass'] == 9
         pytest_case = next(r for r in summary['results'] if r['name'] == 'pytest')
         assert pytest_case['status'] == 'error'
         assert 'uv run python scripts/run_validation.py' in pytest_case['reason']
