@@ -2331,6 +2331,79 @@ class CoupledSimulator:
         self.world.log.extend(events)
         return total
 
+    def _grasp_heat_step(self,dt):
+        """Credit actual per-grasp spring dashpot Joules to linked thermal bodies.
+
+        This is dissipation already measured within the CPU Mechanics
+        force integrator, not the spring's stored elastic release energy.
+        All body targets and total cumulative budgets preflight before
+        any owner is changed. Released gripper links are retired after
+        crediting their final substep's measured damping work.
+        """
+        if not self.grasp_heat_links:
+            return 0.
+        m=self.world.mechanics
+        if m.grasp_damping_processed:
+            raise ValueError('grasp damping heat already processed this physics step')
+        active={g.id:g for g in m.grasps}
+        plan={}
+        events=[]
+        total=0.
+        for gid,(a,b,share_a,share_b) in sorted(self.grasp_heat_links.items()):
+            g=active.get(gid)
+            if g is not None and (g.a,g.b)!=(a,b):
+                raise ValueError('grasp damping source identity mismatch')
+            source=float(m.last_grasp_damping_j.get(gid,0.))
+            if not math.isfinite(source) or source<0:
+                raise ValueError('invalid measured grasp damping work')
+            for target,share in ((a,share_a),(b,share_b)):
+                if share<=0:
+                    continue
+                if target not in self.thermal or target not in m.bodies:
+                    raise ValueError('grasp damping heat target missing')
+                amount=source*share
+                if amount<=0:
+                    continue
+                plan[target]=plan.get(target,0.)+amount
+                total+=amount
+                if not math.isfinite(plan[target]) or not math.isfinite(total):
+                    raise ValueError('grasp damping heat allocation overflow')
+                events.append(dict(
+                    type='grasp_damping_heat_transfer',
+                    domain='measured_spring_dashpot_dissipation',
+                    grasp_id=gid,source_body_id=a,other_body_id=b,
+                    heated_body_id=target,quantity_j=amount,
+                    measured_damping_j=source,
+                    observed_interval_start_s=self.world.time,
+                    observed_interval_end_s=self.world.time+dt,
+                    time_precision='coupled_step_bracket',
+                    derived_from='cpu_grasp_dashpot_work_integral'))
+        remaining=m.grasp_damping_heat_j-m.grasp_thermalized_j
+        if (not math.isfinite(remaining) or
+            total>remaining+max(1e-9,1e-11*abs(m.grasp_damping_heat_j))):
+            raise ArithmeticError('grasp heat allocation exceeds measured damping')
+        for body,heat_j in plan.items():
+            node=self.thermal[body]
+            cap=node.mass*node.heat_capacity
+            if (not math.isfinite(cap) or cap<=0 or
+                not math.isfinite(node.temp_k) or node.temp_k<=0 or
+                not math.isfinite(node.temp_k+heat_j/cap)):
+                raise ValueError('invalid grasp damping thermal state')
+        updated=m.grasp_thermalized_j+total
+        if not math.isfinite(updated):
+            raise ValueError('grasp damping cumulative thermal budget overflow')
+        for body,heat_j in plan.items():
+            node=self.thermal[body]
+            node.add_energy(heat_j)
+            m.bodies[body].temperature=node.temp_k
+        m.grasp_thermalized_j=updated
+        m.grasp_damping_processed=True
+        self.world.log.extend(events)
+        for gid in list(self.grasp_heat_links):
+            if gid not in active:
+                del self.grasp_heat_links[gid]
+        return total
+
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject',
              ballistic_ccd=False):
         """Explicit operator splitting. Small dt advised for strong coupling."""
