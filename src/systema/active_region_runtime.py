@@ -152,14 +152,33 @@ class ActiveRegionFieldWorld:
             report['local_half_steps']=last_locals
             report['operator_split']='local-half / region-face / local-half'
         if adaptive_boundary:
-            # The legacy boundary payload summarizes the LAST substep; it
-            # must never be misrepresented as a full requested-duration flux.
-            # Retain all per-step reports for inspectable exact totals.
+            # 'boundary' retains its legacy LAST-step meaning. Flux totals
+            # below instead sum all committed physical face transfers from
+            # the solver's own per-substep reports (no parallel shadow stock).
+            species=sorted({name for r in boundaries
+                            for name in (r.get('gas') or {}).get(
+                                'transported_moles',{})})
+            total_flux=dict(
+                surface_water_m3=math.fsum(
+                    r['water']['surface']['transferred_m3']
+                    for r in boundaries),
+                soil_water_m3=math.fsum(
+                    r['water']['soil']['transferred_m3']
+                    for r in boundaries),
+                sensible_heat_j=math.fsum(
+                    r['heat']['energy_transferred_j']
+                    for r in boundaries),
+                gas_species_moles={
+                    name:math.fsum(
+                        (r.get('gas') or {}).get('transported_moles',{}).get(name,0.)
+                        for r in boundaries)
+                    for name in species})
             report['adaptive_boundary']=dict(
                 requested_duration_s=requested,
                 substeps=divisions,
                 attempted_refinements=attempts-1,
                 substep_duration_s=requested/divisions,
+                integrated_absolute_flux=total_flux,
                 boundary_reports_scope='per-substep',
                 boundary_reports=boundaries)
         return report
