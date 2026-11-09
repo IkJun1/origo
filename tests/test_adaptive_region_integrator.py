@@ -73,6 +73,19 @@ def test_adaptive_success_matches_explicit_manual_equal_substep_reference():
     assert detail['attempted_refinements']==int(math.log2(n))
     assert len(detail['boundary_reports'])==n
     assert detail['boundary_reports_scope']=='per-substep'
+    totals=detail['integrated_absolute_flux']
+    assert totals['surface_water_m3']==pytest.approx(
+        sum(x['water']['surface']['transferred_m3']
+            for x in detail['boundary_reports']))
+    assert totals['soil_water_m3']==pytest.approx(
+        sum(x['water']['soil']['transferred_m3']
+            for x in detail['boundary_reports']))
+    assert totals['sensible_heat_j']==pytest.approx(
+        sum(x['heat']['energy_transferred_j']
+            for x in detail['boundary_reports']))
+    assert totals['gas_species_moles']['O2']==pytest.approx(
+        sum(x['gas']['transported_moles']['O2']
+            for x in detail['boundary_reports']))
     assert report['world_time_before_s']==0.
     assert report['world_time_after_s']==pytest.approx(.5)
     assert global_inventories(runtime)==pytest.approx(initial,rel=1e-11)
