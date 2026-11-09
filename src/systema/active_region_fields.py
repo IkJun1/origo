@@ -29,6 +29,7 @@ def exchange_active_region_fields(
     heat_grids: Mapping[tuple[int, int], HeatField3D],
     *, duration_s: float,
     gas_grids: Mapping[tuple[int,int], GasSpeciesField3D] | None = None,
+    trace_faces: bool = False,
 ) -> dict:
     """Simultaneous *transaction* across three actual field owners.
 
@@ -36,6 +37,8 @@ def exchange_active_region_fields(
     state, not coupled by an equation of state or latent heat. The caller
     must own scheduling of local water/heat sources and the World clock.
     """
+    if type(trace_faces) is not bool:
+        raise ValueError('trace_faces must be boolean')
     if (not isinstance(surface_grids, Mapping) or
         not isinstance(soil_grids, Mapping) or
         not isinstance(heat_grids, Mapping) or
@@ -98,12 +101,14 @@ def exchange_active_region_fields(
     before_heat=math.fsum(heat_grids[k].energy_j for k in heat_grids)
 
     water=exchange_active_region_water(
-        staged_surface,staged_soil,duration_s=duration_s)
+        staged_surface,staged_soil,duration_s=duration_s,
+        trace_faces=trace_faces)
     heat=exchange_heat_region_boundaries(
-        staged_heat,duration_s=duration_s)
+        staged_heat,duration_s=duration_s,trace_faces=trace_faces)
     gas=None
     if staged_gas is not None:
-        gas=exchange_gas_region_boundaries(staged_gas,duration_s=duration_s)
+        gas=exchange_gas_region_boundaries(
+            staged_gas,duration_s=duration_s,trace_faces=trace_faces)
 
     after_water=math.fsum(staged_surface[k].volume_m3+
                           staged_soil[k].stored_water_m3+
@@ -115,6 +120,29 @@ def exchange_active_region_fields(
         not math.isclose(before_water,after_water,rel_tol=2e-12,abs_tol=1e-11) or
         not math.isclose(before_heat,after_heat,rel_tol=2e-12,abs_tol=1e-9)):
         raise ArithmeticError('cross-domain region conservation audit failed')
+
+    if trace_faces:
+        # Independent, *read-only* audit of the signed directional reports.
+        # All quantities originated at the solver's actual face updates,
+        # including donor/receiver limiters, not reconstructed from a
+        # duplicate inventory or guessed from post-step net cell changes.
+        items=[
+            (water['surface'], 'transferred_m3', 1e-11),
+            (water['soil'], 'transferred_m3', 1e-11),
+            (heat, 'energy_transferred_j', 1e-9),
+        ]
+        for report,metric,atol in items:
+            total=math.fsum(
+                float(entry['quantity']) for entry in report['face_transfers'])
+            if not math.isclose(total,report[metric],rel_tol=2e-12,abs_tol=atol):
+                raise ArithmeticError('directed face ledger disagrees with physical solver')
+        if gas is not None:
+            for species,quantity in gas['transported_moles'].items():
+                total=math.fsum(float(entry['quantity'])
+                                for entry in gas['face_transfers']
+                                if entry['species']==species)
+                if not math.isclose(total,quantity,rel_tol=2e-12,abs_tol=1e-11):
+                    raise ArithmeticError('species face ledger disagrees with physical solver')
 
     # The only authoritative commit point. Object identities remain stable.
     for key in staged_surface:
