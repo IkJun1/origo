@@ -21,7 +21,7 @@ from .reactive_objects import GASEOUS
 
 def exchange_gas_region_boundaries(
     grids: Mapping[tuple[int, int], GasSpeciesField3D],
-    *, duration_s: float,
+    *, duration_s: float, trace_faces: bool = False,
 ) -> dict[str, object]:
     """Conservative simultaneous face diffusion, fail-closed and deterministic.
 
@@ -30,6 +30,8 @@ def exchange_gas_region_boundaries(
     initial species concentrations, then committed only when all species
     remain finite/nonnegative and every tracked species mole count closes.
     """
+    if type(trace_faces) is not bool:
+        raise ValueError('trace_faces must be boolean')
     if not isinstance(grids, Mapping) or not grids or len(grids)>4096:
         raise ValueError('nonempty bounded active gas field mapping required')
     if isinstance(duration_s,(bool,np.bool_)):
@@ -90,6 +92,7 @@ def exchange_gas_region_boundaries(
     }
     degree={k:np.zeros(shape,dtype=float) for k in fields}
     transfer={name:0. for name in ordered_species}
+    directional={} if trace_faces else None
     faces=0
 
     # Only +X, +Y interfaces; each physical face is calculated exactly once.
@@ -129,6 +132,13 @@ def exchange_gas_region_boundaries(
                 staged[a][name][ai]-=dc
                 staged[b][name][bi]+=dc
                 transfer[name]+=float(np.abs(dc).sum()*dx**3)
+                if trace_faces:
+                    forward=float(np.maximum(dc,0.).sum()*dx**3)
+                    backward=float(np.maximum(-dc,0.).sum()*dx**3)
+                    if forward>0:
+                        directional.setdefault((a,b,name),[]).append(forward)
+                    if backward>0:
+                        directional.setdefault((b,a,name),[]).append(backward)
             faces+=int(np.prod(staged[a][ordered_species[0]][ai].shape)) if ordered_species else 0
 
     if any((deg>.9+1e-12).any() for deg in degree.values()):
@@ -149,5 +159,12 @@ def exchange_gas_region_boundaries(
             # a no-flux/zero-duration call.
             if name in field.concentrations or np.any(staged[key][name] > 0.):
                 field.concentrations[name]=staged[key][name]
-    return dict(moles_before=initial,moles_after=final,
+    report=dict(moles_before=initial,moles_after=final,
                 transported_moles=transfer,active_faces=faces)
+    if trace_faces:
+        report['face_transfers']=[
+            dict(source_region=list(src),target_region=list(dst),
+                 species=name,quantity=math.fsum(directional[(src,dst,name)]),
+                 unit='mol')
+            for src,dst,name in sorted(directional)]
+    return report
