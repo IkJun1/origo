@@ -20,6 +20,7 @@ from .field_solvers import HeatField3D
 from .fluids import SurfaceWater
 from .gas_transport import GasSpeciesField3D
 from .world import World
+from .inter_region_wind import RegionalWindFace,exchange_wind_gas_region_boundaries
 
 
 class ActiveRegionFieldWorld:
@@ -29,7 +30,8 @@ class ActiveRegionFieldWorld:
                  surface_tiles: Mapping[tuple[int, int], SurfaceWater],
                  soil_tiles: Mapping[tuple[int, int], SoilWaterGrid],
                  heat_tiles: Mapping[tuple[int, int], HeatField3D],
-                 gas_tiles: Mapping[tuple[int, int], GasSpeciesField3D] | None = None):
+                 gas_tiles: Mapping[tuple[int, int], GasSpeciesField3D] | None = None,
+                 wind_faces: tuple[RegionalWindFace,...] | None = None):
         if not isinstance(world, World):
             raise ValueError('expected World as authoritative clock/physics owner')
         if world._native_runtime is not None:
@@ -50,6 +52,17 @@ class ActiveRegionFieldWorld:
                                       set(gas_tiles) != set(surface_tiles)):
             raise ValueError('gas tiles must share the exact active region keys')
         self.gas_tiles=None if gas_tiles is None else dict(gas_tiles)
+        if wind_faces is not None and not isinstance(wind_faces,(list,tuple)):
+            raise ValueError('wind faces must be a sequence of physical boundary records')
+        self.wind_faces=tuple(() if wind_faces is None else wind_faces)
+        if self.wind_faces and self.gas_tiles is None:
+            raise ValueError('wind boundary requires registered 3D gas owners')
+        if any(not isinstance(f,RegionalWindFace) for f in self.wind_faces):
+            raise ValueError('wind boundary expects immutable RegionalWindFace owners')
+        if len({(f.region_a,f.region_b) for f in self.wind_faces})!=len(self.wind_faces):
+            raise ValueError('duplicate regional wind ownership')
+        self.wind_faces=tuple(sorted(self.wind_faces,
+                          key=lambda f:(f.region_a,f.region_b)))
 
     def advance(self, seconds: float, *, physics_step: float = 1./120.,
                 local_transport: bool = False,
@@ -123,6 +136,13 @@ class ActiveRegionFieldWorld:
                 candidate.heat_tiles,duration_s=dt,
                 gas_grids=candidate.gas_tiles,
                 trace_faces=trace_face_ledger)
+            if candidate.wind_faces:
+                # The physical tracer stock is the EXISTING gas-cell owner.
+                # Wind is prescribed, coarse-volume-balanced boundary data;
+                # it does not invent a second atmospheric inventory/clock.
+                boundary['wind_gas']=exchange_wind_gas_region_boundaries(
+                    candidate.gas_tiles,candidate.wind_faces,
+                    duration_s=dt,trace_faces=trace_face_ledger)
             if local_transport and dt>0:
                 second_local=integrate_local_region_fields(
                     candidate.surface_tiles,candidate.soil_tiles,
@@ -145,6 +165,9 @@ class ActiveRegionFieldWorld:
                 ]
                 if boundary.get('gas') is not None:
                     domains.append(('gas_species',boundary['gas'],True))
+                if boundary.get('wind_gas') is not None:
+                    domains.append(('wind_gas_species',
+                                    boundary['wind_gas'],True))
                 for domain,report,is_gas in domains:
                     for row in report.get('face_transfers',()):
                         quantity=float(row['quantity'])
@@ -162,7 +185,10 @@ class ActiveRegionFieldWorld:
                             observed_interval_start_s=begin_s,
                             observed_interval_end_s=candidate.world.time,
                             time_precision='world_substep_bracket',
-                            derived_from='authoritative_conservative_face_solver'))
+                            derived_from=(
+                                'prescribed_balanced_wind_face_solver'
+                                if domain=='wind_gas_species'
+                                else 'authoritative_conservative_face_solver')))
                 if len(journal)>2048:
                     raise ValueError('physical face event journal exceeds 2048 events per step')
                 candidate.world.log.extend(journal)
@@ -228,6 +254,15 @@ class ActiveRegionFieldWorld:
                         (r.get('gas') or {}).get('transported_moles',{}).get(name,0.)
                         for r in boundaries)
                     for name in species})
+            if self.wind_faces:
+                total_flux['wind_species_moles']={
+                    name:math.fsum(
+                        (r.get('wind_gas') or {}).get(
+                            'transported_moles',{}).get(name,0.)
+                        for r in boundaries)
+                    for name in sorted({n for r in boundaries
+                        for n in (r.get('wind_gas') or {}).get(
+                            'transported_moles',{})})}
             report['adaptive_boundary']=dict(
                 requested_duration_s=requested,
                 substeps=divisions,
@@ -251,8 +286,11 @@ class ActiveRegionFieldWorld:
                 heat=self.heat_tiles[(x,y)].to_dict(),
                 **({} if self.gas_tiles is None else
                    {'gas':self.gas_tiles[(x,y)].to_dict()})))
-        return dict(version=1 if self.gas_tiles is None else 2,
+        result=dict(version=1 if self.gas_tiles is None else 2,
                     world=self.world.to_dict(),active_tiles=tiles)
+        if self.wind_faces:
+            result['wind_faces']=[f.to_dict() for f in self.wind_faces]
+        return result
 
     @classmethod
     def from_dict(cls, record: dict) -> ActiveRegionFieldWorld:
@@ -273,8 +311,11 @@ class ActiveRegionFieldWorld:
             heat[key]=HeatField3D.from_dict(tile['heat'])
             if record['version']==2:
                 gas[key]=GasSpeciesField3D.from_dict(tile['gas'])
+        faces=tuple(RegionalWindFace.from_dict(d)
+                    for d in record.get('wind_faces',()))
         return cls(world,surface,soil,heat,
-                   None if record['version']==1 else gas)
+                   None if record['version']==1 else gas,
+                   wind_faces=faces)
 
     def save(self, path: str | Path) -> str:
         target=Path(path)

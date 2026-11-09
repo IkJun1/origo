@@ -438,6 +438,8 @@ class PagedRegionFieldWorld:
             raise ValueError('transport, trace and adaptive boundary switches must be bool')
         if cull_zero_flux and gas_heat_advection:
             raise ValueError('gas heat advection is incompatible with zero-face culling')
+        if cull_zero_flux and self.runtime.wind_faces:
+            raise ValueError('wind boundary forcing is incompatible with zero-face culling')
         if cull_zero_flux and adaptive_boundary:
             # Initial zero-gradient proof cannot certify that the archived
             # interface stays zero throughout multiple adaptive substeps.
