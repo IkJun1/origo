@@ -401,7 +401,7 @@ class DiskBackedRegionWorld:
     def advance(self, seconds, *, physics_step=1./120.,
                 cull_zero_flux=False, local_transport=False,
                 adaptive_boundary=False,max_boundary_substeps=128,
-                trace_face_ledger=False):
+                trace_face_ledger=False,gas_heat_advection=False):
         candidate=self._read_snapshot()
         report=candidate.advance(
             seconds,physics_step=physics_step,
@@ -409,7 +409,8 @@ class DiskBackedRegionWorld:
             local_transport=local_transport,
             adaptive_boundary=adaptive_boundary,
             max_boundary_substeps=max_boundary_substeps,
-            trace_face_ledger=trace_face_ledger)
+            trace_face_ledger=trace_face_ledger,
+            gas_heat_advection=gas_heat_advection)
         self._commit(candidate)
         return dict(**report,disk_store={
             'manifest_path':str(self.manifest_path),

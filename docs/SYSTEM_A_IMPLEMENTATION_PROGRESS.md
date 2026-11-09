@@ -133,6 +133,7 @@
 - [x] **부분 구현·검증:** 기체종 유한체적 이류/확산과 반응 생성물 방출 — `tests/test_gas_transport.py`
 - [x] **부분 구현·검증:** 활성 청크 사이 3D O₂·CO₂ 등 종별/원소별 보존 경계 확산, 수치 CFL·시간 수렴 — `tests/test_gas_boundary_transport.py`
 - [x] **부분 구현·검증:** 개별 청크 3D 기체 수동 확산의 종별 몰수·시간 세분화 수렴 검사 — `tests/test_local_region_fields.py`
+- [x] **부분 구현·검증:** 동일 3D MAC 유속을 사용하는 기체 이류·감열 이류의 부분 결합과 종별 몰수·감열 에너지 보존 — `tests/test_local_gas_heat_advection.py`
 - [ ] **최종 게이트 미충족:** 토사·용질·기체/열의 실제 강결합과 경계 거래
 
 
@@ -142,6 +143,7 @@
 - [x] **부분 구현·검증:** 유한 체적 3D 열전도/물체 열교환 참조 — `tests/test_advanced_fields.py`
 - [x] **부분 구현·검증:** 인접 활성 지역의 3D HeatField 실제 셀 사이 전도, 열용량·전도도 이종 물질·에너지 보존 — `tests/test_heat_boundary_transport.py`
 - [x] **부분 구현·검증:** 청크 내부 3D 감열 전도·해석해/시간 간격 수렴, 경계와의 분할 결합 — `tests/test_local_region_fields.py`
+- [x] **부분 구현·검증:** 실제 3D MAC 기체 유속에 따른 균일 열용량 기체 감열 이류·대칭 분할 전도·시간 수렴, 휴면/디스크 재시작 동등성 — `tests/test_local_gas_heat_advection.py`
 - [ ] **최종 게이트 미충족:** 다양한 재료·이동 경계와 복사/대류 강결합
 
 **T02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -358,6 +360,13 @@
 - `tests/test_region_flux_journal.py`: 4지역 양방향 실제 유량과 폐쇄계 수지·시간 구간·순서 독립·메모리/디스크 영속성·실패 시 완전 롤백.
 - `scripts/validate_region_flux_journal.py`·`docs/V85_FACE_FLUX_PROVENANCE.md`: 4청크 정량 감사와 한계 기록.
 - **제약:** 병원체/동물/화재의 전체 물리적 이동 사건, 진정한 대규모 out-of-core 시공간 소유권, 실측 교정 등 W04 최종 승인 조건은 여전히 미완료.
+
+## 진행 기록 — v0.88 T01/F04 유속에 의한 실제 감열 이류
+
+- `local_region_fields.py`: 기존 GasSpeciesField3D의 MAC 유속장을 이용한 HeatField3D 감열 에너지의 유한체적 수송과 3D 열전도를 대칭 시간 분할로 결합. density·heat capacity·속도장 안정성 검증 실패 시 전체 World 후보 롤백.
+- `active_region_runtime.py`, `region_residency.py`, `disk_region_store.py`: opt-in `gas_heat_advection=True`를 월드/청크/디스크 계산에 전달. 경계 유량·물질/열/기체 보존·World 시간·사건 로그를 동일 체크포인트에 저장.
+- `scripts/validate_gas_heat_advection.py`: 4셀 닫힌 MAC 와류의 expm(Q t) 독립 해석해와 2/4/8/16 시간 세분화 수렴, 양수 온도·감열 J·O₂/CO₂ mol 보존.
+- `docs/V88_GAS_HEAT_ADVECTION.md`: 고정 가스 유속/균일 열용량만 허용하는 일방향 제한 모델이며 완전한 기후·압축성 CFD·청크 간 바람 이류와는 다르다는 유효 범위 기록. **T01/F04/I01 최종 게이트는 미승인.**
 
 ## 10개 통합 실험의 상태
 

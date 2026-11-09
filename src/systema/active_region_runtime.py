@@ -55,7 +55,8 @@ class ActiveRegionFieldWorld:
                 local_transport: bool = False,
                 adaptive_boundary: bool = False,
                 max_boundary_substeps: int = 128,
-                trace_face_ledger: bool = False) -> dict:
+                trace_face_ledger: bool = False,
+                gas_heat_advection: bool = False) -> dict:
         """Atomically integrate World and owned region fields.
 
         Opt-in CFL adaptation halves a *whole coupled step* (local half,
@@ -75,8 +76,13 @@ class ActiveRegionFieldWorld:
             raise RuntimeError('live external ownership guards cannot be cloned atomically')
         if (type(local_transport) is not bool or
             type(adaptive_boundary) is not bool or
-            type(trace_face_ledger) is not bool):
+            type(trace_face_ledger) is not bool or
+            type(gas_heat_advection) is not bool):
             raise ValueError('transport switches must be boolean')
+        if gas_heat_advection and not local_transport:
+            raise ValueError('gas heat advection requires local_transport=True')
+        if gas_heat_advection and self.gas_tiles is None:
+            raise ValueError('gas heat advection requires registered gas flow owners')
         if (type(max_boundary_substeps) is not int or
             not 1 <= max_boundary_substeps <= 4096):
             raise ValueError('adaptive boundary step budget must be 1..4096')
@@ -103,7 +109,8 @@ class ActiveRegionFieldWorld:
                 first_local=integrate_local_region_fields(
                     candidate.surface_tiles,candidate.soil_tiles,
                     candidate.heat_tiles,duration_s=dt/2.,
-                    gas=candidate.gas_tiles)
+                    gas=candidate.gas_tiles,
+                    gas_heat_advection=gas_heat_advection)
             boundary=exchange_active_region_fields(
                 candidate.surface_tiles,candidate.soil_tiles,
                 candidate.heat_tiles,duration_s=dt,
@@ -113,7 +120,8 @@ class ActiveRegionFieldWorld:
                 second_local=integrate_local_region_fields(
                     candidate.surface_tiles,candidate.soil_tiles,
                     candidate.heat_tiles,duration_s=dt/2.,
-                    gas=candidate.gas_tiles)
+                    gas=candidate.gas_tiles,
+                    gas_heat_advection=gas_heat_advection)
             begin_s=candidate.world.time
             candidate.world.advance(dt,physics_step=physics_step)
             if trace_face_ledger:

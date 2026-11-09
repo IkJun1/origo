@@ -4,7 +4,9 @@ The same physical owner grids used for cross-region transport are used here:
 - SurfaceWater: closed shallow overland routing on actual terrain bed.
 - SoilWaterGrid: pore-capacity-limited infiltration and horizontal diffusion.
 - HeatField3D: 3D finite-volume sensible conduction.
-- GasSpeciesField3D: 3D passive Fickian diffusion without bulk air flow.
+- GasSpeciesField3D: 3D passive diffusion and optional MAC advection.
+- HeatField3D: optional conservative sensible-energy advection by the same MAC flow,
+  only for homogeneous volumetric capacity and matching gas density.
 
 No forced rainfall, radiation, chemical reaction, gas enthalpy, pressure work,
 vertical Richards groundwater, fluid/rigid-body reaction force or calibrated
@@ -53,6 +55,7 @@ def integrate_local_region_fields(
     heat: Mapping[tuple[int,int],HeatField3D],
     *, duration_s: float,
     gas: Mapping[tuple[int,int],GasSpeciesField3D] | None = None,
+    gas_heat_advection: bool = False,
 ) -> dict:
     """Closed local operator (transactional, sorted region iteration).
 
@@ -67,6 +70,10 @@ def integrate_local_region_fields(
         (gas is not None and
          (not isinstance(gas, Mapping) or set(gas) != set(surface)))):
         raise ValueError('local water, heat and optional gas owner keys must match')
+    if type(gas_heat_advection) is not bool:
+        raise ValueError('gas_heat_advection switch must be bool')
+    if gas_heat_advection and gas is None:
+        raise ValueError('gas heat advection requires registered gas flow owners')
     if len(surface)>4096:
         raise ValueError('too many in-tile field owners')
     if isinstance(duration_s,(bool,np.bool_)):
@@ -127,6 +134,8 @@ def integrate_local_region_fields(
     soil_steps=thermal_steps=gas_steps=0
     gas_flow_solver_steps=0
     gas_flow_regions=0
+    heat_mac_advection_steps=0
+    heat_mac_flow_regions=0
 
     if dt>0:
         for key in sorted(local_s):
@@ -138,7 +147,21 @@ def integrate_local_region_fields(
             surface_field.step(dt)
             infiltrated+=soil_field.infiltrate(surface_field,dt)
             soil_steps+=soil_field.lateral_diffusion(dt,surface_field.dx)
-            thermal_steps+=heat_field.step(dt)
+            if (gas_heat_advection and local_g is not None and
+                local_g[key].flow is not None):
+                flow=local_g[key].flow
+                if not np.allclose(heat_field.density,flow.density,
+                                   atol=0.,rtol=1e-12):
+                    raise ValueError(
+                        'gas heat advection requires heat density to match MAC gas flow density')
+                heat_mac_advection_steps+=heat_field.advect_sensible_heat(
+                    flow,dt/2.)
+                thermal_steps+=heat_field.step(dt)
+                heat_mac_advection_steps+=heat_field.advect_sensible_heat(
+                    flow,dt/2.)
+                heat_mac_flow_regions+=1
+            else:
+                thermal_steps+=heat_field.step(dt)
             if local_g is not None:
                 gf=local_g[key]
                 if gf.flow is not None:
@@ -196,6 +219,8 @@ def integrate_local_region_fields(
                 infiltrated_m3=infiltrated,
                 soil_diffusion_substeps=soil_steps,
                 heat_substeps=thermal_steps,
+                heat_mac_advection_substeps=heat_mac_advection_steps,
+                heat_mac_flow_regions=heat_mac_flow_regions,
                 gas_diffusion_substeps=gas_steps,
                 gas_mac_advection_diffusion_steps=gas_flow_solver_steps,
                 gas_mac_flow_regions=gas_flow_regions,
