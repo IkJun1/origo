@@ -171,3 +171,24 @@ def test_paged_and_disk_region_flux_journal_replay_identically(tmp_path):
     assert loaded.materialized_snapshot()==reference.to_dict()
     assert len(journal(reference))>0
     assert loaded.world_time_s==pytest.approx(.5)
+
+
+
+def test_forged_face_direction_cannot_pass_per_region_stock_change_audit(monkeypatch):
+    import systema.active_region_fields as engine
+    sim=fixture()
+    unchanged=sim.to_dict()
+    original=engine.exchange_heat_region_boundaries
+    def reverse_one_heat_face(*args,**kwargs):
+        report=original(*args,**kwargs)
+        record=report['face_transfers'][0]
+        record['source_region'],record['target_region']=(
+            record['target_region'],record['source_region'])
+        return report
+    monkeypatch.setattr(engine,'exchange_heat_region_boundaries',
+                        reverse_one_heat_face)
+    with pytest.raises(ArithmeticError,match='stock-change audit'):
+        exchange_active_region_fields(
+            sim.surface_tiles,sim.soil_tiles,sim.heat_tiles,
+            gas_grids=sim.gas_tiles,duration_s=.05,trace_faces=True)
+    assert sim.to_dict()==unchanged
