@@ -17,6 +17,7 @@ from .vec import v3
 from .regional_flux import RegionalFluxLedger
 from .voxel_contacts import rotation_matrix
 from .terrain import TerrainHeightfield
+from .region_path import trace_region_chord
 
 DAY=86400.
 REGION_SIZE=128.
@@ -534,25 +535,34 @@ class World:
                 return None
         previous={name:region_or_none(body)
                   for name,body in self.mechanics.bodies.items()}
+        previous_xy={name:tuple(float(v) for v in body.position[:2])
+                     for name,body in self.mechanics.bodies.items()}
         crossings=[]
         for substep in range(total):
             self.step_mechanics(h)
             # Sorted IDs make the event journal invariant to registration
             # order, while the physics integrator controls actual movement.
             for name in sorted(self.mechanics.bodies):
-                current=region_or_none(self.mechanics.bodies[name])
+                body=self.mechanics.bodies[name]
+                current=region_or_none(body)
                 prior=previous.get(name)
+                endpoint=tuple(float(v) for v in body.position[:2])
                 if current is not None and prior is not None and prior!=current:
-                    crossings.append(dict(
-                        type='body_region_transition',body_id=name,
-                        from_region=list(prior),to_region=list(current),
-                        # The event happened *within* this substep, not
-                        # necessarily at either endpoint. Do not invent
-                        # continuous time-of-boundary-crossing accuracy.
-                        observed_interval_start_s=begin_s+substep*h,
-                        observed_interval_end_s=begin_s+(substep+1)*h,
-                        time_precision='physics_substep_bracket'))
+                    for origin,destination,fraction in trace_region_chord(
+                            previous_xy[name],endpoint,prior,current):
+                        crossings.append(dict(
+                            type='body_region_transition',body_id=name,
+                            from_region=list(origin),to_region=list(destination),
+                            # The observed endpoints are authoritative.
+                            # Intermediate intersections are chord estimates;
+                            # do not pretend to measure contact-driven paths.
+                            estimated_chord_fraction=fraction,
+                            spatial_precision='endpoint_straight_chord_estimate',
+                            observed_interval_start_s=begin_s+substep*h,
+                            observed_interval_end_s=begin_s+(substep+1)*h,
+                            time_precision='physics_substep_bracket'))
                 previous[name]=current
+                previous_xy[name]=endpoint
         self.time+=seconds
         # Journal only after the complete integration returns successfully.
         # Independent callers of World.advance still need their own CPU
