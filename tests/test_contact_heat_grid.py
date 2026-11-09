@@ -116,9 +116,14 @@ def test_missing_field_invalid_world_origin_and_duplicate_registration():
         sim.register_contact_grid_heat('ball','ground',(63,63,-1),.2)
     with pytest.raises(ValueError,match='registered heat field'):
         sim.register_contact_grid_heat('ball','does-not-exist',(63,63,-1),.2)
+    assert sim.to_dict()==state
+    # The invalid-origin case requires an unlinked body; otherwise a correct
+    # duplicate-ID guard refuses the request before looking at coordinates.
+    sim.contact_grid_heat_links.pop('ball')
+    unlinked=sim.to_dict()
     with pytest.raises(ValueError,match='finite XYZ'):
         sim.register_contact_grid_heat('ball','ground',(math.nan,0.,0.),.2)
-    assert sim.to_dict()==state
+    assert sim.to_dict()==unlinked
 
 
 def test_snapshot_reload_then_future_steps_match_without_duplicate_heat():
