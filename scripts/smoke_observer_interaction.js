@@ -60,7 +60,7 @@ function scene(dynamic=false) {
     landscape: null, water: null, explorer_id: "explorer_avatar",
     bodies: [
       worldBody("explorer_avatar", [64, 64, .5]),
-      worldBody("stone", [65.2, 64, .2])
+      worldBody("stone", [63.25, 64.98, .2])
     ],
     plants: [], animals: [], grasps: []
   };
