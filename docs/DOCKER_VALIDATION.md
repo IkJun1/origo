@@ -72,7 +72,7 @@ python scripts/validate_grasp_damping_heat.py
 ## 2026-11-09 실행 결과
 
 검증한 시뮬레이터 소스는 `cd861be8e9efdd075d59c217a51cd83d873f6997`이다.
-Docker 설정·본 문서는 검증 뒤 같은 작업 브랜치에서 커밋한다.
+Docker 설정·본 문서는 검증 뒤 기본적으로 최신 `main`에서 직접 커밋한다. 위험한 구조 변경·병렬 작업·브랜치 보호 정책상 필요한 경우에만 별도 작업 브랜치와 PR을 사용한다.
 이미지는 모두 Linux ARM64 / Python 3.12.16, CPU 2개·메모리 4GB 제한으로 실행했다.
 
 | 이미지 타깃 | pytest | full 작업 성공 | skipped |
