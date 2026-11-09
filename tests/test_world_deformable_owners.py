@@ -173,3 +173,33 @@ def test_partial_rigid_solver_failure_rolls_back_all_world_mechanics(monkeypatch
     assert world.mechanics.last_contacts==[]
     assert np.array_equal(body.position,[65.,64.,3.])
     assert world.time==0.
+
+
+def test_explicit_paired_impulse_preserves_total_linear_momentum():
+    world=World()
+    elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
+    world.add_deformable('beam',elastic,[64.,64.,1.])
+    point=np.array([64.,64.,1.]) + elastic.mesh.xyz[0]
+    rigid=world.add_body(Body('tool',point,mass=2.,velocity=(.1,0.,0.)))
+    before=rigid.mass*rigid.velocity+elastic.linear_momentum_n_s
+    result=world.apply_paired_deformable_impulse('tool','beam',point,[.002,0,0])
+    after=rigid.mass*rigid.velocity+elastic.linear_momentum_n_s
+    assert np.allclose(after,before,atol=1e-14)
+    assert result['support_impulse_n_s']==pytest.approx([0.,0.,0.])
+    assert result['unresolved_contact_energy_delta_j']==pytest.approx(
+        result['rigid_kinetic_delta_j']+result['deformable_kinetic_delta_j'])
+    assert world.to_dict()==World.from_dict(world.to_dict()).to_dict()
+
+
+def test_invalid_paired_impulse_does_not_mutate_owners():
+    world=World()
+    elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
+    world.add_deformable('beam',elastic,[64.,64.,1.])
+    rigid=world.add_body(Body('tool',(64.05,64.05,1.05),mass=2.))
+    before=world.to_dict()
+    with pytest.raises(ValueError,match='FEM boundary'):
+        world.apply_paired_deformable_impulse('tool','beam',[64.05,64.05,1.05],[.002,0,0])
+    assert world.to_dict()==before
+    with pytest.raises(ValueError,match='center of mass'):
+        world.apply_paired_deformable_impulse('tool','beam',[64.1,64.,1.],[.002,0,0])
+    assert world.to_dict()==before
