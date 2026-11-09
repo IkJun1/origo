@@ -38,6 +38,13 @@ src/systema/
 
 ## 실행 순서
 
+성공한 CPU 스텝 뒤 `CoupledSimulator.contact_structure_response`로 정지한
+복셀 상자에 대한 등가 평균 접촉 하중과 선형 FEM 응답을 조회할 수 있다.
+Mechanics가 접촉의 전체 충격량·국소 접점·형상 revision·서브스텝 시간을
+소유한다. 분석은 외부에서 제공한 참조 TetModel을 사용하며 실제 World의
+변형/열/에너지 재고를 변경하지 않는다. 관측 창은 transient이고 냉재시작 후
+다음 성공 스텝에서 재생성된다. 상세 계약은 PHYSICS_DEVELOPMENT_PLAN.md에 있다.
+
 각 결합 시간 간격 `dt`에서:
 1. DC 저항 회로 전력 계산, 선택적 재료 열 노드로 Joule 에너지 전달
 2. 표면수 라우팅
@@ -74,6 +81,11 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 경계를 통한 부피 유량/질량/에너지/운동량은 양쪽 청크에 부호가 반대인 transaction으로 적용하고, 사건의 전파·가시성과 방문 순서를 분리해야 합니다. 이 계약은 설계 목표이고, **현재 완성된 분산 트랜잭션 구현은 없습니다.**
 
 ## 시간
+
+- CoupledSimulator.step은 유한 양수 dt·양의 정수 mechanics_substeps 및
+  World 시계 오버플로를 어떤 장 계산/진단 변경보다 먼저 검사한다.
+  advance는 유한 비음수 기간과 양수 dt를 받는다. 입력 거부 후 원본은
+  유지하지만 일반 step의 중간 솔버 실패에는 transactional 경로가 필요하다.
 
 - `World.time`: 절대 가상 초(s). `DAY=86400`.
 - 동적 강체는 짧은 고정 `dt`(기본 1/120s)로 갱신.

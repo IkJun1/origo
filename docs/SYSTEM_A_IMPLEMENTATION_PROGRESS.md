@@ -33,6 +33,7 @@
 - [ ] **최종 게이트 미충족:** 물리적으로 교정된 진짜 다중률 LOD·비활성 지역 장기 진화·전체 스텝의 out-of-core 계산 및 최대 메모리/시간 상한
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** coupled 실행의 유한 시간·양의 정수 서브스텝·시계 오버플로, 수문/반응 시간·온도 사전 검사 및 실패 원본 불변 — `tests/test_physics_input_validation.py`
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
 - [x] **부분 구현·검증:** 강체/지역 등록 순서와 독립적으로 동일한 직렬화 물리 상태를 비교하는 진단용 SHA-256 해시 — `tests/test_state_digest.py` (엄격 replay hash는 그대로 유지; 미래 적분 순서 독립성을 주장하지 않음)
 - [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열·선택적 기체 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
@@ -98,6 +99,9 @@
 ### S · 재료역학
 
 **S01** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** CPU 접촉의 전체 충격량을 활성 FEM 표면에 보존적으로 분배하고 고정 복셀 상자의 등가 정적 응력·변위·지지 반력을 관측, 회전/청크 좌표·stale revision·재시작 검증 — `tests/test_contact_structure.py`, `tests/test_fem_surface_loads.py`, `tests/test_contact_impulse_vectors.py`
+- [x] **부분 구현·검증:** 정적 FEM·손상 강성의 고정점 반력, 편심 하중 합력·모멘트 평형 및 비유한 하중 거부 — `tests/test_fem_reactions.py`
+- [x] **부분 구현·검증:** 합성 nu=0 재료의 3D 순수 굽힘·축방향 패치 해석해 비교; 0.05 m 굽힘 변위 오차 17.65% 실패를 보존하고 0.025 m에서 5.17%로 세분화 수렴 — `scripts/validate_structural.py`, `tests/test_fem.py`
 - [x] **부분 구현·검증:** 소변형 선형 사면체 FEM 응력·변형 계산 — `tests/test_fem.py`
 - [ ] **최종 게이트 미충족:** 탄소성·이방성·대변형 및 문헌/실측 대조
 

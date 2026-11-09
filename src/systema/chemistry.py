@@ -4,7 +4,8 @@ reaction extents prevent negative reagents. This is *not* universal chemistry.
 from __future__ import annotations
 from dataclasses import dataclass,field
 import math
-from .units import R,nonnegative
+import numpy as np
+from .units import R,nonnegative,positive
 
 # species: formula (element counts), kg/mol
 SPECIES={
@@ -69,7 +70,9 @@ class ReactionEvent:
 class Reactor:
     def __init__(self,reactions=None):self.reactions=list(REACTIONS if reactions is None else reactions)
     def step(self,mixture:Mixture,temp_k:float,dt:float):
-        if dt<0:raise ValueError('negative dt')
+        if isinstance(temp_k,(bool,np.bool_)) or isinstance(dt,(bool,np.bool_)):
+            raise ValueError('reactor temperature and duration must be physical values')
+        temp_k=positive(temp_k,'reactor temperature');dt=nonnegative(dt,'reactor duration')
         events=[]
         for reaction in self.reactions:
             if temp_k<reaction.activation_temp_k or dt<=0:continue

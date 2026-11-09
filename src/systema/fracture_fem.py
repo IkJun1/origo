@@ -56,7 +56,7 @@ class DamageableTetMesh:
     def debris_mass_kg(self):return self.initial_mass_kg-self.intact_mass_kg
     def _elastic_solve(self,fixed_nodes,forces):
         n=len(self.mesh.xyz);forces=np.asarray(forces,dtype=float)
-        if forces.shape!=(n,3):raise ValueError('forces shape mismatch')
+        if forces.shape!=(n,3) or not np.isfinite(forces).all():raise ValueError('forces must be finite Nx3')
         k=lil_matrix((3*n,3*n))
         D=TetModel.elasticity(self.young,self.poisson)
         participating=np.zeros(n,dtype=bool)
@@ -90,7 +90,9 @@ class DamageableTetMesh:
             scale=max(1e-8,(1.-self.damage[i])**2)
             stress[i]=scale*D@strain
             energy+=.5*scale*V*float(strain@(D@strain))
-        return FEMResult(u.reshape((-1,3)),stress,float(energy))
+        reaction=np.zeros(3*n)
+        reaction[fixed]=(k@u-forces.ravel())[fixed]
+        return FEMResult(u.reshape((-1,3)),stress,float(energy),reaction.reshape((-1,3)))
     def advance(self,fixed_nodes,forces,seconds=1.,break_damage=.98):
         if seconds<=0 or not 0<break_damage<=1:raise ValueError('invalid time or threshold')
         result=self._elastic_solve(fixed_nodes,forces)
