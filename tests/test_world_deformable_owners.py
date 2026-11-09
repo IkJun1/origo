@@ -31,6 +31,8 @@ def test_deformable_is_the_sole_mass_and_elasticity_owner():
         world.add_body(Body('beam',(64.,64.,1.)))
     with pytest.raises(ValueError,match='already owned'):
         world.add_deformable('beam',solid(),[64,64,1])
+    with pytest.raises(ValueError,match='same deformable solver'):
+        world.add_deformable('another_beam',elastic,[65,64,1])
     other=World()
     other.add_body(Body('block',(64.,64.,1.)))
     with pytest.raises(ValueError,match='already owned'):
@@ -46,8 +48,8 @@ def test_deformable_only_world_advances_time_and_persistent_node_shape():
     before=world.deformable_world_vertices('beam')
     world.advance(.001,physics_step=.001)
     assert world.time==pytest.approx(clock+.001)
-    assert elastic.elapsed_s==0.  # candidate commit, original reference unmodified
-    assert world.deformables['beam'].elapsed_s==pytest.approx(.001)
+    assert elastic is world.deformables['beam']  # reference identity is retained
+    assert elastic.elapsed_s==pytest.approx(.001)
     assert not np.array_equal(world.deformable_world_vertices('beam'),before)
     assert world.deformables['beam'].elastic_energy_j>0
     assert 'beam' not in world.mechanics.bodies

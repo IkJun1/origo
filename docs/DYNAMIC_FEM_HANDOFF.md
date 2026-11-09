@@ -54,3 +54,5 @@ uv run python scripts/run_validation.py --profile quick
 - 회귀 테스트: \`tests/test_world_deformable_owners.py\`. 필수 재현: \`uv run python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py\` 및 \`uv run python scripts/validate_dynamic_fem.py\`.
 - **검증 상태:** 저장소 전체/이 PR의 실행 검증은 GitHub Actions 사용 한도 차단에 따라 별도 확인이 필요하다. 성공한 검증만 기록하고 CI 코드 미실행은 통과로 간주하지 말 것.
 - **미완성:** F1a는 외부 세계 시간과 분리된 단일 동적 물질 소유자를 월드에 등록하는 수준이다. 정적인 세계 프레임 외 실세계 물체 이동, 월드 물성/유체와 탄성 교환, 정식 접촉 솔버의 양방향 힘-변형 연결, 동적 충돌 geometry 및 시각·감각 반영은 F1b/F2/F3 미구현이다. 기존 정적 복셀을 동시에 등록해 충돌체로 사용할 수 없도록 막았으며, 이를 우회해서 겉보기 충돌 기능을 구현하지 말 것.
+
+- 구현 보완: 동일한 `DynamicTetSolid` 인스턴스를 여러 ID에 등록하지 못한다. 성공한 스텝의 후보 상태는 기존 owner 인스턴스에 제자리 커밋해 외부 객체 참조를 유지한다. 등록된 원점이 NaN 등으로 변조되면 소유권 검사를 거부한다.

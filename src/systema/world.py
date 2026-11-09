@@ -174,6 +174,9 @@ class World:
                                ', '.join(sorted(overlap)))
         if set(self.deformables)!=set(self.deformable_origins):
             raise RuntimeError('deformable local-to-world frame registry is inconsistent')
+        for key, origin in self.deformable_origins.items():
+            if not isinstance(origin,np.ndarray) or origin.shape!=(3,) or not np.isfinite(origin).all():
+                raise RuntimeError('invalid deformable world frame: '+key)
 
     def add_deformable(self, entity, solid:DynamicTetSolid, origin_world_xyz):
         """Register a *sole* deformable mass owner at a fixed world-space origin.
@@ -186,6 +189,8 @@ class World:
         if not isinstance(solid,DynamicTetSolid):
             raise TypeError('deformable must be a DynamicTetSolid')
         self._check_deformable_ownership()
+        if any(other is solid for other in self.deformables.values()):
+            raise ValueError('same deformable solver cannot own mass in two world entities')
         if (entity in self.deformables or entity in self.mechanics.bodies or
                 entity in self.geometry or entity in self.mixture or
                 entity in self.debris or entity in self.animals):
@@ -236,7 +241,18 @@ class World:
                     trial.step(h)
                 candidates[entity]=trial
             contacts=self.mechanics.step(dt,substeps=substeps)
-            self.deformables.update(candidates)
+            # Commit in place: external references to the registered *owner*
+            # remain valid after an otherwise independent, successful step.
+            for entity, trial in candidates.items():
+                owner=self.deformables[entity]
+                owner.displacement_m=trial.displacement_m
+                owner.velocity_m_s=trial.velocity_m_s
+                owner.support_impulse_n_s=trial.support_impulse_n_s
+                owner.external_force_work_j=trial.external_force_work_j
+                owner.impulse_work_j=trial.impulse_work_j
+                owner.numerical_energy_residual_j=trial.numerical_energy_residual_j
+                owner.elapsed_s=trial.elapsed_s
+                owner.steps=trial.steps
             return contacts
         if ballistic_ccd:
             if self._native_runtime is not None:
