@@ -33,6 +33,7 @@ from .ecohydrology import SoilWaterGrid
 from .field_solvers import HeatField3D
 from .fluids import SurfaceWater
 from .gas_transport import GasSpeciesField3D
+from .surface_vapor_phase import MOLAR_MASS_H2O_KG_MOL,LIQUID_WATER_DENSITY_KG_M3,LATENT_HEAT_J_MOL
 
 RESIDENT = frozenset(('ACTIVE', 'BACKGROUND'))
 PAGED = frozenset(('DORMANT', 'UNLOADED'))
@@ -220,8 +221,14 @@ class PagedRegionFieldWorld:
              else GasSpeciesField3D.from_dict(record['gas']))
         return (surface,soil,heat,gas)
 
-    def _closed_inventory(self):
-        """Audit every resident *and archived* field, never only active tiles."""
+    def _closed_inventory(self, *, include_phase: bool = False):
+        """Audit every resident *and archived* authoritative owner.
+
+        Old water/heat/species schema remains IDENTICAL by default. For
+        opt-in liquid↔H2O vapor exchange, also audit physically conserved
+        water-equivalent volume and sensible-plus-latent Joules instead
+        of incorrectly insisting each phase inventory stay unchanged.
+        """
         water=[]
         sensible=[]
         gas_moles={}
@@ -233,8 +240,16 @@ class PagedRegionFieldWorld:
             if gas is not None:
                 for species in gas.concentrations:
                     gas_moles.setdefault(species,[]).append(gas.total_moles(species))
-        return dict(water_m3=math.fsum(water),heat_j=math.fsum(sensible),
+        result=dict(water_m3=math.fsum(water),heat_j=math.fsum(sensible),
                     gas_moles={k:math.fsum(v) for k,v in sorted(gas_moles.items())})
+        if include_phase:
+            mol=result['gas_moles'].get('H2O',0.)
+            result['total_water_equivalent_m3']=(
+                result['water_m3']+
+                mol*MOLAR_MASS_H2O_KG_MOL/LIQUID_WATER_DENSITY_KG_M3)
+            result['sensible_plus_latent_j']=(
+                result['heat_j']+mol*LATENT_HEAT_J_MOL)
+        return result
 
     def _zero_face_candidates(self, seconds):
         """Find archived tiles whose physical boundary flux cannot be omitted.
@@ -420,7 +435,9 @@ class PagedRegionFieldWorld:
                 thermal_buoyancy: bool = False,
                 buoyancy_reference_k: float = 300.,
                 wind_heat_exchange: bool = False,
-                wind_heat_reference_k: float = 300.) -> dict:
+                wind_heat_reference_k: float = 300.,
+                water_vapor_phase: bool = False,
+                phase_relaxation_s_inv: float = .5) -> dict:
         """Atomically integrate all potentially changing regional inventories.
 
         By default materialize every archived tile and reproduce the original
@@ -437,8 +454,11 @@ class PagedRegionFieldWorld:
             type(trace_face_ledger) is not bool or
             type(gas_heat_advection) is not bool or
             type(thermal_buoyancy) is not bool or
-            type(wind_heat_exchange) is not bool):
+            type(wind_heat_exchange) is not bool or
+            type(water_vapor_phase) is not bool):
             raise ValueError('transport, trace and adaptive boundary switches must be bool')
+        if cull_zero_flux and water_vapor_phase:
+            raise ValueError('phase changes cannot be skipped by zero-face culling')
         if cull_zero_flux and gas_heat_advection:
             raise ValueError('gas heat advection is incompatible with zero-face culling')
         if cull_zero_flux and self.runtime.wind_faces:
@@ -454,7 +474,7 @@ class PagedRegionFieldWorld:
             raise ValueError('zero-face culling is incompatible with local transport')
         candidate = type(self).from_dict(self.to_dict())
         desired_modes = dict(candidate.modes)
-        before = candidate._closed_inventory()
+        before = candidate._closed_inventory(include_phase=water_vapor_phase)
         # CPU rigid bodies are active physical owners even if an old snapshot
         # or explicit policy placed their field tile in compressed storage.
         # Wake those tiles before optional zero-interface flux culling.
@@ -480,7 +500,9 @@ class PagedRegionFieldWorld:
             thermal_buoyancy=thermal_buoyancy,
             buoyancy_reference_k=buoyancy_reference_k,
             wind_heat_exchange=wind_heat_exchange,
-            wind_heat_reference_k=wind_heat_reference_k)
+            wind_heat_reference_k=wind_heat_reference_k,
+            water_vapor_phase=water_vapor_phase,
+            phase_relaxation_s_inv=phase_relaxation_s_inv)
         # A body may cross a 128 m region boundary *during* this physics
         # step. The destination becomes resident before fields are repacked.
         protected_after=candidate._occupied_body_regions()
@@ -503,16 +525,27 @@ class PagedRegionFieldWorld:
             else:
                 candidate.modes[key] = desired_modes[key]
         candidate._validate()
-        after = candidate._closed_inventory()
-        if (not math.isclose(before['water_m3'],after['water_m3'],
-                             rel_tol=2e-12,abs_tol=1e-11) or
-            not math.isclose(before['heat_j'],after['heat_j'],
-                             rel_tol=2e-12,abs_tol=1e-9) or
+        after = candidate._closed_inventory(include_phase=water_vapor_phase)
+        if ((not water_vapor_phase and
+             (not math.isclose(before['water_m3'],after['water_m3'],
+                               rel_tol=2e-12,abs_tol=1e-11) or
+              not math.isclose(before['heat_j'],after['heat_j'],
+                               rel_tol=2e-12,abs_tol=1e-9))) or
+            (water_vapor_phase and
+             (not math.isclose(
+                 before['total_water_equivalent_m3'],
+                 after['total_water_equivalent_m3'],
+                 rel_tol=2e-12,abs_tol=1e-11) or
+              not math.isclose(
+                 before['sensible_plus_latent_j'],
+                 after['sensible_plus_latent_j'],
+                 rel_tol=2e-12,abs_tol=1e-8))) or
             before['gas_moles'].keys()!=after['gas_moles'].keys() or
             any(not math.isclose(before['gas_moles'][name],
                                  after['gas_moles'][name],
                                  rel_tol=2e-12,abs_tol=1e-11)
-                for name in before['gas_moles'])):
+                for name in before['gas_moles']
+                if not (water_vapor_phase and name=='H2O'))):
             raise ArithmeticError('paged global closed boundary budget failed')
         self.runtime = candidate.runtime
         self.modes = candidate.modes

@@ -152,6 +152,7 @@
 
 **T02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 물 엔탈피·빙설 융해 잠열 저장소 — `tests/test_snow_thermal.py`
+- [x] **부분 구현·검증:** 실제 지표수↔3D H₂O 기체의 몰수/액체부피 거래와 감열↔잠열의 합산 보존; 제한 포화 수증기 압력/시간 수렴, 언로드·디스크 재시작 — `tests/test_surface_vapor_phase.py`
 - [ ] **최종 게이트 미충족:** 증발·응축·임의 재료의 이동 상경계
 
 **T03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -161,6 +162,7 @@
 
 **T04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 제한된 열·화학 저장소의 에너지 보존 검증 — `tests/test_thermochemical_energy.py`
+- [x] **부분 구현·검증:** 증발·응축에서 실제 2D 지표수·3D H₂O 기체·3D 열 소유자의 액상수+기상수/감열+잠열 동시 폐쇄 예산 — `tests/test_surface_vapor_phase.py`
 - [ ] **최종 게이트 미충족:** 전체 세계 기계·반응·상변화 총엔탈피 장부
 
 
@@ -392,6 +394,14 @@
 - `active_region_runtime.py`, `region_residency.py`, `disk_region_store.py`: opt-in `wind_heat_exchange=True`의 World/타일/디스크 전달, 시간/방향별 실제 열 사건 기록, adaptive boundary rollback 및 기존 wind gas·전도와 함께 작동.
 - `scripts/validate_wind_heat_exchange.py`: 닫힌 두 셀 감열 혼합의 해석해 `ΔT(t)=ΔT(0)exp(-2|v|t/dx)`와 1/2/4/8/16시간 수렴·열/종별 몰수 보존·일관된 리플레이.
 - **유효 범위:** 해석 가능한 대칭 열 혼합이며 압력/내부 MAC 운동량으로부터 계산된 **실제 공기 질량 이동에 따른 엔탈피 이류는 아니다**. 열·기체 물리 소유자는 실제이나 전체 F04/T01/W04/I01 최종 게이트는 미완성.
+
+## 진행 기록 — v0.92 실제 지표수·H₂O 기체·감열/잠열의 상변화
+
+- `surface_vapor_phase.py`: 실제 SurfaceWater.depth (m), GasSpeciesField3D.H2O (mol/m³), HeatField3D.temperature/capacity (J/K)의 세 소유자에 대해 273–323K Magnus 포화 증기압의 제한 완화율 모델에서 증발·응축; H₂O의 액체↔기체 몰수, 증발 잠열 소비·응축 잠열 방출. 외부/가짜 물질 저장소 없음.
+- `local_region_fields.py`: 기존 내부 물/열/기체 계산과 동일 World 스텝에서 opt-in `water_vapor_phase=True`. 개별 물/열/H₂O 재고 변화 대신 **총물량(액체 수등가+기체 H₂O)** 및 **감열+기체 H₂O 잠열**에 대한 폐쇄 감사; 실패한 후보 전체 롤백. 기존 비활성 경로는 유지.
+- `region_residency.py`, `disk_region_store.py`: ACTIVE·UNLOADED 및 디스크 재시작의 물·잠열 통합 소유권 감사와 오랜 이력 간 일관성; 월드 시간과 상변화 위치별 사건 기록.
+- `scripts/validate_phase_change.py`: 128-스텝 독립 참조에 대한 4/8/16/32/64스텝 시간 수렴과 물/잠열 합산 보존, H₂O 증가·지표수 감소·온도 하강을 확인.
+- **제한:** 포화 방정식과 고정 잠열을 이용한 감소차원 모델이다. 대기압/습구·복사·구름·강수·수증기 확산 연계/중력 위치에너지까지 열-기계 전체 에너지로 닫힌 모델이 아니므로 T02/T04/F03/F04/I01 최종 게이트는 미완료.
 
 ## 10개 통합 실험의 상태
 
