@@ -265,6 +265,8 @@
 
 **I03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 로컬 WebGL 관찰자·물리형상/시간조작/스냅샷 — `tests/test_observer_scene3d.py`
+- [x] **부분 구현·검증:** 116m 3D 관찰 지형·시각 프록시 산/강/숲/동굴, 물리적으로 등록된 탐험 캐릭터·F 카메라 전환·WASD 물리 입력/E 근거리 힘 상호작용/Space 점프 — `tests/test_explorer_observer.py`
+- [x] **부분 구현·검증:** 재생 중 힘 적용으로 인한 UI 강제 일시정지 제거, 60Hz 카메라 렌더·정적 메시 캐시·경량 동적 상태 요청 및 키보드 장시간 replay 이력 컴팩션 — `scripts/smoke_observer_interaction.js` 및 `tests/test_explorer_observer.py`
 - [ ] **최종 게이트 미충족:** 대규모 E2E·실험 제어/고성능 관찰·완전 재생
 
 **I04** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
@@ -325,6 +327,15 @@
 - `scripts/validate_disk_region_store.py`: 청크를 넘어온 강체가 압축된 목적지 청크를 실제 활성화하고, 사건 로그가 디스크와 전역 월드 상태에 함께 저장되는지 확인.
 - `docs/V82_REGION_CROSSING_JOURNAL.md`: 연속시간 TOI 미지원, 경로 중간 다중 청크·동물/화재/전염 이동까지 자동 해결한 것은 아니라는 한계를 기록.
 - **최종 상태:** W04의 나머지 물질·동물·기후 사건 인과성 및 이종 청크 롤백은 미완료이며 본 신규 부분 구현으로 게이트를 승인하지 않는다.
+
+## 진행 기록 — 2026-11-09 v0.83 탐험 인터페이스·시각 프록시
+
+- 기본 `nature` 관찰 화면: 116m 넓이의 실제 높이장과 산·강·숲·동굴 입구의 재현 가능한 **비물리 시각 장식**. `observer_scene.py`에서 실제 물·재료·몸체 데이터와 프록시 표시를 분리한다.
+- 탐험 캐릭터: `explorer.py`의 실제 70kg 구형 CPU 강체 `explorer_avatar`, 속도 제한 힘 제어·지면 근처 점프·거리 검증 양방향 힘 상호작용. UI의 사람형 외관/팔·다리 애니메이션은 물리 신체가 아닌 시각 근사다.
+- 인터페이스: `observer_page.py`의 관찰자/1인칭 F 전환, WASD 이동, E 주변 동적 물체 밀기, Space 점프, 브라우저 pointer-lock 시선 제어. 재생 중 `action()`이 `stop()`을 호출하던 문제를 제거.
+- 렌더: 3D 카메라를 `requestAnimationFrame`에서 갱신, 정적 3D 지형/장식용 WebGL VBO 캐시, `/api/scene3d?dynamic=1`로 동적 본체만 갱신.
+- 테스트: `tests/test_explorer_observer.py`(실제 CPU 보존/재시작·서버 HTTP·프록시 무결성·자바스크립트 문법 및 경량 상태), `scripts/smoke_observer_interaction.js`(재생 유지·F/WASD/E 이벤트/서버 요청).
+- **미완성:** 실제 강·산·동굴/숲 배경의 충돌·수문·생태 물리, 사람 근골격/보행·촉각 시스템 C, 모바일 터치 조작, 실제 브라우저 GPU 픽셀/FPS E2E. I03/W01/G02/F03의 최종 승인 미충족.
 
 ## 10개 통합 실험의 상태
 
