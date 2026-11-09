@@ -134,6 +134,7 @@
 - [x] **부분 구현·검증:** 활성 청크 사이 3D O₂·CO₂ 등 종별/원소별 보존 경계 확산, 수치 CFL·시간 수렴 — `tests/test_gas_boundary_transport.py`
 - [x] **부분 구현·검증:** 개별 청크 3D 기체 수동 확산의 종별 몰수·시간 세분화 수렴 검사 — `tests/test_local_region_fields.py`
 - [x] **부분 구현·검증:** 동일 3D MAC 유속을 사용하는 기체 이류·감열 이류의 부분 결합과 종별 몰수·감열 에너지 보존 — `tests/test_local_gas_heat_advection.py`
+- [x] **부분 구현·검증:** Boussinesq 유효 온도 범위의 실제 온도장→3D MAC 부력/압력 투영→기체 이류 및 고유 유속장 영속화 — `tests/test_thermal_buoyancy_world.py`
 - [ ] **최종 게이트 미충족:** 토사·용질·기체/열의 실제 강결합과 경계 거래
 
 
@@ -367,6 +368,13 @@
 - `active_region_runtime.py`, `region_residency.py`, `disk_region_store.py`: opt-in `gas_heat_advection=True`를 월드/청크/디스크 계산에 전달. 경계 유량·물질/열/기체 보존·World 시간·사건 로그를 동일 체크포인트에 저장.
 - `scripts/validate_gas_heat_advection.py`: 4셀 닫힌 MAC 와류의 expm(Q t) 독립 해석해와 2/4/8/16 시간 세분화 수렴, 양수 온도·감열 J·O₂/CO₂ mol 보존.
 - `docs/V88_GAS_HEAT_ADVECTION.md`: 고정 가스 유속/균일 열용량만 허용하는 일방향 제한 모델이며 완전한 기후·압축성 CFD·청크 간 바람 이류와는 다르다는 유효 범위 기록. **T01/F04/I01 최종 게이트는 미승인.**
+
+## 진행 기록 — v0.89 열→기체 MAC 부력 압력 투영
+
+- `local_region_fields.py`: 3D 온도장에서 Boussinesq 부력을 계산해 기존 MAC 압력 투영에 전달, 저장된 MAC 유속으로 O₂/CO₂와 감열 에너지 상태를 함께 이동. 작은 온도 상대편차(10% 이내)·균일 열용량·동일 밀도에만 opt-in 적용.
+- `active_region_runtime.py`·`region_residency.py`·`disk_region_store.py`: 변화한 기체 유속장을 World 시간과 원자적으로 저장·재시작; 열·기체 보존 검사 실패 시 후보 롤백.
+- `scripts/validate_thermal_buoyancy.py`: 2×2×2 온도 교란에서 수직 유속 발생/발산 억제/시간 세분화 수렴, O₂/CO₂ 몰수·감열 J 및 미해결 MAC 운동에너지 진단.
+- **한계:** 부력에 의한 중력 위치에너지→유동 운동에너지 이전의 완전한 에너지 장부가 없다. 따라서 T04/G01/F01, 최종 T01/F04/ I01 게이트는 **미완성**이다.
 
 ## 10개 통합 실험의 상태
 

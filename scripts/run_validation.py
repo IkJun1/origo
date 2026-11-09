@@ -120,6 +120,7 @@ def main():
         ('region_flux_journal', [sys.executable, 'scripts/validate_region_flux_journal.py'], 180),
         ('gas_mac_local', [sys.executable, 'scripts/validate_gas_mac_local.py'], 180),
         ('gas_heat_advection', [sys.executable, 'scripts/validate_gas_heat_advection.py'], 180),
+        ('thermal_buoyancy', [sys.executable, 'scripts/validate_thermal_buoyancy.py'], 180),
         ('scenarios', [sys.executable, '-m', 'systema', 'scenarios'], 180),
         ('agent', [sys.executable, '-m', 'systema', 'agent-demo', '--steps', '100'], 120),
     ]

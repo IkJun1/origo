@@ -56,7 +56,9 @@ class ActiveRegionFieldWorld:
                 adaptive_boundary: bool = False,
                 max_boundary_substeps: int = 128,
                 trace_face_ledger: bool = False,
-                gas_heat_advection: bool = False) -> dict:
+                gas_heat_advection: bool = False,
+                thermal_buoyancy: bool = False,
+                buoyancy_reference_k: float = 300.) -> dict:
         """Atomically integrate World and owned region fields.
 
         Opt-in CFL adaptation halves a *whole coupled step* (local half,
@@ -77,8 +79,11 @@ class ActiveRegionFieldWorld:
         if (type(local_transport) is not bool or
             type(adaptive_boundary) is not bool or
             type(trace_face_ledger) is not bool or
-            type(gas_heat_advection) is not bool):
+            type(gas_heat_advection) is not bool or
+            type(thermal_buoyancy) is not bool):
             raise ValueError('transport switches must be boolean')
+        if thermal_buoyancy and not gas_heat_advection:
+            raise ValueError('thermal buoyancy requires gas_heat_advection=True')
         if gas_heat_advection and not local_transport:
             raise ValueError('gas heat advection requires local_transport=True')
         if gas_heat_advection and self.gas_tiles is None:
@@ -110,7 +115,9 @@ class ActiveRegionFieldWorld:
                     candidate.surface_tiles,candidate.soil_tiles,
                     candidate.heat_tiles,duration_s=dt/2.,
                     gas=candidate.gas_tiles,
-                    gas_heat_advection=gas_heat_advection)
+                    gas_heat_advection=gas_heat_advection,
+                    thermal_buoyancy=thermal_buoyancy,
+                    buoyancy_reference_k=buoyancy_reference_k)
             boundary=exchange_active_region_fields(
                 candidate.surface_tiles,candidate.soil_tiles,
                 candidate.heat_tiles,duration_s=dt,
@@ -121,7 +128,9 @@ class ActiveRegionFieldWorld:
                     candidate.surface_tiles,candidate.soil_tiles,
                     candidate.heat_tiles,duration_s=dt/2.,
                     gas=candidate.gas_tiles,
-                    gas_heat_advection=gas_heat_advection)
+                    gas_heat_advection=gas_heat_advection,
+                    thermal_buoyancy=thermal_buoyancy,
+                    buoyancy_reference_k=buoyancy_reference_k)
             begin_s=candidate.world.time
             candidate.world.advance(dt,physics_step=physics_step)
             if trace_face_ledger:

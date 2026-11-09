@@ -56,6 +56,8 @@ def integrate_local_region_fields(
     *, duration_s: float,
     gas: Mapping[tuple[int,int],GasSpeciesField3D] | None = None,
     gas_heat_advection: bool = False,
+    thermal_buoyancy: bool = False,
+    buoyancy_reference_k: float = 300.,
 ) -> dict:
     """Closed local operator (transactional, sorted region iteration).
 
@@ -70,8 +72,19 @@ def integrate_local_region_fields(
         (gas is not None and
          (not isinstance(gas, Mapping) or set(gas) != set(surface)))):
         raise ValueError('local water, heat and optional gas owner keys must match')
-    if type(gas_heat_advection) is not bool:
-        raise ValueError('gas_heat_advection switch must be bool')
+    if (type(gas_heat_advection) is not bool or
+        type(thermal_buoyancy) is not bool):
+        raise ValueError('gas_heat_advection and thermal_buoyancy switches must be bool')
+    if thermal_buoyancy and not gas_heat_advection:
+        raise ValueError('thermal buoyancy requires gas_heat_advection=True')
+    if isinstance(buoyancy_reference_k,(bool,np.bool_)):
+        raise ValueError('buoyancy reference Kelvin must be positive and finite')
+    try:
+        buoyancy_reference_k=float(buoyancy_reference_k)
+    except (ValueError,TypeError,OverflowError) as exc:
+        raise ValueError('buoyancy reference Kelvin must be positive and finite') from exc
+    if not math.isfinite(buoyancy_reference_k) or buoyancy_reference_k<=0:
+        raise ValueError('buoyancy reference Kelvin must be positive and finite')
     if gas_heat_advection and gas is None:
         raise ValueError('gas heat advection requires registered gas flow owners')
     if len(surface)>4096:
@@ -134,8 +147,22 @@ def integrate_local_region_fields(
     soil_steps=thermal_steps=gas_steps=0
     gas_flow_solver_steps=0
     gas_flow_regions=0
+    buoyancy_flow_regions=0
+    buoyancy_peak_vertical_m_s=0.
+    unresolved_buoyancy_kinetic_delta_j=0.
     heat_mac_advection_steps=0
     heat_mac_flow_regions=0
+
+    if thermal_buoyancy and (local_g is None or not any(
+        g.flow is not None for g in local_g.values())):
+        raise ValueError('thermal buoyancy requires a registered MAC gas flow')
+    def kinetic_proxy_j(flow):
+        # Cell-centered discretization is a DIAGNOSTIC only; available
+        # gravitational potential / pressure work is not resolved here.
+        ux=.5*(flow.u[1:]+flow.u[:-1])
+        vy=.5*(flow.v[:,1:]+flow.v[:,:-1])
+        wz=.5*(flow.w[:,:,1:]+flow.w[:,:,:-1])
+        return .5*flow.density*flow.dx**3*float(np.sum(ux**2+vy**2+wz**2))
 
     if dt>0:
         for key in sorted(local_s):
@@ -154,6 +181,24 @@ def integrate_local_region_fields(
                                    atol=0.,rtol=1e-12):
                     raise ValueError(
                         'gas heat advection requires heat density to match MAC gas flow density')
+                if thermal_buoyancy:
+                    departure=float(np.max(np.abs(
+                        heat_field.temperature-buoyancy_reference_k)))
+                    if departure>0.1*buoyancy_reference_k:
+                        raise ValueError(
+                            'thermal buoyancy outside small-temperature Boussinesq validity range')
+                    if departure>0.:
+                        before_kinetic=kinetic_proxy_j(flow)
+                        peak=flow.apply_boussinesq_buoyancy(
+                            heat_field.temperature,dt,
+                            reference_k=buoyancy_reference_k)
+                        delta=kinetic_proxy_j(flow)-before_kinetic
+                        if not math.isfinite(delta) or not math.isfinite(peak):
+                            raise ArithmeticError('nonfinite buoyancy MAC kinetic diagnostic')
+                        buoyancy_flow_regions+=1
+                        buoyancy_peak_vertical_m_s=max(
+                            buoyancy_peak_vertical_m_s,abs(peak))
+                        unresolved_buoyancy_kinetic_delta_j+=delta
                 heat_mac_advection_steps+=heat_field.advect_sensible_heat(
                     flow,dt/2.)
                 thermal_steps+=heat_field.step(dt)
@@ -215,12 +260,18 @@ def integrate_local_region_fields(
         heat[key].temperature=local_h[key].temperature
         if gas is not None:
             gas[key].concentrations=local_g[key].concentrations
+            # Buoyant acceleration mutates the MAC velocity in the private
+            # candidate. Commit it with concentrations after all budgets pass.
+            gas[key].flow=local_g[key].flow
     return dict(duration_s=dt,
                 infiltrated_m3=infiltrated,
                 soil_diffusion_substeps=soil_steps,
                 heat_substeps=thermal_steps,
                 heat_mac_advection_substeps=heat_mac_advection_steps,
                 heat_mac_flow_regions=heat_mac_flow_regions,
+                buoyancy_mac_regions=buoyancy_flow_regions,
+                buoyancy_peak_vertical_m_s=buoyancy_peak_vertical_m_s,
+                unresolved_buoyancy_kinetic_delta_j=unresolved_buoyancy_kinetic_delta_j,
                 gas_diffusion_substeps=gas_steps,
                 gas_mac_advection_diffusion_steps=gas_flow_solver_steps,
                 gas_mac_flow_regions=gas_flow_regions,
