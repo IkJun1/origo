@@ -180,3 +180,50 @@ def test_default_server_supports_explorer_physics_without_playback_pausing():
     finally:
         server.close()
         thread.join(timeout=2)
+
+
+
+def test_dynamic_scene_omits_large_terrain_and_visual_dressing_without_changing_world(monkeypatch):
+    sim=create_living_prototype(111)
+    ensure_explorer(sim)
+    before=sim.to_dict()
+    original=sim.world.terrain.height_many
+    # Dynamic-only scene must not do a full high-resolution heightfield query.
+    def refuse_heightfield(*args,**kwargs):
+        raise AssertionError("dynamic scene must not re-sample 116m terrain")
+    monkeypatch.setattr(sim.world.terrain,"height_many",refuse_heightfield)
+    snap=observer_scene(sim,extent_m=58.,grid_size=49,
+                        showcase=True,include_terrain=False)
+    assert snap['terrain'] is None
+    assert snap['landscape'] is None
+    assert snap['explorer_id']==AVATAR_ID
+    assert any(b['id']==AVATAR_ID for b in snap['bodies'])
+    assert sim.to_dict()==before
+
+
+def test_dynamic_http_scene_returns_real_body_state_without_static_payload():
+    server=ObserverServer(port=0,scene='nature')
+    thread=threading.Thread(target=server.serve,daemon=True)
+    thread.start()
+    try:
+        port=server.http.server_address[1]
+        def get(path):
+            conn=HTTPConnection('127.0.0.1',port,timeout=90)
+            conn.request('GET',path)
+            r=conn.getresponse()
+            status=r.status
+            data=json.loads(r.read())
+            conn.close()
+            assert status==200
+            return data
+        full=get('/api/scene3d')
+        dynamic=get('/api/scene3d?dynamic=1')
+        assert full['landscape']['physical'] is False
+        assert dynamic['terrain'] is None
+        assert dynamic['landscape'] is None
+        assert dynamic['bodies']==full['bodies']
+        assert dynamic['water']==full['water']
+        assert dynamic['time_s']==full['time_s']
+    finally:
+        server.close()
+        thread.join(timeout=2)
