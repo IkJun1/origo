@@ -33,7 +33,7 @@ src/systema/
 - `Mechanics`: 각 물체의 위치·속도·방향/각속도 및 접촉/관절 정보.
 - `VoxelSolid`·`SurfaceWearField`: 물리적 형상/마모 데이터와 revision.
 - `CoupledSimulator`: 열 노드, 유체장, 전기회로와 물리 실행 분할. `to_dict` snapshot는 모든 소유 상태를 포함한다.
-- B/C: World와 분리. `BodyPort`는 신체에 힘을 가하고 발성하며 RGB/음압/접촉/온도를 읽는다. ID/재료 정답은 반환하지 않는다.
+- **System B = Human Body**, **System C = Human Intelligence**: World와 분리. B는 골격·근육·생리·감각기관으로 A와 물리적으로 상호작용하고, C는 B의 감각·내부 신체 관측을 바탕으로 행동·학습을 수행한다. 현재의 `BodyPort`는 A–B 물리 입출력의 **제한된 호스트 측 경계 프록시**로, 신체에 힘을 가하고 발성하며 RGB/음압/접촉/온도를 읽는다. ID/재료 정답은 반환하지 않으며 C가 이를 직접 소유하거나 World 객체에 접근해서는 안 된다.
 - 관찰자 서버는 디버깅에만 쓰이는 **privileged** 뷰이므로 C 입력으로 연결하면 안 된다.
 
 ## 실행 순서
