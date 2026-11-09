@@ -119,6 +119,7 @@ var latest=null,report=null,selection=null,paused=true,busy=false,refreshing=fal
 var yaw=-0.91,pitch=.58,distance=46,pivot=[0,0,0],vertexData=[],waterData=[],buffer=null,program=null;
 var viewMode="observer",pressed=Object.create(null),jumpPending=false,frameWall=performance.now();
 var smoothHead=null,geometryRevision=0,gpuBatches=Object.create(null),serverQueue=Promise.resolve();
+var staticOpaque=[],staticWater=[],staticRevision=0,staticSignature=null;
 var $=function(id){return document.getElementById(id);};
 function error(e){$("error").textContent=String(e&&e.message||e||"오류");}
 function setStatus(){$("liveDot").className="dot"+(paused?"":" on");$("runStatus").textContent=paused?"일시정지":"재생 중";$("playButton").classList.toggle("active",!paused);$("pauseButton").classList.toggle("active",paused);}
@@ -258,8 +259,14 @@ function explorerSilhouette(body){
 
 function build(){
  if(!latest)return;
- vertexData=[];waterData=[];
- var t=latest.terrain,z=t.heights_m,n=z.length,m=z[0].length,pitch=t.pitch_m,x0=t.origin[0]-64,y0=t.origin[1]-64;
+ var t=latest.terrain;
+ // Region topology, terrain and scenic world dressing are normally static.
+ // Hash the supplied geometry contents (not just time) so actual terrain
+ // edits invalidate the cache without re-tessellating every playback tick.
+ var signature=JSON.stringify([latest.seed,t.heights_m,t.origin,t.pitch_m,latest.landscape]);
+ if(signature!==staticSignature){
+  vertexData=[];waterData=[];
+  var z=t.heights_m,n=z.length,m=z[0].length,pitch=t.pitch_m,x0=t.origin[0]-64,y0=t.origin[1]-64;
  for(var i=0;i<n-1;i++)for(var j=0;j<m-1;j++){
  var a=[x0+i*pitch,y0+j*pitch,z[i][j]],b=[x0+(i+1)*pitch,y0+j*pitch,z[i+1][j]],c=[x0+(i+1)*pitch,y0+(j+1)*pitch,z[i+1][j+1]],d=[x0+i*pitch,y0+(j+1)*pitch,z[i][j+1]];
  var steep=Math.abs(z[i][j]-z[i+1][j])+Math.abs(z[i][j]-z[i][j+1]);
@@ -271,6 +278,10 @@ function build(){
  for(var k=0;k<75;k++){var gx=51+rand(k*2)*26,gy=51+rand(k*2+1)*26,gz=groundHeight(gx,gy),a=local([gx,gy,gz]);
  for(var blade=0;blade<2;blade++){var offset=.10*blade,height=.14+rand(k+blade*343)*.15;
  triangle([a[0]+offset,a[1],a[2]],[a[0]+offset-.065,a[1]+.07,a[2]],[a[0]+offset+.05,a[1]+.02,a[2]+height],[.24,.44,.18],false);}}
+  staticOpaque=vertexData;staticWater=waterData;
+  staticSignature=signature;staticRevision++;
+ }
+ vertexData=[];waterData=[];
  if(latest.water){
  var w=latest.water,depth=w.depth_m,bed=w.bed_height_m;
  for(var i=0;i<depth.length;i++)for(var j=0;j<depth[0].length;j++){
@@ -314,16 +325,17 @@ function perspective(fov,aspect,near,far){var f=1/Math.tan(fov/2),q=1/(near-far)
 function view(eye,target){var z=norm(sub(eye,target)),x=norm(cross([0,0,1],z)),y=cross(z,x);
  return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1];}
 function matrixMul(a,b){var o=new Array(16).fill(0);for(var c=0;c<4;c++)for(var r=0;r<4;r++)for(var k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;}
-function drawData(data,kind){
+function drawData(data,kind,revision){
  if(!data.length)return;
  var batch=gpuBatches[kind];
  if(!batch){batch={buffer:gl.createBuffer(),revision:-1,count:0};gpuBatches[kind]=batch;}
  gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
  // The World geometry is uploaded only after a server snapshot. Camera
  // motion still renders at the display refresh rate with no new GPU upload.
- if(batch.revision!==geometryRevision){
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);
-  batch.count=data.length/10;batch.revision=geometryRevision;
+ if(batch.revision!==revision){
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),
+                kind==="land"||kind==="scenic" ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
+  batch.count=data.length/10;batch.revision=revision;
  }
  var stride=40,attrs=[["aPos",3,0],["aNormal",3,12],["aColor",4,24]];
  for(var a of attrs){var loc=gl.getAttribLocation(program,a[0]);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,a[1],gl.FLOAT,false,stride,a[2]);}
@@ -353,8 +365,12 @@ function render(){
  gl.useProgram(program);gl.uniformMatrix4fv(gl.getUniformLocation(program,"uMatrix"),false,new Float32Array(m));
  gl.uniform3fv(gl.getUniformLocation(program,"uEye"),new Float32Array(eye));
  gl.clearColor(.46,.65,.67,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- gl.disable(gl.BLEND);gl.depthMask(true);drawData(vertexData,"opaque");
- gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);drawData(waterData,"water");gl.depthMask(true);
+ gl.disable(gl.BLEND);gl.depthMask(true);
+ drawData(staticOpaque,"land",staticRevision);
+ drawData(vertexData,"opaque",geometryRevision);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ drawData(staticWater,"scenic",staticRevision);
+ drawData(waterData,"water",geometryRevision);gl.depthMask(true);
 }
 function choose(id){selection=id;var obj=latest&&latest.bodies.find(function(b){return b.id===id;});
  if(obj){pivot=local(obj.position);distance=Math.max(4,Math.min(distance,19));}
