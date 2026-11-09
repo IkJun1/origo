@@ -134,3 +134,42 @@ def test_invalid_origin_and_direct_mechanics_bypass_are_detected():
         world.step_mechanics(.0001)
     with pytest.raises(RuntimeError,match='overlap'):
         world.to_dict()
+
+
+def test_native_backend_rejected_before_factory_side_effects():
+    world=World()
+    world.add_deformable('beam',solid(),[64,64,1])
+    calls=[]
+    before=world.to_dict()
+    with pytest.raises(RuntimeError,match='active deformables require CPU'):
+        world.use_native_mechanics(factory=lambda *args,**kwargs: calls.append(1))
+    assert calls==[]
+    assert world.mechanics_backend=='cpu'
+    assert world.to_dict()==before
+
+
+def test_partial_rigid_solver_failure_rolls_back_all_world_mechanics(monkeypatch):
+    world=World()
+    elastic=solid()
+    world.add_deformable('beam',elastic,[64,64,1])
+    body=world.add_body(Body('ball',(65.,64.,3.),velocity=(1,0,0)))
+    before=world.to_dict()
+    original=world.mechanics.step
+
+    def fail_after_mutation(dt,substeps=1):
+        original(dt,substeps=substeps)
+        body.position[:]=[12.,13.,14.]
+        body.force[:]=[1.,2.,3.]
+        world.mechanics.contact_dissipation_j+=42.
+        world.mechanics.last_contacts.append('corrupted')
+        raise RuntimeError('injected failure')
+
+    monkeypatch.setattr(world.mechanics,'step',fail_after_mutation)
+    with pytest.raises(RuntimeError,match='injected failure'):
+        world.step_mechanics(.0001)
+    assert world.to_dict()==before
+    assert world.mechanics.bodies['ball'] is body
+    assert world.deformables['beam'] is elastic
+    assert world.mechanics.last_contacts==[]
+    assert np.array_equal(body.position,[65.,64.,3.])
+    assert world.time==0.
