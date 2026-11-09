@@ -23,7 +23,7 @@ from .surface_boundary_transport import exchange_surface_region_boundaries
 def exchange_active_region_water(
     surface_grids: Mapping[tuple[int, int], SurfaceWater],
     soil_grids: Mapping[tuple[int, int], SoilWaterGrid],
-    *, duration_s: float,
+    *, duration_s: float, trace_faces: bool = False,
 ) -> dict:
     """Move only existing water, with atomic commit across both tile owners.
 
@@ -31,6 +31,8 @@ def exchange_active_region_water(
     limits each soil cell to finite pore capacity, and leaves local plant
     carbon, snow and runoff routing for the owner of the global timestep.
     """
+    if type(trace_faces) is not bool:
+        raise ValueError('trace_faces must be boolean')
     if (not isinstance(surface_grids, Mapping) or
             not isinstance(soil_grids, Mapping) or not surface_grids or
             set(surface_grids) != set(soil_grids)):
@@ -66,9 +68,10 @@ def exchange_active_region_water(
     )
     # Keep both sets of changes private until every domain succeeds.
     soil_report = exchange_soil_region_boundaries(
-        candidate_soil, cell_pitch_m=pitch, duration_s=duration_s)
+        candidate_soil, cell_pitch_m=pitch, duration_s=duration_s,
+        trace_faces=trace_faces)
     surface_report = exchange_surface_region_boundaries(
-        candidate_surface, duration_s=duration_s)
+        candidate_surface, duration_s=duration_s,trace_faces=trace_faces)
 
     final_water = math.fsum(
         candidate_surface[k].volume_m3 + candidate_soil[k].stored_water_m3 +
