@@ -436,6 +436,7 @@ class PagedRegionFieldWorld:
                 buoyancy_reference_k: float = 300.,
                 wind_heat_exchange: bool = False,
                 wind_heat_reference_k: float = 300.,
+                radiative_heat_exchange: bool = False,
                 water_vapor_phase: bool = False,
                 phase_relaxation_s_inv: float = .5) -> dict:
         """Atomically integrate all potentially changing regional inventories.
@@ -455,6 +456,7 @@ class PagedRegionFieldWorld:
             type(gas_heat_advection) is not bool or
             type(thermal_buoyancy) is not bool or
             type(wind_heat_exchange) is not bool or
+            type(radiative_heat_exchange) is not bool or
             type(water_vapor_phase) is not bool):
             raise ValueError('transport, trace and adaptive boundary switches must be bool')
         if cull_zero_flux and water_vapor_phase:
@@ -463,6 +465,8 @@ class PagedRegionFieldWorld:
             raise ValueError('gas heat advection is incompatible with zero-face culling')
         if cull_zero_flux and self.runtime.wind_faces:
             raise ValueError('wind boundary forcing is incompatible with zero-face culling')
+        if cull_zero_flux and radiative_heat_exchange:
+            raise ValueError('radiative links are incompatible with zero-face culling')
         if cull_zero_flux and adaptive_boundary:
             # Initial zero-gradient proof cannot certify that the archived
             # interface stays zero throughout multiple adaptive substeps.
@@ -501,6 +505,7 @@ class PagedRegionFieldWorld:
             buoyancy_reference_k=buoyancy_reference_k,
             wind_heat_exchange=wind_heat_exchange,
             wind_heat_reference_k=wind_heat_reference_k,
+            radiative_heat_exchange=radiative_heat_exchange,
             water_vapor_phase=water_vapor_phase,
             phase_relaxation_s_inv=phase_relaxation_s_inv)
         # A body may cross a 128 m region boundary *during* this physics

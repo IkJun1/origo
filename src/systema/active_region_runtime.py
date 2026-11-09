@@ -22,6 +22,7 @@ from .gas_transport import GasSpeciesField3D
 from .world import World
 from .inter_region_wind import RegionalWindFace,exchange_wind_gas_region_boundaries
 from .inter_region_wind_heat import exchange_wind_heat_region_boundaries
+from .radiative_heat import RadiativePatchLink,exchange_radiative_patch_heat
 
 
 class ActiveRegionFieldWorld:
@@ -32,7 +33,8 @@ class ActiveRegionFieldWorld:
                  soil_tiles: Mapping[tuple[int, int], SoilWaterGrid],
                  heat_tiles: Mapping[tuple[int, int], HeatField3D],
                  gas_tiles: Mapping[tuple[int, int], GasSpeciesField3D] | None = None,
-                 wind_faces: tuple[RegionalWindFace,...] | None = None):
+                 wind_faces: tuple[RegionalWindFace,...] | None = None,
+                 radiative_links: tuple[RadiativePatchLink,...] | None = None):
         if not isinstance(world, World):
             raise ValueError('expected World as authoritative clock/physics owner')
         if world._native_runtime is not None:
@@ -64,6 +66,18 @@ class ActiveRegionFieldWorld:
             raise ValueError('duplicate regional wind ownership')
         self.wind_faces=tuple(sorted(self.wind_faces,
                           key=lambda f:(f.region_a,f.region_b)))
+        if radiative_links is not None and not isinstance(radiative_links,(list,tuple)):
+            raise ValueError('radiative links must be a sequence')
+        self.radiative_links=tuple(() if radiative_links is None else radiative_links)
+        if any(not isinstance(link,RadiativePatchLink) for link in self.radiative_links):
+            raise ValueError('radiative patch links must be immutable records')
+        identifiers=[tuple(sorted(((item.region_a,item.cell_a),
+                                   (item.region_b,item.cell_b))))
+                     for item in self.radiative_links]
+        if len(set(identifiers))!=len(identifiers):
+            raise ValueError('duplicate radiation patch owner pair')
+        self.radiative_links=tuple(sorted(self.radiative_links,
+            key=lambda item:(item.region_a,item.cell_a,item.region_b,item.cell_b)))
 
     def advance(self, seconds: float, *, physics_step: float = 1./120.,
                 local_transport: bool = False,
@@ -75,6 +89,7 @@ class ActiveRegionFieldWorld:
                 buoyancy_reference_k: float = 300.,
                 wind_heat_exchange: bool = False,
                 wind_heat_reference_k: float = 300.,
+                radiative_heat_exchange: bool = False,
                 water_vapor_phase: bool = False,
                 phase_relaxation_s_inv: float = .5) -> dict:
         """Atomically integrate World and owned region fields.
@@ -100,6 +115,7 @@ class ActiveRegionFieldWorld:
             type(gas_heat_advection) is not bool or
             type(thermal_buoyancy) is not bool or
             type(wind_heat_exchange) is not bool or
+            type(radiative_heat_exchange) is not bool or
             type(water_vapor_phase) is not bool):
             raise ValueError('transport switches must be boolean')
         if water_vapor_phase and not local_transport:
@@ -108,6 +124,8 @@ class ActiveRegionFieldWorld:
             raise ValueError('water vapor phase requires H2O gas owners')
         if wind_heat_exchange and not self.wind_faces:
             raise ValueError('wind heat exchange requires registered wind faces')
+        if radiative_heat_exchange and not self.radiative_links:
+            raise ValueError('radiative heat exchange requires registered patch links')
         if thermal_buoyancy and not gas_heat_advection:
             raise ValueError('thermal buoyancy requires gas_heat_advection=True')
         if gas_heat_advection and not local_transport:
@@ -164,6 +182,10 @@ class ActiveRegionFieldWorld:
                         candidate.wind_faces,duration_s=dt,
                         reference_k=wind_heat_reference_k,
                         trace_faces=trace_face_ledger)
+            if radiative_heat_exchange:
+                boundary['radiative_heat']=exchange_radiative_patch_heat(
+                    candidate.heat_tiles,candidate.radiative_links,
+                    duration_s=dt,trace_faces=trace_face_ledger)
             if local_transport and dt>0:
                 second_local=integrate_local_region_fields(
                     candidate.surface_tiles,candidate.soil_tiles,
@@ -217,6 +239,20 @@ class ActiveRegionFieldWorld:
                                 else 'prescribed_wind_temperature_contrast_exchange'
                                 if domain=='wind_sensible_heat'
                                 else 'authoritative_conservative_face_solver')))
+                if radiative_heat_exchange:
+                    for row in boundary['radiative_heat'].get('face_transfers',()):
+                        journal.append(dict(
+                            type='radiative_heat_transfer',
+                            domain='paired_surface_radiation',
+                            source_region=list(row['source_region']),
+                            source_cell=list(row['source_cell']),
+                            target_region=list(row['target_region']),
+                            target_cell=list(row['target_cell']),
+                            quantity=float(row['quantity']),unit='J',
+                            observed_interval_start_s=begin_s,
+                            observed_interval_end_s=candidate.world.time,
+                            time_precision='world_substep_bracket',
+                            derived_from='diffuse_gray_stefan_boltzmann_patch_solver'))
                 if water_vapor_phase:
                     for operator_position,half in (
                         ('before_boundary',first_local),
@@ -316,6 +352,10 @@ class ActiveRegionFieldWorld:
                     for name in sorted({n for r in boundaries
                         for n in (r.get('wind_gas') or {}).get(
                             'transported_moles',{})})}
+            if radiative_heat_exchange:
+                total_flux['radiative_sensible_heat_j']=math.fsum(
+                    r['radiative_heat']['energy_transferred_j']
+                    for r in boundaries)
             if wind_heat_exchange:
                 total_flux['wind_sensible_heat_j']=math.fsum(
                     r['wind_heat']['energy_transferred_j']
@@ -347,6 +387,8 @@ class ActiveRegionFieldWorld:
                     world=self.world.to_dict(),active_tiles=tiles)
         if self.wind_faces:
             result['wind_faces']=[f.to_dict() for f in self.wind_faces]
+        if self.radiative_links:
+            result['radiative_links']=[link.to_dict() for link in self.radiative_links]
         return result
 
     @classmethod
@@ -370,9 +412,11 @@ class ActiveRegionFieldWorld:
                 gas[key]=GasSpeciesField3D.from_dict(tile['gas'])
         faces=tuple(RegionalWindFace.from_dict(d)
                     for d in record.get('wind_faces',()))
+        radiative=tuple(RadiativePatchLink.from_dict(d)
+                        for d in record.get('radiative_links',()))
         return cls(world,surface,soil,heat,
                    None if record['version']==1 else gas,
-                   wind_faces=faces)
+                   wind_faces=faces,radiative_links=radiative)
 
     def save(self, path: str | Path) -> str:
         target=Path(path)
