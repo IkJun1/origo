@@ -4,6 +4,7 @@ import math
 import pytest
 
 from systema.mechanics import Body
+from systema.region_path import trace_region_chord
 from systema.world import REGION_SIZE, World
 
 
@@ -96,3 +97,87 @@ def test_fast_background_rejection_cannot_fake_crossing_event():
     with pytest.raises(ValueError,match='fast background'):
         world.advance(.05,fast_background=True)
     assert world.to_dict()==original
+
+
+def test_fast_single_substep_records_each_intermediate_chunk_with_full_time_bracket():
+    w=World(781)
+    w.add_body(Body('fast',(127.5,15.,500.),(1500.,0.,0.)))
+    w.advance(.2,physics_step=.2)
+    events=crossings(w)
+    assert [(e['from_region'],e['to_region']) for e in events]==[
+        ([0,0],[1,0]),([1,0],[2,0]),([2,0],[3,0])]
+    assert [e['estimated_chord_fraction'] for e in events]==sorted(
+        e['estimated_chord_fraction'] for e in events)
+    assert all(e['spatial_precision']=='endpoint_straight_chord_estimate'
+               and e['time_precision']=='physics_substep_bracket'
+               and e['observed_interval_start_s']==pytest.approx(0.)
+               and e['observed_interval_end_s']==pytest.approx(.2)
+               for e in events)
+    assert World.from_dict(w.to_dict()).to_dict()==w.to_dict()
+
+
+def test_reverse_oblique_and_vertical_routes_contiguous_and_sorted():
+    for start,end in [
+        ((450.,15.),(127.5,15.)),
+        ((300.,80.),(80.,300.)),
+        ((15.,15.),(15.,300.)),
+    ]:
+        a=tuple(int(v//REGION_SIZE) for v in start)
+        b=tuple(int(v//REGION_SIZE) for v in end)
+        steps=trace_region_chord(start,end,a,b)
+        assert steps[0][0]==a and steps[-1][1]==b
+        assert all(x[1]==y[0] for x,y in zip(steps,steps[1:]))
+        assert all(max(abs(u-v) for u,v in zip(src,dst))==1
+                   for src,dst,_ in steps)
+        assert [t for _,_,t in steps]==sorted(t for _,_,t in steps)
+        assert all(0.<=t<=1. for _,_,t in steps)
+
+
+def test_exact_corner_skips_fictional_side_tiles():
+    result=trace_region_chord((127.5,127.5),(385.,385.),(0,0),(3,3))
+    assert [(a,b) for a,b,_ in result]==[
+        ((0,0),(1,1)),((1,1),(2,2)),((2,2),(3,3))]
+    assert trace_region_chord((128.,128.),(10.,10.),(1,1),(0,0))==[
+        ((1,1),(0,0),0.)]
+
+
+def test_endpoint_exactly_on_boundary_obeys_floor_ownership():
+    assert trace_region_chord((10.,10.),(128.,10.),(0,0),(1,0))==[
+        ((0,0),(1,0),1.)]
+    assert trace_region_chord((300.,10.),(128.,10.),(2,0),(1,0))==[
+        ((2,0),(1,0),pytest.approx(44/172))]
+
+
+def test_long_paths_replay_and_body_registration_order():
+    def run(order):
+        w=World(782)
+        bodies={
+            'z':Body('z',(127.5,15.,500.),(1500.,0.,0.)),
+            'a':Body('a',(15.,127.5,500.),(0.,1500.,0.)),
+        }
+        for key in order:w.add_body(bodies[key])
+        w.advance(.2,physics_step=.2)
+        return w
+    a,b=run(('z','a')),run(('a','z'))
+    assert crossings(a)==crossings(b)
+    assert len(crossings(a))==6
+
+    def by_identity(w):
+        snapshot=w.to_dict()
+        # Mechanics serializes bodies in registration order. This test checks
+        # actual per-body physics, not incidental list insertion order.
+        snapshot['mechanics']['bodies'].sort(key=lambda row:row['id'])
+        return snapshot
+
+    assert by_identity(a)==by_identity(b)
+    for _ in range(2):
+        a.advance(.02,physics_step=.01)
+        b=World.from_dict(b.to_dict())
+        b.advance(.02,physics_step=.01)
+        assert by_identity(a)==by_identity(b)
+
+
+def test_nan_endpoint_fails_closed_instead_of_creating_fabricated_path():
+    for xy in ((float('nan'),10.),(float('inf'),10.)):
+        with pytest.raises(ValueError,match='nonfinite'):
+            trace_region_chord((10.,10.),xy,(0,0),(1,0))
