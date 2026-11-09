@@ -1,0 +1,134 @@
+"""F1: world-level single-owner deformable registration, stepping and replay.
+
+The world does not yet collide a deforming tetra mesh against its rigid bodies.
+"""
+import copy
+import json
+import numpy as np
+import pytest
+from systema.world import World
+from systema.mechanics import Body
+from systema.fem import TetModel
+from systema.dynamic_fem import DynamicTetSolid
+from systema.coupling import CoupledSimulator
+
+
+def solid():
+    mesh=TetModel.cube(1,1,1,.1)
+    nodes=np.flatnonzero(np.isclose(mesh.xyz[:,0],0.))
+    return DynamicTetSolid(mesh,1e6,.2,1000.,nodes)
+
+
+def test_deformable_is_the_sole_mass_and_elasticity_owner():
+    world=World()
+    elastic=world.add_deformable('beam',solid(),[64,64,1])
+    assert 'beam' not in world.mechanics.bodies
+    assert 'beam' not in world.geometry
+    assert elastic.node_mass_kg.sum()==pytest.approx(1.)
+    assert np.allclose(world.deformable_world_vertices('beam')[0],
+                       np.array([64.,64.,1.])+elastic.mesh.xyz[0])
+    with pytest.raises(ValueError,match='duplicate mass'):
+        world.add_body(Body('beam',(64.,64.,1.)))
+    with pytest.raises(ValueError,match='already owned'):
+        world.add_deformable('beam',solid(),[64,64,1])
+    other=World()
+    other.add_body(Body('block',(64.,64.,1.)))
+    with pytest.raises(ValueError,match='already owned'):
+        other.add_deformable('block',solid(),[64,64,1.])
+
+
+def test_deformable_only_world_advances_time_and_persistent_node_shape():
+    world=World()
+    elastic=solid()
+    elastic.apply_surface_impulse([.1,.05,.05],[0,0,.0001])
+    world.add_deformable('beam',elastic,[64,64,1])
+    clock=world.time
+    before=world.deformable_world_vertices('beam')
+    world.advance(.001,physics_step=.001)
+    assert world.time==pytest.approx(clock+.001)
+    assert elastic.elapsed_s==0.  # candidate commit, original reference unmodified
+    assert world.deformables['beam'].elapsed_s==pytest.approx(.001)
+    assert not np.array_equal(world.deformable_world_vertices('beam'),before)
+    assert world.deformables['beam'].elastic_energy_j>0
+    assert 'beam' not in world.mechanics.bodies
+
+
+def test_world_snapshot_replay_and_coupled_snapshot_preserve_sole_owner():
+    world=World()
+    elastic=solid()
+    elastic.apply_surface_impulse([.1,.05,.05],[0,0,.0001])
+    world.add_deformable('beam',elastic,[64,64,1])
+    world.advance(.0005,physics_step=.0005)
+    saved=json.loads(json.dumps(world.to_dict()))
+    restored=World.from_dict(saved)
+    assert restored.to_dict()==saved
+    for _ in range(10):
+        world.advance(.0002,physics_step=.0002)
+        restored.advance(.0002,physics_step=.0002)
+    assert restored.to_dict()==world.to_dict()
+    coupled=CoupledSimulator.from_dict(CoupledSimulator(world).to_dict())
+    assert coupled.world.to_dict()==world.to_dict()
+
+
+def test_mixed_independent_rigid_and_deformable_step_keeps_id_isolation():
+    world=World()
+    elastic=solid()
+    elastic.apply_surface_impulse([.1,.05,.05],[0,0,.0001])
+    world.add_deformable('beam',elastic,[64,64,2])
+    rigid=world.add_body(Body('tool',(65.,64.,3.),velocity=(1,0,0)))
+    start=rigid.position.copy()
+    world.advance(.001,physics_step=.001)
+    assert np.linalg.norm(rigid.position-start)>0
+    assert world.deformables['beam'].elapsed_s==pytest.approx(.001)
+    assert 'beam' not in world.mechanics.bodies
+    assert 'beam' not in world.geometry
+
+
+def test_invalid_deformable_candidate_leaves_world_time_and_rigid_unchanged():
+    world=World()
+    elastic=solid()
+    elastic.apply_surface_impulse([.1,.05,.05],[0,0,50.])
+    world.add_deformable('beam',elastic,[64,64,1])
+    ball=world.add_body(Body('ball',(65.,64.,3.),velocity=(1,0,0)))
+    snapshot=world.to_dict()
+    old_body=ball.position.copy()
+    with pytest.raises(ValueError,match='small-strain'):
+        world.step_mechanics(elastic.max_dt_s*.1)
+    assert world.to_dict()==snapshot
+    assert np.array_equal(ball.position,old_body)
+    assert world.time==0.
+
+
+@pytest.mark.parametrize('clock', ['fast', 'calendar'])
+def test_active_deformable_cannot_be_silently_frozen_by_background_clock(clock):
+    world=World()
+    world.add_deformable('beam',solid(),[64,64,1])
+    old=world.to_dict()
+    with pytest.raises(ValueError):
+        if clock=='fast':world.advance(86400.,fast_background=True)
+        else:world.advance_calendar(1)
+    assert world.to_dict()==old
+
+
+def test_duplicate_physics_owner_in_snapshot_is_rejected():
+    world=World()
+    world.add_deformable('beam',solid(),[64,64,1])
+    data=copy.deepcopy(world.to_dict())
+    other=World()
+    other.add_body(Body('beam',(64.,64.,1.)))
+    data['mechanics']=other.to_dict()['mechanics']
+    with pytest.raises(ValueError,match='already owned'):
+        World.from_dict(data)
+
+
+def test_invalid_origin_and_direct_mechanics_bypass_are_detected():
+    world=World()
+    for origin in ([np.nan,64.,1.],[64.,64.],[-1.,64.,1.]):
+        with pytest.raises(ValueError):
+            world.add_deformable('beam',solid(),origin)
+    world.add_deformable('beam',solid(),[64,64,1])
+    world.mechanics.add(Body('beam',(64.,64.,1.)))
+    with pytest.raises(RuntimeError,match='overlap'):
+        world.step_mechanics(.0001)
+    with pytest.raises(RuntimeError,match='overlap'):
+        world.to_dict()

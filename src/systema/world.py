@@ -17,6 +17,7 @@ from .vec import v3
 from .regional_flux import RegionalFluxLedger
 from .voxel_contacts import rotation_matrix
 from .terrain import TerrainHeightfield
+from .dynamic_fem import DynamicTetSolid
 from .region_path import trace_region_chord
 
 DAY=86400.
@@ -90,6 +91,9 @@ class World:
         self.mechanics=Mechanics()
         self.regions:dict[tuple[int,int],Region]={}
         self.geometry:dict[str,VoxelSolid]={}
+        # Mutually exclusive mass/elasticity owners, with no collision proxy yet.
+        self.deformables:dict[str,DynamicTetSolid]={}
+        self.deformable_origins:dict[str,np.ndarray]={}
         self.surface_wear={} # fine 2.5D surface patches keyed by object id
         self.mixture:dict[str,Mixture]={}
         self.debris:dict[str,dict]={} # aggregated solid parcels, conserve detached mass/momentum
@@ -162,8 +166,78 @@ class World:
             return ()
         return tuple(self._native_runtime.last_contact_observations)
 
+    def _check_deformable_ownership(self):
+        overlap=(set(self.deformables) & (set(self.mechanics.bodies) |
+                 set(self.geometry) | set(self.mixture) | set(self.debris)))
+        if overlap:
+            raise RuntimeError('deformable and rigid/material owners overlap: ' +
+                               ', '.join(sorted(overlap)))
+        if set(self.deformables)!=set(self.deformable_origins):
+            raise RuntimeError('deformable local-to-world frame registry is inconsistent')
+
+    def add_deformable(self, entity, solid:DynamicTetSolid, origin_world_xyz):
+        """Register a *sole* deformable mass owner at a fixed world-space origin.
+
+        No rigid body, voxel collider, World force coupling or sensor proxy is
+        synthesized. The deformable's own nodal frame is translated by origin.
+        """
+        if not isinstance(entity,str) or not entity:
+            raise ValueError('deformable id must be a nonempty string')
+        if not isinstance(solid,DynamicTetSolid):
+            raise TypeError('deformable must be a DynamicTetSolid')
+        self._check_deformable_ownership()
+        if (entity in self.deformables or entity in self.mechanics.bodies or
+                entity in self.geometry or entity in self.mixture or
+                entity in self.debris or entity in self.animals):
+            raise ValueError('deformable id is already owned in the world')
+        origin=np.asarray(origin_world_xyz,dtype=float)
+        if origin.shape!=(3,) or not np.isfinite(origin).all():
+            raise ValueError('deformable origin must be a finite XYZ position in metres')
+        self.chunk_of(origin)
+        solid._check_state()
+        self.deformables[entity]=solid
+        self.deformable_origins[entity]=origin.copy()
+        return solid
+
+    def deformable_world_vertices(self, entity):
+        """Current world positions for diagnostics only; NOT collision geometry."""
+        self._check_deformable_ownership()
+        return (self.deformable_origins[entity] +
+                self.deformables[entity].node_position_local_m)
+
     def step_mechanics(self, dt, substeps=1, *, ballistic_ccd=False):
-        """Single integrator dispatch; optional true TOI for ballistic spheres."""
+        """Advance rigid mechanics and independent deformables without double ownership.
+
+        Deformable steps are prepared on isolated candidates and committed only
+        after the existing rigid solver succeeds. No cross-body contact exchange.
+        """
+        if self.deformables:
+            self._check_deformable_ownership()
+            if ballistic_ccd or self._native_runtime is not None:
+                raise RuntimeError('coupled deformable/CCD/native contact is not implemented')
+            if (isinstance(dt,(bool,np.bool_)) or not math.isfinite(float(dt)) or dt<=0 or
+                    isinstance(substeps,(bool,np.bool_)) or
+                    not isinstance(substeps,(int,np.integer)) or substeps<1):
+                raise ValueError('invalid deformable/rigid integration time or substep count')
+            minimum_dt=min(s.max_dt_s for s in self.deformables.values())
+            steps=max(int(substeps),math.ceil(dt/minimum_dt))
+            if steps>50000:
+                raise ValueError('deformable explicit stability requires excessive microsteps')
+            h=dt/steps
+            candidates={}
+            for entity in sorted(self.deformables):
+                current=self.deformables[entity]
+                trial=copy.copy(current)
+                # The integrator only rebinds its state arrays on successful steps.
+                trial.displacement_m=current.displacement_m.copy()
+                trial.velocity_m_s=current.velocity_m_s.copy()
+                trial.support_impulse_n_s=current.support_impulse_n_s.copy()
+                for _ in range(steps):
+                    trial.step(h)
+                candidates[entity]=trial
+            contacts=self.mechanics.step(dt,substeps=substeps)
+            self.deformables.update(candidates)
+            return contacts
         if ballistic_ccd:
             if self._native_runtime is not None:
                 raise RuntimeError('ballistic CCD path requires CPU mechanics')
@@ -345,6 +419,8 @@ class World:
         self.mechanics.register_voxel(entity,solid)
 
     def add_body(self,b:Body,solid=None,mixture=None):
+        if b.id in self.deformables:
+            raise ValueError('a deformable already owns this body id; duplicate mass forbidden')
         self.chunk_of(b.position)
         self.mechanics.add(b)
         if solid is not None:
@@ -517,8 +593,9 @@ class World:
             raise ValueError('physics_step must be positive and finite')
         if not math.isfinite(self.time) or self.time<0 or not math.isfinite(self.time+seconds):
             raise ValueError('world clock would become invalid or overflow')
-        if fast_background and self.mechanics.bodies:raise ValueError('fast background would freeze moving bodies; remove or deactivate them explicitly')
-        if not self.mechanics.bodies or fast_background:
+        if fast_background and (self.mechanics.bodies or self.deformables):
+            raise ValueError('fast background would freeze active rigid/deformable bodies')
+        if (not self.mechanics.bodies and not self.deformables) or fast_background:
             self.time+=seconds;return
         # Make no hidden fast-forward approximation when physics bodies exist.
         if seconds/physics_step>2_000_000:
@@ -595,7 +672,8 @@ class World:
         delta=n*DAY
         if not math.isfinite(self.time) or self.time<0 or not math.isfinite(delta) or not math.isfinite(self.time+delta):
             raise ValueError('world calendar would become invalid or overflow')
-        if self.mechanics.bodies:raise ValueError('active bodies must first be resolved, or use advance()')
+        if self.mechanics.bodies or self.deformables:
+            raise ValueError('active rigid/deformable bodies require explicit physics steps')
         self.time+=delta
     def canonical_state_digest(self):
         """Identity-normalized, diagnostic-only state digest (not replay hash)."""
@@ -603,7 +681,8 @@ class World:
         return canonical_world_state_digest(self.to_dict())
 
     def to_dict(self):
-        return dict(version=self.model_version,seed=self.seed,time=self.time,
+        self._check_deformable_ownership()
+        data=dict(version=self.model_version,seed=self.seed,time=self.time,
                     terrain=None if self.terrain is None else self.terrain.to_dict(),
                     mechanics=self.mechanics.to_dict(),
                     regions=[r.to_dict() for r in self.regions.values()],
@@ -614,6 +693,12 @@ class World:
                     region_events=copy.deepcopy(self.region_events),log=copy.deepcopy(self.log),
                     regional_flux=self.regional_flux.to_dict(),
                     acoustics=[dict(source=e.source.tolist(),emit_time=e.emit_time,frequency_hz=e.frequency_hz,amplitude_pa_m=e.amplitude_pa_m,duration_s=e.duration_s) for e in self.acoustics.events])
+        if self.deformables:
+            data['deformables']={name:dict(
+                origin_world_xyz=self.deformable_origins[name].tolist(),
+                solid=self.deformables[name].to_dict())
+                for name in sorted(self.deformables)}
+        return data
     @classmethod
     def from_dict(cls,d):
         if d.get('version',1) not in (1,2,3):raise ValueError('unsupported model version')
@@ -639,6 +724,9 @@ class World:
         x.log=copy.deepcopy(d.get('log',[]))
         x.debris=copy.deepcopy(d.get('debris',{}))
         x.regional_flux=RegionalFluxLedger.from_dict(d.get('regional_flux',{}))
+        for name, info in d.get('deformables',{}).items():
+            x.add_deformable(name,DynamicTetSolid.from_dict(info['solid']),
+                             info['origin_world_xyz'])
         for event in d.get('acoustics',[]):x.acoustics.emit(Sound(**event))
         return x
     def save(self,path):
