@@ -74,7 +74,11 @@ def main():
     before=origin.to_dict()
     initial=inventory(origin)
     final_delta=20.*math.exp(-2.*VELOCITY_M_S*TIME_S)
-    expected=np.array([final_delta,-final_delta])
+    # Both sampled lane differences are defined donor-hot minus receiver-cold:
+    # lane 0 uses A-B (320-300=+20), lane 1 uses B-A (310-290=+20).
+    # The wind sign reverses, but the temperature-difference reference
+    # does not: its physical initial value is +20 K in BOTH lanes.
+    expected=np.array([final_delta,final_delta])
     rows=[]
     for n in (1,2,4,8,16):
         sim=ActiveRegionFieldWorld.from_dict(before)
