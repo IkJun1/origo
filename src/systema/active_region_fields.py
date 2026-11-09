@@ -144,6 +144,48 @@ def exchange_active_region_fields(
                 if not math.isclose(total,quantity,rel_tol=2e-12,abs_tol=1e-11):
                     raise ArithmeticError('species face ledger disagrees with physical solver')
 
+        # Stronger local conservation check: a face event must also predict
+        # the exact net STOCK CHANGE OF EACH REAL REGION. Global conservation
+        # alone cannot detect that a donor was incorrectly identified.
+        def check_owner_flows(events,from_owners,to_owners,get_stock,atol):
+            delta={key:[] for key in from_owners}
+            for entry in events:
+                source=tuple(entry['source_region'])
+                target=tuple(entry['target_region'])
+                q=float(entry['quantity'])
+                if (source not in delta or target not in delta or
+                    sum(abs(source[i]-target[i]) for i in (0,1))!=1 or
+                    not math.isfinite(q) or q<=0):
+                    raise ArithmeticError('invalid directed physical face ownership')
+                delta[source].append(-q)
+                delta[target].append(q)
+            for key in sorted(delta):
+                initial=get_stock(from_owners[key])
+                final=get_stock(to_owners[key])
+                if not math.isclose(
+                    initial+math.fsum(delta[key]),final,
+                    rel_tol=2e-12,abs_tol=atol):
+                    raise ArithmeticError('regional face direction failed stock-change audit')
+        check_owner_flows(
+            water['surface']['face_transfers'],
+            surface_grids,staged_surface,
+            lambda owner:owner.volume_m3,1e-10)
+        check_owner_flows(
+            water['soil']['face_transfers'],
+            soil_grids,staged_soil,
+            lambda owner:owner.stored_water_m3,1e-10)
+        check_owner_flows(
+            heat['face_transfers'],
+            heat_grids,staged_heat,
+            lambda owner:owner.energy_j,1e-8)
+        if gas is not None:
+            for species in sorted(gas['moles_before']):
+                records=[entry for entry in gas['face_transfers']
+                         if entry['species']==species]
+                check_owner_flows(
+                    records,gas_grids,staged_gas,
+                    lambda owner:owner.total_moles(species),1e-11)
+
     # The only authoritative commit point. Object identities remain stable.
     for key in staged_surface:
         surface_grids[key].depth=staged_surface[key].depth
