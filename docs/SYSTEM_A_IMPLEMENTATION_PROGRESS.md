@@ -150,6 +150,7 @@
 - [x] **부분 구현·검증:** 유한 체적 3D 열전도/물체 열교환 참조 — `tests/test_advanced_fields.py`
 - [x] **부분 구현·검증:** 인접 활성 지역의 3D HeatField 실제 셀 사이 전도, 열용량·전도도 이종 물질·에너지 보존 — `tests/test_heat_boundary_transport.py`
 - [x] **부분 구현·검증:** 청크 내부 3D 감열 전도·해석해/시간 간격 수렴, 경계와의 분할 결합 — `tests/test_local_region_fields.py`
+- [x] **부분 구현·검증:** 실제 3D 열장 표면 패치 연결의 Stefan–Boltzmann 복사열 쌍방 거래, 총열량/셀별 감사·안정성 CFL 및 원자적 롤백·디스크 재시작 — `tests/test_radiative_heat.py` (표면 대응·시야계수는 수동 입력)
 - [x] **부분 구현·검증:** 실제 3D MAC 기체 유속에 따른 균일 열용량 기체 감열 이류·대칭 분할 전도·시간 수렴, 휴면/디스크 재시작 동등성 — `tests/test_local_gas_heat_advection.py`
 - [ ] **최종 게이트 미충족:** 다양한 재료·이동 경계와 복사/대류 강결합
 
@@ -446,3 +447,11 @@
 - `world.py`: `canonical_state_digest()` 진단 메서드 제공. 기존 `PrototypeTimeline.fingerprint`의 tamper-evident exact checkpoint 해시는 **변경하지 않는다**.
 - `tests/test_state_digest.py`: 독립 강체 및 지역 생성 순서 변경에도 같은 실제 상태 비교, 개별 물리값 변화 탐지, 시간 순서 사건 해시 차이, 스냅샷 불변·재시작 검증.
 - **한계:** 이후 접촉/제약의 적분 순서가 달라도 미래 상태가 같다는 보증이 아니다. 독립 실험의 진단용이며 W03 최종 수치 재현성 게이트 미승인.
+
+
+## 진행 기록 — v0.96 T01 실제 3D 셀 복사열 패치 쌍방 전달 (2026-11-09)
+
+- `radiative_heat.py`: 두 실제 HeatField3D 셀을 외부에서 정의한 동면적 확산-회색 패치로 연결하고 Stefan–Boltzmann 4제곱 온도차에 따라 J 단위 복사열 교환. 방출율·상호 시야율·패치 면적 지정, 사전 셀별 CFL 검사/전역 에너지 및 셀별 방향 거래를 감사한 뒤 원자적으로 커밋.
+- `active_region_runtime.py`: opt-in `radiative_heat_exchange=True`, World 시간·사건 장부·적응 소스, 영속 스냅샷/리플레이; `region_residency.py` 및 `disk_region_store.py`의 언로드 청크 복구·디스크 재시작 경로와 동등성.
+- `scripts/validate_radiative_heat.py`: 두 표면 패치 참조 ODE에 대한 시간 간격 정량 수렴/양쪽 셀 에너지 총합 보존.
+- **범위 한계:** 패치의 노출 여부/가림/방향/시야율을 메시·복셀에서 자동 계산하지 않는다. 외부 우주 공간으로의 복사, 재방출, 재료 방출율의 파장 의존성, 유체-열-광의 완전 상호작용은 미구현. T01 및 48개 최종 승인 게이트는 계속 미완료.

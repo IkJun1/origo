@@ -404,6 +404,7 @@ class DiskBackedRegionWorld:
                 trace_face_ledger=False,gas_heat_advection=False,
                 thermal_buoyancy=False,buoyancy_reference_k=300.,
                 wind_heat_exchange=False,wind_heat_reference_k=300.,
+                radiative_heat_exchange=False,
                 water_vapor_phase=False,phase_relaxation_s_inv=.5):
         candidate=self._read_snapshot()
         report=candidate.advance(
@@ -418,6 +419,7 @@ class DiskBackedRegionWorld:
             buoyancy_reference_k=buoyancy_reference_k,
             wind_heat_exchange=wind_heat_exchange,
             wind_heat_reference_k=wind_heat_reference_k,
+            radiative_heat_exchange=radiative_heat_exchange,
             water_vapor_phase=water_vapor_phase,
             phase_relaxation_s_inv=phase_relaxation_s_inv)
         self._commit(candidate)
