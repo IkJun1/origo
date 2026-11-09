@@ -66,3 +66,12 @@ uv run python scripts/run_validation.py --profile quick
 - 변형체 후보를 계산한 뒤 CPU 강체 스텝에서 예외가 발생하면 강체 객체의 외부 참조 identity를 유지하면서 강체 상태·역학 원장·접촉 진단을 복구한다. 변형체 후보는 커밋되지 않는다.
 - 검증: Linux Python 3.13, `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py` → 20 passed. `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed, 최대 위치 오차 1.4210854715202004e-14 m, 운동량 오차 9.936877048100784e-19 N·s, snapshot/continuation exact. 초기 PYTHONPATH 누락 실행은 수집 단계에서 ModuleNotFoundError로 실패했으며 수정 후 재실행했다.
 - 범위: 독립 변형체와 강체의 실패 원자성만 보완. F1b/F2 양방향 충돌, F3 revision 센서, F4 파괴는 여전히 미구현. 네이티브 통합 테스트·전체 저장소 pytest는 이번 회차에서 미실행.
+
+
+## F1b 초기 구현 — 외부에서 공급한 강체–FEM 짝 임펄스 (2026-11-10)
+
+- `World.apply_paired_deformable_impulse(rigid_id, deformable_id, contact_world_m, impulse_on_deformable_n_s)`를 추가했다. **두 개의 서로 다른 물리 소유자** 사이에 외부에서 계산·공급한 임펄스 `J [N·s]`를 FEM에는 `+J`, 강체에는 `-J`로 적용한다. 자유 FEM 노드의 선운동량 변화와 강체의 선운동량 변화를 합하면 0이며 고정 FEM 노드에서는 지지 반작용을 별도로 기록한다.
+- 강체 접촉점이 질량중심과 일치할 때만 지원한다. 회전/토크를 무시하는 편법을 피하기 위한 제한이다. FEM 점은 현재 구현의 **기준 메쉬 표면**에 있어야 하며, 실제 변형 표면/접촉 탐지·반발 계수·마찰·관통 해결은 구현하지 않았다.
+- 강체 속도·FEM 노드 속도·지지 반력·충격량 에너지 장부를 후보에서 먼저 검사하고, 성공할 때만 두 소유자에 커밋한다. 운동에너지 합의 변화는 `unresolved_contact_energy_delta_j`로 **진단값만 반환**하며 열이나 파괴 에너지로 자동 입금하지 않는다. 이 값은 누적 에너지 저장소가 아니다.
+- 회귀: 선운동량 쌍 보존, 에너지 변화의 명시적 반환, 저장·복원, 잘못된 내부 FEM 점/강체 중심 이탈 시 무변경 거부. 로컬 Python 3.13 `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py` → **22 passed**; `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed, 최대 꼭짓점 오차 1.4210854715202004e-14 m, 운동량 오차 9.936877048100784e-19 N·s, checkpoint/continuation exact. 이 실행은 동일한 F1b 변경을 적용한 **로컬 ZIP 기반 작업 트리**에서 수행했으며, 최신 GitHub 커밋 자체를 체크아웃한 전체 검증은 아직 하지 않았다.
+- **다음 작업:** 실제 움직이는 강체의 표면 접촉점에서 회전 임펄스/관성 텐서와 FEM 변형 표면의 일관된 충돌 geometry/revision을 먼저 정의한 뒤, 비관통·마찰·접촉 시간창의 단일 권위 solver를 구현한다. 자동 충돌 검출/해결 없이 이 API를 F2 완료로 간주하지 않는다. SA-1.0 최종 게이트 및 EXP 신규 승인 없음.
