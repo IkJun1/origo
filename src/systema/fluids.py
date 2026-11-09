@@ -5,7 +5,7 @@ Surface h and bed are meters, dx is m, dt s.
 from __future__ import annotations
 import numpy as np
 from dataclasses import dataclass
-from .units import G
+from .units import G, nonnegative, positive
 
 @dataclass
 class SurfaceWater:
@@ -17,19 +17,29 @@ class SurfaceWater:
         self.depth=np.array(self.depth,dtype=np.float64)
         self.terrain=np.array(self.terrain,dtype=np.float64)
         if self.depth.shape!=self.terrain.shape or self.depth.ndim!=2 or self.dx<=0:raise ValueError('invalid water grid')
-        if np.any(self.depth<0):raise ValueError('water depth cannot be negative')
+        if (not np.isfinite(self.depth).all() or not np.isfinite(self.terrain).all()
+            or np.any(self.depth<0)):raise ValueError('water grid must be finite with nonnegative depth')
+        self.dx=positive(self.dx,'water cell spacing')
+        self.flow_coeff=nonnegative(self.flow_coeff,'water flow coefficient')
     @classmethod
     def flat(cls,rows,cols,dx=1.):return cls(np.zeros((rows,cols)),np.zeros((rows,cols)),dx)
     @property
     def volume_m3(self):return float(self.depth.sum()*self.dx**2)
     def rain(self,rate_m_s,dt):
-        if rate_m_s<0:raise ValueError('negative rain')
-        self.depth+=rate_m_s*dt
+        if isinstance(rate_m_s,(bool,np.bool_)) or isinstance(dt,(bool,np.bool_)):
+            raise ValueError('rain rate and duration must be physical values')
+        rate_m_s=nonnegative(rate_m_s,'rain rate');dt=nonnegative(dt,'rain duration')
+        candidate=self.depth+rate_m_s*dt
+        if not np.isfinite(candidate).all():raise ValueError('rain would overflow water depth')
+        self.depth[:]=candidate
     def step(self,dt:float,*,return_flux=False):
         """Donor-limited face flux keeps exact discrete water conservation in closed domains.
         Intended for overland flow, not waves or hydraulic shocks.
         """
-        if dt<=0:
+        if isinstance(dt,(bool,np.bool_)):
+            raise ValueError('water duration must be a finite physical duration')
+        dt=nonnegative(dt,'water duration')
+        if dt==0:
             if return_flux:
                 return dict(x=np.zeros((self.depth.shape[0]-1,self.depth.shape[1])),
                             y=np.zeros((self.depth.shape[0],self.depth.shape[1]-1)))

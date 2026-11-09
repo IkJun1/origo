@@ -75,6 +75,11 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 
 ## 시간
 
+- CoupledSimulator.step은 유한 양수 dt·양의 정수 mechanics_substeps 및
+  World 시계 오버플로를 어떤 장 계산/진단 변경보다 먼저 검사한다.
+  advance는 유한 비음수 기간과 양수 dt를 받는다. 입력 거부 후 원본은
+  유지하지만 일반 step의 중간 솔버 실패에는 transactional 경로가 필요하다.
+
 - `World.time`: 절대 가상 초(s). `DAY=86400`.
 - 동적 강체는 짧은 고정 `dt`(기본 1/120s)로 갱신.
 - `CoupledSimulator.advance`는 물리/화학/열의 공통 간격과 서브스텝 사용.

@@ -7,6 +7,7 @@ import math,json
 from pathlib import Path
 import numpy as np
 from .world import World
+from .units import positive, nonnegative
 from .thermal import ThermalNode,PhaseWater,conduct,radiate,convection
 from .chemistry import Mixture,Reactor
 from .fluids import SurfaceWater
@@ -195,6 +196,8 @@ class CoupledSimulator:
         and finite stage metrics. The caller ADOPTS the returned candidate;
         this never silently mutates the original simulator.
         """
+        if isinstance(seconds,(bool,np.bool_)) or isinstance(dt,(bool,np.bool_)):
+            raise ValueError('time and dt must be finite physical durations')
         total=float(seconds)
         preferred=float(dt)
         if (not math.isfinite(total) or total<=0 or
@@ -2407,7 +2410,15 @@ class CoupledSimulator:
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject',
              ballistic_ccd=False):
         """Explicit operator splitting. Small dt advised for strong coupling."""
-        if dt<=0:raise ValueError('positive dt required')
+        if isinstance(dt,(bool,np.bool_)):
+            raise ValueError('dt must be a finite physical duration')
+        dt=positive(dt,'dt')
+        if (isinstance(mechanics_substeps,(bool,np.bool_)) or
+            not isinstance(mechanics_substeps,(int,np.integer)) or mechanics_substeps<1):
+            raise ValueError('mechanics_substeps must be a positive integer')
+        if (not math.isfinite(self.world.time) or self.world.time<0 or
+            not math.isfinite(self.world.time+dt)):
+            raise ValueError('world clock would become invalid or overflow')
         if self._stage_trace_enabled:
             self._stage_last_failure=None
             self._stage_last_replay=(self.to_dict() if self._stage_capture_replay else None)
@@ -2746,7 +2757,13 @@ class CoupledSimulator:
     @classmethod
     def load(cls,path):return cls.from_dict(json.loads(Path(path).read_text(encoding='utf-8')))
     def advance(self,seconds,dt=1/60,*,native_contact_mode='reject'):
+        if isinstance(seconds,(bool,np.bool_)) or isinstance(dt,(bool,np.bool_)):
+            raise ValueError('time and dt must be finite physical durations')
+        seconds=nonnegative(seconds,'seconds');dt=positive(dt,'dt')
+        if (not math.isfinite(self.world.time) or self.world.time<0 or
+            not math.isfinite(self.world.time+seconds)):
+            raise ValueError('world clock would become invalid or overflow')
+        if seconds/dt>2_000_000:raise ValueError('requires explicit HPC / time-acceleration plan')
         n=int(math.ceil(seconds/dt))
-        if n>2_000_000:raise ValueError('requires explicit HPC / time-acceleration plan')
         for _ in range(n):self.step(seconds/n,native_contact_mode=native_contact_mode)
         return self.diagnostics

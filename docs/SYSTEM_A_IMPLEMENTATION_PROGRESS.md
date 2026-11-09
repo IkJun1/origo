@@ -33,6 +33,7 @@
 - [ ] **최종 게이트 미충족:** 물리적으로 교정된 진짜 다중률 LOD·비활성 지역 장기 진화·전체 스텝의 out-of-core 계산 및 최대 메모리/시간 상한
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
+- [x] **부분 구현·검증:** coupled 실행의 유한 시간·양의 정수 서브스텝·시계 오버플로, 수문/반응 시간·온도 사전 검사 및 실패 원본 불변 — `tests/test_physics_input_validation.py`
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
 - [x] **부분 구현·검증:** 강체/지역 등록 순서와 독립적으로 동일한 직렬화 물리 상태를 비교하는 진단용 SHA-256 해시 — `tests/test_state_digest.py` (엄격 replay hash는 그대로 유지; 미래 적분 순서 독립성을 주장하지 않음)
 - [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열·선택적 기체 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
