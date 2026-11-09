@@ -116,6 +116,7 @@ def main():
         ('local_region_fields', [sys.executable, 'scripts/validate_local_region_fields.py'], 180),
         ('disk_region_store', [sys.executable, 'scripts/validate_disk_region_store.py'], 180),
         ('observer_interface', [sys.executable, 'scripts/validate_observer_interface.py'], 180),
+        ('adaptive_boundary', [sys.executable, 'scripts/validate_adaptive_boundary.py'], 180),
         ('scenarios', [sys.executable, '-m', 'systema', 'scenarios'], 180),
         ('agent', [sys.executable, '-m', 'systema', 'agent-demo', '--steps', '100'], 120),
     ]
