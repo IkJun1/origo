@@ -123,6 +123,7 @@ class CoupledSimulator:
         self.reactor=Reactor()
         self.thermal:dict[str,ThermalNode]={}
         self.thermal_edges:list[tuple[str,str,float]]=[]
+        self.contact_heat_fractions:dict[str,float]={}
         self.snow_heat_links:list[SnowThermalLink]=[]
         self.water:SurfaceWater|None=None
         self.soil_water:SoilWaterGrid|None=None
@@ -1034,6 +1035,22 @@ class CoupledSimulator:
     def connect_thermal(self,a,b,conductance_w_k):
         if a not in self.thermal or b not in self.thermal:raise ValueError('unknown thermal object')
         self.thermal_edges.append((a,b,float(conductance_w_k)))
+    def register_contact_heat(self,body_id,fraction):
+        """Declare the fraction of each measured collision loss heated into a body."""
+        if body_id not in self.thermal or body_id not in self.world.mechanics.bodies:
+            raise ValueError('contact heat requires an existing body thermal owner')
+        if body_id in self.contact_heat_fractions:
+            raise ValueError('duplicate contact heat registration')
+        if isinstance(fraction,(bool,np.bool_)):
+            raise ValueError('invalid contact heat fraction')
+        try:
+            share=float(fraction)
+        except (TypeError,ValueError,OverflowError) as exc:
+            raise ValueError('invalid contact heat fraction') from exc
+        if not math.isfinite(share) or not 0<share<=1:
+            raise ValueError('invalid contact heat fraction')
+        self.contact_heat_fractions[body_id]=share
+
     def attach_reactive_object(self,body_id:str,parcel:ReactiveObject):
         """Use one condensed-phase mass as the structural bulk body mass.
         Nearby gas inventory remains in parcel, not as part of rigid-body mass.
@@ -2126,6 +2143,81 @@ class CoupledSimulator:
                 removed=self.world.engrave(key,center,max(.02,body.radius*.25),
                                            total_energy*fraction,toolmat.name)
                 self.diagnostics.eroded_mass_kg+=removed
+    def _contact_heat_step(self,contacts,dt):
+        """Debit actual per-contact kinetic loss and credit real body heat.
+
+        Fractions are user-declared and may total <=1 for each collision.
+        The unallocated remainder stays in Mechanics' unresolved-loss ledger.
+        All target checks are staged before ANY thermal mutation or event.
+        """
+        if not self.contact_heat_fractions:
+            return 0.
+        if self.world._native_runtime is not None:
+            raise RuntimeError('contact heat requires CPU audited impulses')
+        m=self.world.mechanics
+        planned={key:0. for key in self.contact_heat_fractions}
+        events=[]
+        total=0.
+        for contact in contacts:
+            if contact.heat_processed:
+                raise ValueError('contact heat event already processed')
+            loss=float(contact.dissipated_energy_j)
+            if not math.isfinite(loss) or loss<0:
+                raise ValueError('invalid measured contact dissipation')
+            involved=[key for key in (contact.a,contact.b) if key is not None]
+            if any(key not in m.bodies for key in involved):
+                raise ValueError('contact heat requires real collision owners')
+            fractions=[self.contact_heat_fractions.get(key,0.) for key in involved]
+            if math.fsum(fractions)>1.+1e-12:
+                raise ValueError('contact heat fractions exceed one collision loss')
+            for key,fraction in zip(involved,fractions):
+                q=loss*fraction
+                if q<=0:
+                    continue
+                planned[key]+=q
+                total+=q
+                if not math.isfinite(planned[key]) or not math.isfinite(total):
+                    raise ValueError('contact heat allocation overflow')
+                events.append(dict(
+                    type='contact_heat_transfer',
+                    domain='audited_impulse_kinetic_loss',
+                    body_id=key,
+                    other_body_id=(contact.b if key==contact.a else contact.a),
+                    contact_point_m=[float(x) for x in contact.point],
+                    quantity_j=q,
+                    measured_contact_loss_j=loss,
+                    observed_interval_start_s=self.world.time,
+                    observed_interval_end_s=self.world.time+dt,
+                    time_precision='coupled_step_bracket',
+                    derived_from='cpu_contact_kinetic_energy_audit'))
+        remaining=m.contact_dissipation_j-m.contact_thermalized_j
+        if (not math.isfinite(remaining) or
+            total>remaining+max(1e-9,1e-11*abs(m.contact_dissipation_j))):
+            raise ArithmeticError('contact heat allocation exceeds unresolved loss')
+        for key,q in planned.items():
+            if q<=0:
+                continue
+            node=self.thermal[key]
+            cap=node.mass*node.heat_capacity
+            if (not math.isfinite(node.temp_k) or node.temp_k<=0 or
+                not math.isfinite(cap) or cap<=0 or
+                not math.isfinite(node.temp_k+q/cap)):
+                raise ValueError('contact heat produces invalid body temperature')
+        next_total=m.contact_thermalized_j+total
+        if not math.isfinite(next_total):
+            raise ValueError('contact heat cumulative owner overflow')
+        # Commit exactly once, after full multi-contact preflight.
+        for key,q in planned.items():
+            if q>0:
+                node=self.thermal[key]
+                node.add_energy(q)
+                m.bodies[key].temperature=node.temp_k
+        m.contact_thermalized_j=next_total
+        for contact in contacts:
+            contact.heat_processed=True
+        self.world.log.extend(events)
+        return total
+
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject',
              ballistic_ccd=False):
         """Explicit operator splitting. Small dt advised for strong coupling."""
@@ -2134,6 +2226,8 @@ class CoupledSimulator:
             self._stage_last_failure=None
             self._stage_last_replay=(self.to_dict() if self._stage_capture_replay else None)
         native=self.world._native_runtime
+        if self.contact_heat_fractions and (native is not None or ballistic_ccd):
+            raise RuntimeError('contact heat requires CPU discrete impulse-resolved mechanics')
         if native_contact_mode not in ('reject','observe_only'):
             raise ValueError('native_contact_mode must be reject or observe_only')
         if native is not None:
@@ -2198,6 +2292,8 @@ class CoupledSimulator:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
+            if self.contact_heat_fractions:
+                self._run_stage('contact_heat',self._contact_heat_step,contacts,dt)
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
             if self.terrain_impact_params is not None:
                 self._run_stage('ground_excavation',self._terrain_contact_excavation,contacts)
@@ -2227,6 +2323,7 @@ class CoupledSimulator:
                     grazing_links=[link.to_dict() for link in self.grazing_links],
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
+            contact_heat_fractions=dict(sorted(self.contact_heat_fractions.items())),
             snow_heat_links=[l.to_dict() for l in self.snow_heat_links],
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
             water_origin_xy=self.water_origin_xy,
@@ -2270,6 +2367,8 @@ class CoupledSimulator:
                 raise ValueError('physical animal snapshot references missing identity')
         x.thermal={k:ThermalNode(**v) for k,v in d.get('thermal',{}).items()}
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
+        for body,fraction in d.get('contact_heat_fractions',{}).items():
+            x.register_contact_heat(body,fraction)
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
         if (x.world.terrain is not None and
             (x.world.terrain.sediment_layer is not None or
