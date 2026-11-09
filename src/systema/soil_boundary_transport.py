@@ -43,6 +43,7 @@ def _key(value: object) -> tuple[int, int]:
 def exchange_soil_region_boundaries(
     grids: Mapping[tuple[int, int], SoilWaterGrid],
     *, cell_pitch_m: float, duration_s: float,
+    trace_faces: bool = False,
 ) -> dict[str, float | int]:
     """Conservative synchronous exchange between existing active soil regions.
 
@@ -58,6 +59,8 @@ def exchange_soil_region_boundaries(
     Neither atmosphere nor vegetation nor regional scalar groundwater_m
     is changed: those reservoirs have separate owners.
     """
+    if type(trace_faces) is not bool:
+        raise ValueError('trace_faces must be boolean')
     if not isinstance(grids, Mapping) or not grids:
         raise ValueError('nonempty soil region mapping required')
     pitch = _finite(cell_pitch_m, 'cell pitch')
@@ -163,6 +166,7 @@ def exchange_soil_region_boundaries(
 
     staged = {k: v.copy() for k, v in old.items()}
     total_flow = 0.
+    directional = {} if trace_faces else None
     limited = 0
     for src, si, dst, di, raw in faces:
         scale = min(float(source_factor[src][si]), float(target_factor[dst][di]))
@@ -172,6 +176,8 @@ def exchange_soil_region_boundaries(
         staged[src][si] -= moved
         staged[dst][di] += moved
         total_flow += moved
+        if trace_faces and moved > 0:
+            directional.setdefault((src,dst),[]).append(moved)
 
     initial = math.fsum(float(v.sum()) for v in old.values())
     final = math.fsum(float(v.sum()) for v in staged.values())
@@ -183,6 +189,12 @@ def exchange_soil_region_boundaries(
         raise ArithmeticError('soil boundary mass or finite-capacity invariant violated')
     for k, grid in owners.items():
         grid.water_m3 = staged[k]
-    return dict(transferred_m3=total_flow, active_faces=len(faces),
+    report=dict(transferred_m3=total_flow, active_faces=len(faces),
                 limited_faces=limited, total_before_m3=initial,
                 total_after_m3=final)
+    if trace_faces:
+        report['face_transfers']=[
+            dict(source_region=list(src),target_region=list(dst),
+                 quantity=math.fsum(directional[(src,dst)]),unit='m3')
+            for src,dst in sorted(directional)]
+    return report
