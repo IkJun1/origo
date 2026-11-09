@@ -53,6 +53,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
         info = {
             "id": body.id,
             "position": [float(x) for x in body.position],
+            "velocity_m_s": [float(x) for x in body.velocity],
             "quaternion_wxyz": [float(x) for x in body.orientation],
             "radius_m": float(body.radius),
             "static": bool(body.static),
@@ -209,7 +210,8 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
         "grasps": grasps,
         "metadata": {
             "physical_voxel_meshes": True,
-            "visual_only_details": ["plant foliage", "animal silhouette", "ground grass"],
+            "visual_only_details": ["plant foliage", "animal silhouette", "ground grass",
+                                    "explorer humanoid appearance", "showcase scenery"],
             "note": "World coordinates/material labels are privileged observer data, not System C sensors.",
         },
     }
