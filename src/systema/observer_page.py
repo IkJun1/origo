@@ -120,6 +120,7 @@ var yaw=-0.91,pitch=.58,distance=46,pivot=[0,0,0],vertexData=[],waterData=[],buf
 var viewMode="observer",pressed=Object.create(null),jumpPending=false,frameWall=performance.now();
 var smoothHead=null,geometryRevision=0,gpuBatches=Object.create(null),serverQueue=Promise.resolve();
 var staticOpaque=[],staticWater=[],staticRevision=0,staticSignature=null;
+var staticAge=0;
 var $=function(id){return document.getElementById(id);};
 function error(e){$("error").textContent=String(e&&e.message||e||"오류");}
 function setStatus(){$("liveDot").className="dot"+(paused?"":" on");$("runStatus").textContent=paused?"일시정지":"재생 중";$("playButton").classList.toggle("active",!paused);$("pauseButton").classList.toggle("active",paused);}
@@ -391,7 +392,16 @@ async function refreshScene(){
  if(refreshing)return;
  refreshing=true;
  try{
- var result=await Promise.all([jsonGet("/api/scene3d"),jsonGet("/api/state")]);
+ var full=!latest||staticAge>=24;
+ var result=await Promise.all([
+   jsonGet(full?"/api/scene3d":"/api/scene3d?dynamic=1"),
+   jsonGet("/api/state")]);
+ if(!full && !result[0].terrain){
+   result[0].terrain=latest.terrain;
+   result[0].landscape=latest.landscape;
+ }
+ if(full)staticAge=0;
+ staticAge++;
  latest=result[0];report=result[1];build();render();
  $("clock").textContent=fmt(latest.time_s,2)+" s";
  $("daylight").textContent=report.weather?"기온 "+fmt(report.weather.ambient_k-273.15,1)+" °C":"환경 관찰 중";
@@ -419,6 +429,7 @@ $("fasterButton").addEventListener("click",function(){nudgeSpeed(1);});
 async function action(url,payload){
  try{
   await command(url,payload);
+  if(url==="/api/reset"||url==="/api/restore")staticAge=1e6;
   await refreshScene();
   $("error").textContent="";
  }catch(e){error(e);}
