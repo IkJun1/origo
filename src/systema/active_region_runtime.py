@@ -54,7 +54,8 @@ class ActiveRegionFieldWorld:
     def advance(self, seconds: float, *, physics_step: float = 1./120.,
                 local_transport: bool = False,
                 adaptive_boundary: bool = False,
-                max_boundary_substeps: int = 128) -> dict:
+                max_boundary_substeps: int = 128,
+                trace_face_ledger: bool = False) -> dict:
         """Atomically integrate World and owned region fields.
 
         Opt-in CFL adaptation halves a *whole coupled step* (local half,
@@ -72,7 +73,9 @@ class ActiveRegionFieldWorld:
             raise RuntimeError('native engine internals cannot be cloned atomically')
         if self.world._topology_guards or self.world._geometry_edit_guards:
             raise RuntimeError('live external ownership guards cannot be cloned atomically')
-        if type(local_transport) is not bool or type(adaptive_boundary) is not bool:
+        if (type(local_transport) is not bool or
+            type(adaptive_boundary) is not bool or
+            type(trace_face_ledger) is not bool):
             raise ValueError('transport switches must be boolean')
         if (type(max_boundary_substeps) is not int or
             not 1 <= max_boundary_substeps <= 4096):
@@ -104,13 +107,48 @@ class ActiveRegionFieldWorld:
             boundary=exchange_active_region_fields(
                 candidate.surface_tiles,candidate.soil_tiles,
                 candidate.heat_tiles,duration_s=dt,
-                gas_grids=candidate.gas_tiles)
+                gas_grids=candidate.gas_tiles,
+                trace_faces=trace_face_ledger)
             if local_transport and dt>0:
                 second_local=integrate_local_region_fields(
                     candidate.surface_tiles,candidate.soil_tiles,
                     candidate.heat_tiles,duration_s=dt/2.,
                     gas=candidate.gas_tiles)
+            begin_s=candidate.world.time
             candidate.world.advance(dt,physics_step=physics_step)
+            if trace_face_ledger:
+                # Provenance is lifted from the actual (already budget-audited)
+                # solver faces, not a new accounting owner. Every event is
+                # durably included in the candidate World checkpoint.
+                journal=[]
+                domains=[
+                    ('surface_water',boundary['water']['surface'],None),
+                    ('soil_water',boundary['water']['soil'],None),
+                    ('sensible_heat',boundary['heat'],None),
+                ]
+                if boundary.get('gas') is not None:
+                    domains.append(('gas_species',boundary['gas'],True))
+                for domain,report,is_gas in domains:
+                    for row in report.get('face_transfers',()):
+                        quantity=float(row['quantity'])
+                        if not math.isfinite(quantity) or quantity<=0:
+                            raise ArithmeticError('invalid physical regional face transfer')
+                        journal.append(dict(
+                            type='regional_flux_transfer',
+                            domain=domain,
+                            resource=(row['species'] if is_gas else
+                                      'sensible_heat' if domain=='sensible_heat'
+                                      else 'water'),
+                            source_region=list(row['source_region']),
+                            target_region=list(row['target_region']),
+                            quantity=quantity,unit=row['unit'],
+                            observed_interval_start_s=begin_s,
+                            observed_interval_end_s=candidate.world.time,
+                            time_precision='world_substep_bracket',
+                            derived_from='authoritative_conservative_face_solver'))
+                if len(journal)>2048:
+                    raise ValueError('physical face event journal exceeds 2048 events per step')
+                candidate.world.log.extend(journal)
             return boundary,first_local,second_local
 
         initial_time=self.world.time
