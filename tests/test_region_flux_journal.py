@@ -46,6 +46,14 @@ def inventory(sim):
              for name in ('O2','CO2')})
 
 
+def assert_inventory_equal(actual,expected):
+    assert actual['water']==pytest.approx(expected['water'],rel=2e-12)
+    assert actual['energy']==pytest.approx(expected['energy'],rel=2e-12)
+    for species in ('O2','CO2'):
+        assert actual['gas'][species]==pytest.approx(expected['gas'][species],
+                                                    rel=2e-12)
+
+
 def journal(sim):
     return [e for e in sim.world.log
             if e.get('type')=='regional_flux_transfer']
@@ -57,7 +65,7 @@ def test_opt_in_directional_solver_faces_equal_real_volume_energy_and_moles():
     result=exchange_active_region_fields(
         sim.surface_tiles,sim.soil_tiles,sim.heat_tiles,
         gas_grids=sim.gas_tiles,duration_s=.05,trace_faces=True)
-    assert inventory(sim)==pytest.approx(s0,rel=2e-12)
+    assert_inventory_equal(inventory(sim),s0)
     for domain,key,total in (
         (result['water']['surface'],'m3',
          result['water']['surface']['transferred_m3']),
@@ -120,7 +128,7 @@ def test_world_log_tracks_real_flux_source_target_species_and_time_bracket():
                   len(one['gas']['face_transfers']))
         assert len(actual)==expected
         assert all(e['observed_interval_end_s']==pytest.approx(end) for e in actual)
-    assert inventory(sim)==pytest.approx(before,rel=2e-12)
+    assert_inventory_equal(inventory(sim),before)
     snap=sim.to_dict()
     assert ActiveRegionFieldWorld.from_dict(snap).to_dict()==snap
     next_step=ActiveRegionFieldWorld.from_dict(snap)
