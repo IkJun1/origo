@@ -149,6 +149,8 @@ class Contact:
     relative_speed:float
     material_a:str|None=None
     material_b:str|None=None
+    dissipated_energy_j:float=0.
+    heat_processed:bool=False
 
 class Mechanics:
     def __init__(self,gravity=None,ground_z=0.,ground_material='soil'):
@@ -166,6 +168,7 @@ class Mechanics:
         self.gravity_work_j=0.0
         self.contact_dissipation_j=0.0
         self.contact_numerical_gain_j=0.0
+        self.contact_thermalized_j=0.0
         self.last_contacts:list[Contact]=[]
         self.voxel_shapes={} # registered by World; never serialized twice
         self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
@@ -298,8 +301,13 @@ class Mechanics:
             raise FloatingPointError('nonfinite contact kinetic energy')
         if change>=0:
             self.contact_dissipation_j+=change
-        else:
-            self.contact_numerical_gain_j+=-change
+            return change
+        self.contact_numerical_gain_j+=-change
+        return 0.
+
+    @property
+    def unresolved_contact_dissipation_j(self):
+        return max(0.,self.contact_dissipation_j-self.contact_thermalized_j)
 
     def angular_momentum(self,origin=(0.,0.,0.)):
         """Total orbital plus rigid spin angular momentum of dynamic bodies."""
@@ -507,9 +515,10 @@ class Mechanics:
                                    get_material(ground_material).friction)
                             before_collision=self._contact_kinetic(b)
                             impulse,speed=self._shape_impulse(b,None,-up,point,depth,.12,mu)
-                            self._audit_contact_energy(before_collision,b)
+                            loss=self._audit_contact_energy(before_collision,b)
                             self.last_contacts.append(Contact(b.id,None,impulse,point,up,
-                                                              speed,material,ground_material))
+                                                              speed,material,ground_material,
+                                                              dissipated_energy_j=loss))
                     else:
                         sample=self.terrain_sampler(float(b.position[0]),float(b.position[1]))
                         up=np.asarray(sample.normal,dtype=float)
@@ -522,9 +531,10 @@ class Mechanics:
                                    get_material(sample.material).friction)
                             before_collision=self._contact_kinetic(b)
                             impulse,speed=self._shape_impulse(b,None,-up,point,depth,.12,mu)
-                            self._audit_contact_energy(before_collision,b)
+                            loss=self._audit_contact_energy(before_collision,b)
                             self.last_contacts.append(Contact(b.id,None,impulse,point,up,
-                                                              speed,b.material,sample.material))
+                                                              speed,b.material,sample.material,
+                                                              dissipated_energy_j=loss))
                 elif b.id in self.voxel_shapes:
                     ground_hit=ground_contact(b,self.voxel_shapes[b.id],self.ground_z)
                     if ground_hit is not None:
@@ -535,8 +545,9 @@ class Mechanics:
                         friction=min(get_material(material).friction,get_material(self.ground_material).friction)
                         before_collision=self._contact_kinetic(b)
                         impulse,speed=self._shape_impulse(b,None,-v3(0,0,1),point,depth,.12,friction)
-                        self._audit_contact_energy(before_collision,b)
-                        self.last_contacts.append(Contact(b.id,None,impulse,point,v3(0,0,1),speed,material,self.ground_material))
+                        loss=self._audit_contact_energy(before_collision,b)
+                        self.last_contacts.append(Contact(b.id,None,impulse,point,v3(0,0,1),speed,material,self.ground_material,
+                                                          dissipated_energy_j=loss))
                 else:
                     penetration=(self.ground_z+b.radius)-b.position[2]
                     if penetration>0:
@@ -557,8 +568,9 @@ class Mechanics:
                                 fi=-friction*t
                                 b.velocity+=fi*b.inv_mass
                                 b.angular_velocity+=b.inv_inertia*np.cross(contact_r,fi)
-                        self._audit_contact_energy(before_collision,b)
-                        self.last_contacts.append(Contact(b.id,None,impulse,b.position-v3(0,0,b.radius),v3(0,0,1),-vn))
+                        loss=self._audit_contact_energy(before_collision,b)
+                        self.last_contacts.append(Contact(b.id,None,impulse,b.position-v3(0,0,b.radius),v3(0,0,1),-vn,
+                                                          dissipated_energy_j=loss))
             for a,b in self.broadphase(self.bodies.values()):
                 shape_a=self.voxel_shapes.get(a.id)
                 shape_b=self.voxel_shapes.get(b.id)
@@ -578,8 +590,9 @@ class Mechanics:
                     mu=min(get_material(material_a).friction,get_material(material_b).friction)
                     before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
                     impulse,speed=self._shape_impulse(a,b,n,point,depth,e,mu)
-                    self._audit_contact_energy(before_collision,a,b)
-                    self.last_contacts.append(Contact(a.id,b.id,impulse,point,n,speed,material_a,material_b))
+                    loss=self._audit_contact_energy(before_collision,a,b)
+                    self.last_contacts.append(Contact(a.id,b.id,impulse,point,n,speed,material_a,material_b,
+                                                          dissipated_energy_j=loss))
                     continue
                 r=b.position-a.position; dist=np.linalg.norm(r)
                 penetration=a.radius+b.radius-dist
@@ -595,14 +608,16 @@ class Mechanics:
                 f=min(get_material(a.material).friction,get_material(b.material).friction)
                 before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
                 imp=self._collision(a,b,n,e,f)
-                self._audit_contact_energy(before_collision,a,b)
-                self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel))
+                loss=self._audit_contact_energy(before_collision,a,b)
+                self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel,
+                                                  dissipated_energy_j=loss))
         return self.last_contacts
     def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j,
             external_load_work_j=self.external_load_work_j,
             gravity_work_j=self.gravity_work_j,
             contact_dissipation_j=self.contact_dissipation_j,
-            contact_numerical_gain_j=self.contact_numerical_gain_j)
+            contact_numerical_gain_j=self.contact_numerical_gain_j,
+            contact_thermalized_j=self.contact_thermalized_j)
     @classmethod
     def from_dict(cls,data):
         x=cls(data.get('gravity',[0,0,-G]),data['ground_z'],data.get('ground_material','soil'))
@@ -624,4 +639,10 @@ class Mechanics:
             if not math.isfinite(value) or value<0:
                 raise ValueError('invalid contact kinetic energy owner')
             setattr(x,key,value)
+        x.contact_thermalized_j=float(data.get('contact_thermalized_j',0.))
+        if (not math.isfinite(x.contact_thermalized_j) or
+            x.contact_thermalized_j<0 or
+            x.contact_thermalized_j>x.contact_dissipation_j+
+                max(1e-10,1e-12*x.contact_dissipation_j)):
+            raise ValueError('invalid thermalized contact energy owner')
         return x
