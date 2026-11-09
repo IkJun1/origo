@@ -150,25 +150,33 @@ class GasSpeciesField3D:
         return field, n
 
     def step(self, flow: IncompressibleMAC3D, seconds):
-        """Transport each gas, conserving each species inside a zero-flux box.
+        """Atomically move all species in a prescribed conservative MAC flow.
 
-        Advection is first-order upwind; diffusion is finite-volume explicit.
-        Operator split is first-order, and the MAC velocity is externally owned.
+        Donor-cell 3D advection and explicit Fickian diffusion are performed
+        against private arrays; no species is committed if another species
+        fails to conserve or violates the finite/positivity constraints.
+        Flow velocity is read-only. This is passive one-way flow coupling.
         """
-        if not isinstance(flow, IncompressibleMAC3D) or flow.shape != self.shape or not np.isclose(flow.dx, self.dx, atol=0, rtol=1e-12):
+        if (not isinstance(flow,IncompressibleMAC3D) or
+            flow.shape!=self.shape or
+            not np.isclose(flow.dx,self.dx,atol=0,rtol=1e-12)):
             raise ValueError('gas field must share MAC flow shape and pitch')
-        if not np.isfinite(seconds) or seconds <= 0:
+        if isinstance(seconds,(bool,np.bool_)) or not np.isfinite(seconds) or seconds<=0:
             raise ValueError('gas transport time must be positive')
-        total_substeps = 0
-        for name, field in self.concentrations.items():
-            advected, advection_steps = flow.advect_density(field, seconds)
-            mixed, diffusion_steps = self._diffuse(advected, seconds)
-            if np.any(mixed < 0):
-                # Roundoff at the scale of machine epsilon is allowed; loss of
-                # positivity beyond that is detected in _diffuse.
-                raise FloatingPointError('gas field is not nonnegative')
-            self.concentrations[name] = mixed
-            total_substeps += advection_steps + diffusion_steps
+        total_substeps=0
+        staged={}
+        for name,field in sorted(self.concentrations.items()):
+            initial=float(np.sum(field)*self.cell_volume_m3)
+            advected,advection_steps=flow.advect_density(field,seconds)
+            mixed,diffusion_steps=self._diffuse(advected,seconds)
+            final=float(np.sum(mixed)*self.cell_volume_m3)
+            if (not np.isfinite(mixed).all() or np.any(mixed<0) or
+                not np.isfinite(initial) or not np.isfinite(final) or
+                not math.isclose(initial,final,rel_tol=2e-12,abs_tol=1e-11)):
+                raise ArithmeticError('3D passive gas advection/diffusion violated molecular conservation or positivity')
+            staged[name]=mixed
+            total_substeps+=advection_steps+diffusion_steps
+        self.concentrations.update(staged)
         return total_substeps
 
     def to_dict(self):
