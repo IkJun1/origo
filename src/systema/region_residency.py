@@ -435,7 +435,9 @@ class PagedRegionFieldWorld:
                 thermal_buoyancy: bool = False,
                 buoyancy_reference_k: float = 300.,
                 wind_heat_exchange: bool = False,
-                wind_heat_reference_k: float = 300.) -> dict:
+                wind_heat_reference_k: float = 300.,
+                water_vapor_phase: bool = False,
+                phase_relaxation_s_inv: float = .5) -> dict:
         """Atomically integrate all potentially changing regional inventories.
 
         By default materialize every archived tile and reproduce the original
@@ -452,8 +454,11 @@ class PagedRegionFieldWorld:
             type(trace_face_ledger) is not bool or
             type(gas_heat_advection) is not bool or
             type(thermal_buoyancy) is not bool or
-            type(wind_heat_exchange) is not bool):
+            type(wind_heat_exchange) is not bool or
+            type(water_vapor_phase) is not bool):
             raise ValueError('transport, trace and adaptive boundary switches must be bool')
+        if cull_zero_flux and water_vapor_phase:
+            raise ValueError('phase changes cannot be skipped by zero-face culling')
         if cull_zero_flux and gas_heat_advection:
             raise ValueError('gas heat advection is incompatible with zero-face culling')
         if cull_zero_flux and self.runtime.wind_faces:
@@ -495,7 +500,9 @@ class PagedRegionFieldWorld:
             thermal_buoyancy=thermal_buoyancy,
             buoyancy_reference_k=buoyancy_reference_k,
             wind_heat_exchange=wind_heat_exchange,
-            wind_heat_reference_k=wind_heat_reference_k)
+            wind_heat_reference_k=wind_heat_reference_k,
+            water_vapor_phase=water_vapor_phase,
+            phase_relaxation_s_inv=phase_relaxation_s_inv)
         # A body may cross a 128 m region boundary *during* this physics
         # step. The destination becomes resident before fields are repacked.
         protected_after=candidate._occupied_body_regions()
