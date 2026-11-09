@@ -29,6 +29,13 @@ header h1{font-size:22px;letter-spacing:-.045em;margin:3px 0;font-weight:670}
 .keyHelp kbd{display:inline-block;border:1px solid #678a77;border-radius:4px;padding:0 4px;background:#28473b;font-family:inherit}
 .proxyTag{color:#ffd3a5;font-size:10px}
 @media(max-width:900px){.keyHelp{left:12px;bottom:142px;font-size:10px;padding:8px}}
+.touchControls{display:none;position:absolute;left:18px;right:18px;bottom:162px;align-items:end;justify-content:space-between;pointer-events:none;z-index:4}
+.touchStick{width:114px;height:114px;border:1px solid #d7ffe177;border-radius:50%;background:#0a2b2388;pointer-events:auto;touch-action:none;position:relative}
+.touchStick i{position:absolute;left:35px;top:35px;width:43px;height:43px;border-radius:50%;background:#b7efc7aa;box-shadow:0 0 12px #0b332c;pointer-events:none}
+.touchActions{display:flex;gap:9px;pointer-events:auto;align-items:end}
+.touchActions button{width:61px;height:61px;border-radius:50%;border:1px solid #bde9cc80;background:#173d33b8;color:#f5fff6;font-size:14px;font-weight:700;touch-action:manipulation}
+@media(pointer:coarse){.characterMode .touchControls{display:flex}.characterMode .keyHelp{display:none}}
+
 .viewportTop{position:absolute;top:20px;left:22px;right:22px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
 .tag{background:#102a28d9;border:1px solid #ffffff20;backdrop-filter:blur(10px);padding:10px 13px;border-radius:9px;color:#d8e8dc;font-size:12px}
 .tag strong{color:#fff;font-size:14px}.tag em{font-style:normal;color:#9fd3b0}
@@ -67,6 +74,10 @@ details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;backgrou
 <canvas id="world" aria-label="지형과 물체를 회전하여 관찰하는 3차원 시뮬레이션 화면"></canvas>
 <div class="viewportTop"><div class="tag"><strong>3D WORLD · <span id="viewModeName">OBSERVER</span></strong><div class="micro" id="viewportHelp">드래그: 회전 · 스크롤: 확대/축소</div><div class="proxyTag">산·숲·강·동굴의 배경 장식은 시각 프록시</div></div><div class="modeBar"><button id="viewSwitch" title="F 키로 관찰자/캐릭터 전환">F · 캐릭터 시점</button><div class="tag">세계 시간<br><strong id="clock">0.00 s</strong><br><em id="daylight">기온 계산 중</em></div></div></div>
 <div class="crosshair" aria-hidden="true"></div>
+<div id="touchControls" class="touchControls" aria-label="터치 조작">
+ <div id="touchStick" class="touchStick" aria-label="이동 조이스틱"><i id="touchKnob"></i></div>
+ <div class="touchActions"><button id="touchInteract" aria-label="근처 물체 밀기">밀기</button><button id="touchJump" aria-label="점프">점프</button></div>
+</div>
 <div class="keyHelp" id="keyHelp"><kbd>마우스</kbd> 회전 · <kbd>W A S D</kbd> 이동 · <kbd>F</kbd> 시점 전환 · <kbd>E</kbd> 가까운 물체 밀기 · <kbd>Space</kbd> 점프</div>
 <div class="fallback" id="fallback"><p>이 브라우저에서는 WebGL을 사용할 수 없어 RGB 센서 화면으로 표시합니다.</p><img id="camera" alt="실제 월드 RGB 카메라 관찰 화면"></div>
 <div class="bottom">
@@ -121,6 +132,7 @@ var viewMode="observer",pressed=Object.create(null),jumpPending=false,frameWall=
 var smoothHead=null,geometryRevision=0,gpuBatches=Object.create(null),serverQueue=Promise.resolve();
 var staticOpaque=[],staticWater=[],staticRevision=0,staticSignature=null;
 var staticAge=0;
+var stickAxis=[0,0];
 var $=function(id){return document.getElementById(id);};
 function error(e){$("error").textContent=String(e&&e.message||e||"오류");}
 function setStatus(){$("liveDot").className="dot"+(paused?"":" on");$("runStatus").textContent=paused?"일시정지":"재생 중";$("playButton").classList.toggle("active",!paused);$("pauseButton").classList.toggle("active",paused);}
@@ -494,6 +506,7 @@ function switchView(){
   $("viewportHelp").textContent="드래그: 자유 회전 · WASD: 시점 이동";
   $("playHint").textContent="재생 중에도 물체를 조작할 수 있습니다. 관찰자 이동은 월드 시간을 변경하지 않습니다.";
   Object.keys(pressed).forEach(function(k){pressed[k]=false;});
+  releaseStick();
  }
  build();render();
 }
@@ -502,12 +515,41 @@ $("viewSwitch").addEventListener("click",switchView);
 function movement(){
  var forward=[-Math.cos(yaw),-Math.sin(yaw)];
  var right=[-forward[1],forward[0]];
- var x=(pressed["KeyW"]?1:0)-(pressed["KeyS"]?1:0);
- var y=(pressed["KeyD"]?1:0)-(pressed["KeyA"]?1:0);
+ var x=(pressed["KeyW"]?1:0)-(pressed["KeyS"]?1:0)-stickAxis[1];
+ var y=(pressed["KeyD"]?1:0)-(pressed["KeyA"]?1:0)+stickAxis[0];
  var direction=[forward[0]*x+right[0]*y,forward[1]*x+right[1]*y];
  var length=Math.hypot(direction[0],direction[1]);
  return length>1e-8?direction.map(function(v){return v/Math.max(1,length);}):[0,0];
 }
+// Pointer-driven virtual stick is available only on touch-capable clients.
+var touchStick=$("touchStick"),touchKnob=$("touchKnob"),stickPointer=null;
+function updateStick(e){
+ var box=touchStick.getBoundingClientRect();
+ var x=(e.clientX-(box.left+box.width/2))/(box.width*.42);
+ var y=(e.clientY-(box.top+box.height/2))/(box.height*.42);
+ var magnitude=Math.hypot(x,y);
+ if(magnitude>1){x/=magnitude;y/=magnitude;}
+ stickAxis=[x,y];
+ touchKnob.style.transform="translate("+Math.round(x*36)+"px,"+Math.round(y*36)+"px)";
+}
+function releaseStick(e){
+ if(stickPointer!==null&&(e===undefined||e.pointerId===stickPointer)){
+  stickPointer=null;stickAxis=[0,0];touchKnob.style.transform="";
+ }
+}
+touchStick.addEventListener("pointerdown",function(e){
+ e.preventDefault();stickPointer=e.pointerId;
+ touchStick.setPointerCapture(e.pointerId);updateStick(e);
+ if(paused)play();
+});
+touchStick.addEventListener("pointermove",function(e){
+ if(e.pointerId===stickPointer){e.preventDefault();updateStick(e);}
+});
+touchStick.addEventListener("pointerup",releaseStick);
+touchStick.addEventListener("pointercancel",releaseStick);
+$("touchInteract").addEventListener("click",interact);
+$("touchJump").addEventListener("click",function(){jumpPending=true;if(paused)play();});
+
 function explorerBody(){
  if(!latest||!latest.explorer_id)return null;
  return latest.bodies.find(function(b){return b.id===latest.explorer_id;})||null;
@@ -559,7 +601,7 @@ window.addEventListener("blur",function(){
 var dragging=false,start=[0,0];
 canvas.addEventListener("pointerdown",function(e){
  dragging=true;start=[e.clientX,e.clientY];
- if(viewMode==="character"&&canvas.requestPointerLock){
+ if(viewMode==="character"&&e.pointerType!=="touch"&&canvas.requestPointerLock){
   canvas.requestPointerLock();
  }else canvas.setPointerCapture(e.pointerId);
 });
