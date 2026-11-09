@@ -21,6 +21,7 @@ from .fluids import SurfaceWater
 from .gas_transport import GasSpeciesField3D
 from .world import World
 from .inter_region_wind import RegionalWindFace,exchange_wind_gas_region_boundaries
+from .inter_region_wind_heat import exchange_wind_heat_region_boundaries
 
 
 class ActiveRegionFieldWorld:
@@ -71,7 +72,8 @@ class ActiveRegionFieldWorld:
                 trace_face_ledger: bool = False,
                 gas_heat_advection: bool = False,
                 thermal_buoyancy: bool = False,
-                buoyancy_reference_k: float = 300.) -> dict:
+                buoyancy_reference_k: float = 300.,
+                wind_heat_exchange: bool = False) -> dict:
         """Atomically integrate World and owned region fields.
 
         Opt-in CFL adaptation halves a *whole coupled step* (local half,
@@ -93,8 +95,11 @@ class ActiveRegionFieldWorld:
             type(adaptive_boundary) is not bool or
             type(trace_face_ledger) is not bool or
             type(gas_heat_advection) is not bool or
-            type(thermal_buoyancy) is not bool):
+            type(thermal_buoyancy) is not bool or
+            type(wind_heat_exchange) is not bool):
             raise ValueError('transport switches must be boolean')
+        if wind_heat_exchange and not self.wind_faces:
+            raise ValueError('wind heat exchange requires registered wind face owners')
         if thermal_buoyancy and not gas_heat_advection:
             raise ValueError('thermal buoyancy requires gas_heat_advection=True')
         if gas_heat_advection and not local_transport:
@@ -137,12 +142,18 @@ class ActiveRegionFieldWorld:
                 gas_grids=candidate.gas_tiles,
                 trace_faces=trace_face_ledger)
             if candidate.wind_faces:
-                # The physical tracer stock is the EXISTING gas-cell owner.
-                # Wind is prescribed, coarse-volume-balanced boundary data;
-                # it does not invent a second atmospheric inventory/clock.
+                # These are independent, actual molecule and thermal owners.
+                # All changes stay in the provisional World candidate.
                 boundary['wind_gas']=exchange_wind_gas_region_boundaries(
                     candidate.gas_tiles,candidate.wind_faces,
                     duration_s=dt,trace_faces=trace_face_ledger)
+                if wind_heat_exchange:
+                    # Symmetric heat mixing, NOT pressure-resolved enthalpy
+                    # advection. Equal temperature fields stay identical.
+                    boundary['wind_heat']=exchange_wind_heat_region_boundaries(
+                        candidate.heat_tiles,candidate.wind_faces,
+                        duration_s=dt,trace_faces=trace_face_ledger,
+                        gas_grids=candidate.gas_tiles)
             if local_transport and dt>0:
                 second_local=integrate_local_region_fields(
                     candidate.surface_tiles,candidate.soil_tiles,
@@ -168,6 +179,9 @@ class ActiveRegionFieldWorld:
                 if boundary.get('wind_gas') is not None:
                     domains.append(('wind_gas_species',
                                     boundary['wind_gas'],True))
+                if boundary.get('wind_heat') is not None:
+                    domains.append(('wind_heat_exchange',
+                                    boundary['wind_heat'],None))
                 for domain,report,is_gas in domains:
                     for row in report.get('face_transfers',()):
                         quantity=float(row['quantity'])
@@ -177,7 +191,8 @@ class ActiveRegionFieldWorld:
                             type='regional_flux_transfer',
                             domain=domain,
                             resource=(row['species'] if is_gas else
-                                      'sensible_heat' if domain=='sensible_heat'
+                                      'sensible_heat' if domain in
+                                      ('sensible_heat','wind_heat_exchange')
                                       else 'water'),
                             source_region=list(row['source_region']),
                             target_region=list(row['target_region']),
@@ -188,6 +203,8 @@ class ActiveRegionFieldWorld:
                             derived_from=(
                                 'prescribed_balanced_wind_face_solver'
                                 if domain=='wind_gas_species'
+                                else 'wind_speed_dependent_heat_exchange_closure'
+                                if domain=='wind_heat_exchange'
                                 else 'authoritative_conservative_face_solver')))
                 if len(journal)>2048:
                     raise ValueError('physical face event journal exceeds 2048 events per step')
@@ -263,6 +280,10 @@ class ActiveRegionFieldWorld:
                     for name in sorted({n for r in boundaries
                         for n in (r.get('wind_gas') or {}).get(
                             'transported_moles',{})})}
+            if wind_heat_exchange:
+                total_flux['wind_sensible_heat_j']=math.fsum(
+                    r['wind_heat']['energy_transferred_j']
+                    for r in boundaries)
             report['adaptive_boundary']=dict(
                 requested_duration_s=requested,
                 substeps=divisions,

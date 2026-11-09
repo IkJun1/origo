@@ -122,6 +122,7 @@ def main():
         ('gas_heat_advection', [sys.executable, 'scripts/validate_gas_heat_advection.py'], 180),
         ('thermal_buoyancy', [sys.executable, 'scripts/validate_thermal_buoyancy.py'], 180),
         ('inter_region_wind', [sys.executable, 'scripts/validate_inter_region_wind.py'], 180),
+        ('wind_heat_exchange', [sys.executable, 'scripts/validate_wind_heat_exchange.py'], 180),
         ('scenarios', [sys.executable, '-m', 'systema', 'scenarios'], 180),
         ('agent', [sys.executable, '-m', 'systema', 'agent-demo', '--steps', '100'], 120),
     ]
