@@ -109,7 +109,30 @@ def test_full_multiphysics_3d_flow_flux_journal_and_disk_clock(tmp_path):
     assert disk.read_region((0,0))['fields']['gas']['flow'] is not None
 
     restored=DiskBackedRegionWorld.load(disk.root)
-    assert restored.materialized_snapshot()==reference.to_dict()
+    restored_snapshot=restored.materialized_snapshot()
+    baseline=reference.to_dict()
+    if restored_snapshot!=baseline:
+        for top in baseline:
+            if restored_snapshot[top]!=baseline[top]:
+                if isinstance(baseline[top],dict):
+                    for section in baseline[top]:
+                        if restored_snapshot[top].get(section)!=baseline[top][section]:
+                            if section=='log':
+                                a=restored_snapshot[top][section]
+                                b=baseline[top][section]
+                                difference=next(
+                                    (i for i,(x,y) in enumerate(zip(a,b)) if x!=y),
+                                    None)
+                                raise AssertionError(
+                                    f'reloaded World.log mismatch: lengths {len(a)}/{len(b)}, '
+                                    f'first index {difference}, '
+                                    f'actual {a[difference] if difference is not None else None}, '
+                                    f'expected {b[difference] if difference is not None else None}')
+                            raise AssertionError(
+                                f'reloaded World.{section} mismatch: '
+                                f'actual {str(restored_snapshot[top][section])[:1000]}, '
+                                f'expected {str(baseline[top][section])[:1000]}')
+                raise AssertionError(f'reloaded {top} mismatch')
     result2=restored.advance(
         .1,local_transport=True,adaptive_boundary=True,
         trace_face_ledger=True)
