@@ -103,16 +103,47 @@ System B = Human Body, System C = Human Intelligence.
 - macOS ARM64 / Python 3.13.5의 full 프로필: 실행 81개 성공,
   미설치 전문 엔진 9개 skipped, pytest 1013개 성공.
   로컬 진단: `verification_results/verification_results_20261109T132213Z.zip`.
-- **다음 실제 구현:** TetModel의 고정면 반력·지지 모멘트를 계측하고
-  외력과의 평형을 검사한다. 이후 World 물체의 실제 접촉 하중을 FEM
+- 고정면 반력·지지 모멘트 계측은 아래 작업 C에서 추가했다.
+  **다음 실제 구현:** World 물체의 실제 접촉 하중을 FEM
   경계로 전달하는 소유권·좌표·시간 계약을 설계한다. 정적 변형 모델을
   강체 적분기와 중복 적분하거나 변형 전 메시를 계속 충돌체로 쓰지 않는다.
 - 구조물의 실제 가공·접합·파손, 실측 물성 교정 및 전체 열역학 장부는
   여전히 미완료다. 정식 게이트/EXP 승인은 추가하지 않았다.
 
+## 작업 C — 정적 지지 반력 (구현 전 계약)
+
+- 소유자: TetModel의 기준 좌표와 FEMResult의 정적 해. 기존 노드 하중 [N]과
+  강성 [N/m]에서 고정 자유도의 `K*u-f`를 지지 반력 [N]으로 계산한다.
+  자유 노드 반력은 0이며 기존 해·물리 상태를 변경하지 않는다.
+- DamageableTetMesh도 현재 손상 강성을 사용해 같은 의미의 결과를 낸다.
+  강체 충격량 [N·s] 또는 열원 [J]으로 해석하지 않는다.
+- 사전 기준: 합력/원점 기준 모멘트 잔차 <=1e-9 N / N·m (단위 시험),
+  순수 굽힘 기준 실험은 <=1e-10 N / N·m. 외부 하중이 고정 노드에
+  가해지는 경우도 포함한다. 기존 변위·응력·에너지와 모델 상태는 그대로다.
+- 반력은 World에 자동 적용하지 않는다. 실제 접촉→변형→충돌 형상 변경과
+  지지 물체의 양방향 동역학 연결은 다음 작업이다.
+
+### 작업 C 결과
+
+- TetModel.solve와 손상 모델의 탄성 해가 `FEMResult.reaction_forces`
+  (N, 지지가 고체에 가하는 힘)를 제공한다. 이전 3인자 FEMResult 생성은
+  호환되며 이 경우 반력은 None이다. 자유 노드 반력은 정확히 0이다.
+- 고정점의 비유한 하중과 비유한 E도 거부한다. 편심 하중·고정점 외력·
+  완전 구속·손상 강성의 합력/모멘트 검사는 `tests/test_fem_reactions.py`.
+- 기존 굽힘 해석해 오차는 그대로 유지된다. 0.025 m에서 반력 포함
+  합력 잔차 1.61e-11 N, 모멘트 잔차 1.30e-11 N·m다.
+- 다음 단계는 검증된 3D 접촉 하중→FEM 경계 분배 및 형상 revision 동기화다.
+  접촉당 힘/충격량의 시간 구간을 명시하고 에너지·운동량을 중복 적용하지 않는다.
+- 최종 로컬 검증: pytest 1019건 성공, full 프로필 81작업 성공/
+  네이티브 9작업 skipped, SA-1.0 무결성 및 Node 모의 관찰자 성공.
+  `verification_results/verification_results_20261109T132549Z.zip`에 로그·환경을
+  보존했다. 코드 커밋 직전 작업 트리에서 실행했으므로 ZIP의 git_commit은
+  직전 커밋을 가리킨다. 최종 커밋은 `git log`/PR에서 확인하고 CI 재검증한다.
+
 ## Git/CI 인계
 
 - 첫 기능 커밋 `1abf03f`를 `fix/finite-physics-inputs`에 푸시했다.
+- 두 번째 기능 커밋 `66e2b31`: 해석해 기준·세분화 실패/성공 측정값·검증기 연동.
   PR: https://github.com/IkJun1/world-simulator/pull/13
 - GitHub CI는 코드 실행 전 계정 결제/사용 한도 문제로 시작되지 않았다.
   https://github.com/IkJun1/world-simulator/actions/runs/42624406716

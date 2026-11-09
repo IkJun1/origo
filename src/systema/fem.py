@@ -42,7 +42,7 @@ class TetModel:
 
     @staticmethod
     def elasticity(E,nu):
-        if E<=0 or not -1<nu<.5:raise ValueError('invalid elastic constants')
+        if not np.isfinite(E) or E<=0 or not -1<nu<.5:raise ValueError('invalid elastic constants')
         lam=E*nu/((1+nu)*(1-2*nu));mu=E/(2*(1+nu))
         d=np.zeros((6,6))
         d[:3,:3]=lam;d[0,0]+=2*mu;d[1,1]+=2*mu;d[2,2]+=2*mu
@@ -82,7 +82,7 @@ class TetModel:
         """
         n=len(self.xyz)
         force=np.asarray(forces,dtype=float)
-        if force.shape!=(n,3):raise ValueError('forces shape must be Nx3')
+        if force.shape!=(n,3) or not np.isfinite(force).all():raise ValueError('forces must be finite Nx3')
         fixed=np.unique(np.array([3*i+j for i in fixed_nodes for j in range(3)],dtype=int))
         if not len(fixed):raise ValueError('at least one fixed node needed')
         free=np.setdiff1d(np.arange(n*3),fixed)
@@ -100,7 +100,9 @@ class TetModel:
             strain=b@u[ids]
             sigma[ti]=D@strain
             strain_energy+=.5*vol*strain@D@strain
-        return FEMResult(u.reshape((-1,3)),sigma,float(strain_energy))
+        reaction=np.zeros(3*n)
+        reaction[fixed]=(k@u-force.ravel())[fixed]
+        return FEMResult(u.reshape((-1,3)),sigma,float(strain_energy),reaction.reshape((-1,3)))
     def failure_mask(self,result,critical_tensile_pa):
         """Maximum principal stress tensile failure. No crack extension solved."""
         return (result.max_principal_stress()>critical_tensile_pa)&self.active
@@ -115,6 +117,7 @@ class FEMResult:
     displacement:np.ndarray
     stress:np.ndarray
     strain_energy_j:float
+    reaction_forces:np.ndarray|None=None  # N, support-on-solid forces at fixed nodes only
     def max_principal_stress(self):
         s=self.stress
         t=np.zeros((len(s),3,3))

@@ -52,15 +52,21 @@ def solve_case(cells, bending):
     force_error=float(np.linalg.norm(force-target_force))
     moment_error=float(np.linalg.norm(moment-target_moment))
     work_error=abs(float(np.sum(forces*result.displacement))/2.-result.strain_energy_j)
+    balance=forces+result.reaction_forces
+    support_force_error=float(np.linalg.norm(balance.sum(axis=0)))
+    support_moment_error=float(np.linalg.norm(np.cross(model.xyz,balance).sum(axis=0)))
     record=dict(cell_m=pitch,elements=len(model.tets),nodes=len(model.xyz),
                 displacement_m=displacement,reference_displacement_m=exact_displacement,
                 displacement_relative_error=abs(displacement/exact_displacement-1.),
                 strain_energy_j=result.strain_energy_j,reference_energy_j=exact_energy,
                 energy_relative_error=abs(result.strain_energy_j/exact_energy-1.),
                 force_residual_n=force_error,moment_residual_n_m=moment_error,
+                support_force_residual_n=support_force_error,
+                support_moment_residual_n_m=support_moment_error,
                 work_energy_residual_j=work_error)
     if (not all(math.isfinite(v) for v in record.values()) or
-        force_error>1e-12 or moment_error>1e-12 or work_error>1e-10):
+        force_error>1e-12 or moment_error>1e-12 or work_error>1e-10 or
+        support_force_error>1e-10 or support_moment_error>1e-10):
         raise AssertionError(f'load/work balance failed: {record}')
     if not bending and max(record['displacement_relative_error'],record['energy_relative_error'])>1e-10:
         raise AssertionError(f'axial analytical patch failed: {record}')
@@ -82,6 +88,7 @@ def run():
                                 young_pa=1e9,poisson=0.,moment_n_m=1.),
                 thresholds=dict(finest_relative_error=.10,force_residual_n=1e-12,
                                 moment_residual_n_m=1e-12,work_energy_residual_j=1e-10,
+                                support_force_residual_n=1e-10,support_moment_residual_n_m=1e-10,
                                 axial_relative_error=1e-10),
                 bending=bending,axial=axial,
                 scope='Synthetic homogeneous linear elasticity; no contact, fracture, '

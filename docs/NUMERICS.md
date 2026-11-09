@@ -15,6 +15,10 @@
 
 ## 사면체 FEM
 
+- TetModel.solve/손상 탄성 해의 `FEMResult.reaction_forces`는 고정
+  자유도의 `K*u-f` [N]이며 자유 노드는 0이다. 외력 합력과 모멘트의
+  반대 방향으로 작용하는 지지 반력으로, 접촉 충격량이나 동적 접합이 아니다.
+
 - `scripts/validate_structural.py`는 nu=0, E=1e9 Pa인 합성 재료의
   1×0.2×0.2 m 보에 순수 끝단 모멘트 1 N·m를 일관 절점하중으로 가한다.
   3D 선형탄성 해석해와 비교했을 때 끝면 평균 변위 오차는
