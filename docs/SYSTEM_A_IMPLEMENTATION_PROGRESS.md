@@ -34,6 +34,7 @@
 
 **W03** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
 - [x] **부분 구현·검증:** 시간 입력 안전성·조작 이력의 결정론적 재생 — `tests/test_prototype_timeline.py`
+- [x] **부분 구현·검증:** 강체/지역 등록 순서와 독립적으로 동일한 직렬화 물리 상태를 비교하는 진단용 SHA-256 해시 — `tests/test_state_digest.py` (엄격 replay hash는 그대로 유지; 미래 적분 순서 독립성을 주장하지 않음)
 - [x] **부분 구현·검증:** CPU World 단일 시계에서 활성 지역 물·열·선택적 기체 상태/강체를 공동 전진·저장·재시작 — `tests/test_active_region_runtime.py`
 - [x] **부분 구현·검증:** 지역 내부 반 스텝–경계 전 스텝–내부 반 스텝 연산자 분할과 World 시간 동시 커밋 — `tests/test_local_region_fields.py`
 - [x] **부분 구현·검증:** 경계 수송의 CFL 초과 시 물·열·기체·CPU 강체/World 시간을 원자적으로 더 작은 시간 간격으로 나누어 안정성 재검증 및 재시작 — `tests/test_adaptive_region_integrator.py`
@@ -437,3 +438,11 @@
 - `world.py`: 현재 강체가 논리 64×64 청크 영역 밖으로 나가거나 다시 들어올 때 `body_world_boundary_transition` 사건과 `boundary_kind=exit/entry`를 기록한다. 불명인 외부 지역은 JSON null이며 실제 시간 서브스텝 구간을 가진다.
 - `tests/test_world_region_crossing_events.py`: 이탈, 재진입, 처음부터 외부에 있던 강체의 진입, 스냅샷 재생, 정상 내부 통과에서 유령 경계 사건이 없는지 확인한다.
 - **한계:** 공간적 경계는 열린 정책이며 충돌벽/반사/중력 에너지 정산이나 외부 지역의 물리적 소유권은 구현하지 않는다. 끝점 둘 다 외부인 경우 중간의 내부 경유는 알 수 없다. W01/W04 최종 게이트 미승인.
+
+
+## 진행 기록 — v0.95 W03 상태 동일성 진단용 정규화 해시
+
+- `state_digest.py`: `World.to_dict()` 물리 스냅샷에서 본체 ID와 지역 좌표의 등록 순서만 정규화한 SHA-256 제공. 사건·관절·그리퍼 순서는 물리적으로 의미가 있을 수 있으므로 유지한다. 중복/누락 ID는 검사한다.
+- `world.py`: `canonical_state_digest()` 진단 메서드 제공. 기존 `PrototypeTimeline.fingerprint`의 tamper-evident exact checkpoint 해시는 **변경하지 않는다**.
+- `tests/test_state_digest.py`: 독립 강체 및 지역 생성 순서 변경에도 같은 실제 상태 비교, 개별 물리값 변화 탐지, 시간 순서 사건 해시 차이, 스냅샷 불변·재시작 검증.
+- **한계:** 이후 접촉/제약의 적분 순서가 달라도 미래 상태가 같다는 보증이 아니다. 독립 실험의 진단용이며 W03 최종 수치 재현성 게이트 미승인.
