@@ -42,6 +42,17 @@ class Body:
             self.orientation/=norm
         self.force=np.array(self.force,dtype=float)
         self.torque=np.array(self.torque,dtype=float)
+        # Reject corrupt external/snapshot state before it enters integration.
+        for name in ('position','velocity','angular_velocity','force','torque'):
+            value=getattr(self,name)
+            if value.shape!=(3,) or not np.isfinite(value).all():
+                raise ValueError(f'{name} must be a finite XYZ vector')
+        for name in ('charge','temperature'):
+            value=getattr(self,name)
+            if isinstance(value,(bool,np.bool_)) or not isinstance(value,(int,float,np.number)) or not math.isfinite(float(value)):
+                raise ValueError(f'{name} must be finite')
+        if self.temperature<=0:
+            raise ValueError('temperature must be above absolute zero')
         if self.inertia_local is not None:
             self.inertia_local=np.array(self.inertia_local,dtype=float)
             if (self.inertia_local.shape!=(3,3) or not np.isfinite(self.inertia_local).all()
