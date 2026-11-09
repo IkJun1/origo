@@ -124,6 +124,9 @@ class CoupledSimulator:
         self.thermal:dict[str,ThermalNode]={}
         self.thermal_edges:list[tuple[str,str,float]]=[]
         self.contact_heat_fractions:dict[str,float]={}
+        # One axis-aligned, finite 3D heat-cell volume per source body.
+        # (field ID, world origin XYZ in m, share of measured contact loss)
+        self.contact_grid_heat_links:dict[str,tuple[str,tuple[float,float,float],float]]={}
         self.snow_heat_links:list[SnowThermalLink]=[]
         self.water:SurfaceWater|None=None
         self.soil_water:SoilWaterGrid|None=None
@@ -1050,6 +1053,42 @@ class CoupledSimulator:
         if not math.isfinite(share) or not 0<share<=1:
             raise ValueError('invalid contact heat fraction')
         self.contact_heat_fractions[body_id]=share
+
+    def register_contact_grid_heat(self,body_id,field_id,origin_xyz,fraction):
+        """Map a body's measured impact heat into a collocated 3D heat grid.
+
+        The heat grid is an existing real HeatField3D owner. Its zero-indexed
+        first cell covers [origin, origin+dx) along all three world axes.
+        Only actual contact points inside this volume can receive Joules.
+        """
+        if body_id not in self.world.mechanics.bodies:
+            raise ValueError('contact grid heat needs an existing body')
+        if field_id not in self.heat_fields:
+            raise ValueError('contact grid heat requires a registered heat field')
+        if body_id in self.contact_grid_heat_links:
+            raise ValueError('duplicate contact grid heat source')
+        try:
+            values=tuple(origin_xyz)
+        except (TypeError,ValueError) as exc:
+            raise ValueError('contact grid heat origin requires XYZ coordinates') from exc
+        if (len(values)!=3 or any(isinstance(v,(bool,np.bool_))
+            for v in values)):
+            raise ValueError('contact grid heat origin requires finite XYZ')
+        try:
+            origin=tuple(float(x) for x in values)
+        except (TypeError,ValueError,OverflowError) as exc:
+            raise ValueError('contact grid heat origin requires finite XYZ') from exc
+        if not all(math.isfinite(x) for x in origin):
+            raise ValueError('contact grid heat origin requires finite XYZ')
+        if isinstance(fraction,(bool,np.bool_)):
+            raise ValueError('invalid contact grid heat fraction')
+        try:
+            share=float(fraction)
+        except (TypeError,ValueError,OverflowError) as exc:
+            raise ValueError('invalid contact grid heat fraction') from exc
+        if not math.isfinite(share) or not 0<share<=1:
+            raise ValueError('invalid contact grid heat fraction')
+        self.contact_grid_heat_links[body_id]=(field_id,origin,share)
 
     def attach_reactive_object(self,body_id:str,parcel:ReactiveObject):
         """Use one condensed-phase mass as the structural bulk body mass.
@@ -2226,7 +2265,7 @@ class CoupledSimulator:
             self._stage_last_failure=None
             self._stage_last_replay=(self.to_dict() if self._stage_capture_replay else None)
         native=self.world._native_runtime
-        if self.contact_heat_fractions and (native is not None or ballistic_ccd):
+        if (self.contact_heat_fractions or self.contact_grid_heat_links) and (native is not None or ballistic_ccd):
             raise RuntimeError('contact heat requires CPU discrete impulse-resolved mechanics')
         if native_contact_mode not in ('reject','observe_only'):
             raise ValueError('native_contact_mode must be reject or observe_only')
@@ -2292,7 +2331,7 @@ class CoupledSimulator:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
-            if self.contact_heat_fractions:
+            if self.contact_heat_fractions or self.contact_grid_heat_links:
                 self._run_stage('contact_heat',self._contact_heat_step,contacts,dt)
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
             if self.terrain_impact_params is not None:
@@ -2324,6 +2363,8 @@ class CoupledSimulator:
             thermal={k:vars(v) for k,v in self.thermal.items()},
             thermal_edges=self.thermal_edges,
             contact_heat_fractions=dict(sorted(self.contact_heat_fractions.items())),
+            contact_grid_heat_links=[[body,field,list(origin),fraction]
+                for body,(field,origin,fraction) in sorted(self.contact_grid_heat_links.items())],
             snow_heat_links=[l.to_dict() for l in self.snow_heat_links],
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
             water_origin_xy=self.water_origin_xy,
@@ -2454,6 +2495,8 @@ class CoupledSimulator:
                 raise ValueError('regional climate snapshot requires finite water and plant owners')
             x.regional_climate=RegionalClimateBoundary.from_dict(d['regional_climate'])
         x.heat_fields={k:HeatField3D.from_dict(v) for k,v in d.get('heat_fields',{}).items()}
+        for body,field,origin,fraction in d.get('contact_grid_heat_links',[]):
+            x.register_contact_grid_heat(body,field,origin,fraction)
         x.electro_fields={k:ElectrostaticField3D.from_dict(v) for k,v in d.get('electro_fields',{}).items()}
         x.maxwell_fields={k:PeriodicMaxwell3D.from_dict(v) for k,v in d.get('maxwell_fields',{}).items()}
         x.acoustic_wavefields={k:AcousticWaveField3D.from_dict(v) for k,v in d.get('acoustic_wavefields',{}).items()}
