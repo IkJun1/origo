@@ -22,7 +22,9 @@ def ensure_explorer(sim):
     if AVATAR_ID in world.mechanics.bodies:
         return world.mechanics.bodies[AVATAR_ID]
     x,y=64.,59.5
-    z=(world.terrain.height(x,y) if world.terrain else world.mechanics.ground_z)+.55
+    # Start just above the actual sphere/terrain contact: no visible
+    # mid-air drop when the user switches into first-person view.
+    z=(world.terrain.height(x,y) if world.terrain else world.mechanics.ground_z)+.365
     body=Body(AVATAR_ID,(x,y,z),radius=.34,mass=70.,material='flesh')
     world.add_body(body)
     return body
