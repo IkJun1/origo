@@ -122,6 +122,9 @@ class World:
             return
         if backend != 'chrono':
             raise ValueError('supported mechanics backends: cpu, chrono')
+        if self.deformables:
+            self._check_deformable_ownership()
+            raise RuntimeError('active deformables require CPU mechanics; native coupling is not implemented')
         if self.mechanics.grasps:
             raise RuntimeError('physical grasp constraints currently require CPU mechanics')
         if (self.terrain is not None and
@@ -240,7 +243,26 @@ class World:
                 for _ in range(steps):
                     trial.step(h)
                 candidates[entity]=trial
-            contacts=self.mechanics.step(dt,substeps=substeps)
+            # The CPU solver may mutate rigid owners and ledgers before raising.
+            # Restore the prior state without replacing externally held body objects.
+            mechanics=self.mechanics
+            body_refs=dict(mechanics.bodies)
+            snapshot={key: copy.deepcopy(value) for key,value in mechanics.__dict__.items()
+                      if key not in ('terrain_sampler','voxel_shapes')}
+            try:
+                contacts=mechanics.step(dt,substeps=substeps)
+            except Exception:
+                for key in list(mechanics.__dict__):
+                    if key not in ('terrain_sampler','voxel_shapes') and key not in snapshot:
+                        del mechanics.__dict__[key]
+                for key,value in snapshot.items():
+                    if key!='bodies':
+                        mechanics.__dict__[key]=value
+                mechanics.bodies=body_refs
+                for key,owner in body_refs.items():
+                    owner.__dict__.clear()
+                    owner.__dict__.update(snapshot['bodies'][key].__dict__)
+                raise
             # Commit in place: external references to the registered *owner*
             # remain valid after an otherwise independent, successful step.
             for entity, trial in candidates.items():
