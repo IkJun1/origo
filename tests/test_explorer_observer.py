@@ -227,3 +227,31 @@ def test_dynamic_http_scene_returns_real_body_state_without_static_payload():
     finally:
         server.close()
         thread.join(timeout=2)
+
+
+
+def test_playable_character_compacts_bounded_history_without_freezing_world():
+    server=ObserverServer(port=0,scene='nature')
+    server.timeline.max_actions=4
+    worker=threading.Thread(target=server.serve,daemon=True)
+    worker.start()
+    try:
+        port=server.http.server_address[1]
+        def drive():
+            conn=HTTPConnection('127.0.0.1',port,timeout=90)
+            raw=json.dumps({'seconds':.02,'move':[.0,.0],'jump':False}).encode()
+            conn.request('POST','/api/drive',raw,
+                         headers={'Content-Type':'application/json'})
+            resp=conn.getresponse()
+            status=resp.status
+            raw=resp.read()
+            conn.close()
+            assert status==200,raw.decode()[:200]
+        for _ in range(9):
+            drive()
+        assert server.sim.world.time==pytest.approx(.18)
+        assert len(server.timeline.history)<server.timeline.max_actions
+        assert server.timeline.replay()['ok']
+    finally:
+        server.close()
+        worker.join(timeout=2)
