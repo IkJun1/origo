@@ -21,6 +21,7 @@ jobs:
       - run: python scripts/validate_radiative_heat.py
       - run: python scripts/validate_contact_heat.py
       - run: python scripts/validate_contact_heat_grid.py
+      - run: python scripts/validate_grasp_damping_heat.py
       - run: python -m systema advanced-demo
       - run: python -m systema export-engine
       - run: python -m systema scenarios

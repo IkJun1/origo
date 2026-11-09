@@ -172,6 +172,10 @@ class Mechanics:
         self.joints:list[DistanceJoint]=[]
         self.grasps:list[GraspConstraint]=[]
         self.grasp_damping_heat_j=0.0
+        self.grasp_thermalized_j=0.0
+        # Ephemeral per-mechanics-step observed damper Joules, never a new source.
+        self.last_grasp_damping_j={}
+        self.grasp_damping_processed=False
         self.grasp_unresolved_release_energy_j=0.0
         # Explicit numerical work of LOADS entering the CPU integrator,
         # separately from internal joint/gripper forces.
@@ -284,7 +288,11 @@ class Mechanics:
         a,b,ra,rb,proposed,breaks,damping_power=self._predict_grasp_force(j)
         if breaks:
             return True
-        self.grasp_damping_heat_j+=damping_power*dt_s
+        q=damping_power*dt_s
+        if not math.isfinite(q) or q<0:
+            raise FloatingPointError('nonfinite grasp damping work')
+        self.grasp_damping_heat_j+=q
+        self.last_grasp_damping_j[j.id]=self.last_grasp_damping_j.get(j.id,0.)+q
         if not a.static:
             a.force+=proposed
             a.torque+=np.cross(ra,proposed)
@@ -331,6 +339,11 @@ class Mechanics:
                 total+=np.cross(b.position-ref,b.mass*b.velocity)
                 total+=b.inertia_world@b.angular_velocity
         return total
+
+    @property
+    def unresolved_grasp_damping_j(self):
+        """Damped spring energy not credited to real ThermalNodes [J]."""
+        return max(0.,self.grasp_damping_heat_j-self.grasp_thermalized_j)
 
     def grasp_potential_energy(self):
         """Stored elastic Joules, excluding motors, damping and thermal heat."""
@@ -445,6 +458,8 @@ class Mechanics:
         if isinstance(substeps, (bool, np.bool_)) or not isinstance(substeps, (int, np.integer)) or substeps < 1:
             raise ValueError('substeps must be a positive integer')
         self.last_contacts=[]
+        self.last_grasp_damping_j={}
+        self.grasp_damping_processed=False
         h=dt/substeps
         for grasp in self.grasps:
             im=self.bodies[grasp.a].inv_mass+self.bodies[grasp.b].inv_mass
@@ -623,7 +638,7 @@ class Mechanics:
                 self.last_contacts.append(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel,
                                                   dissipated_energy_j=loss))
         return self.last_contacts
-    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j,
+    def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j,grasp_thermalized_j=self.grasp_thermalized_j,
             external_load_work_j=self.external_load_work_j,
             gravity_work_j=self.gravity_work_j,
             contact_dissipation_j=self.contact_dissipation_j,
@@ -640,6 +655,12 @@ class Mechanics:
             if not math.isfinite(value) or value<0:
                 raise ValueError('invalid grasp energy owner')
             setattr(x,key,value)
+        x.grasp_thermalized_j=float(data.get('grasp_thermalized_j',0.))
+        if (not math.isfinite(x.grasp_thermalized_j) or
+            x.grasp_thermalized_j<0 or
+            x.grasp_thermalized_j>x.grasp_damping_heat_j+
+                max(1e-10,1e-12*x.grasp_damping_heat_j)):
+            raise ValueError('invalid thermalized grasp damping energy')
         for key in ('external_load_work_j','gravity_work_j'):
             value=float(data.get(key,0.))
             if not math.isfinite(value):

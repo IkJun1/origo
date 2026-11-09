@@ -127,6 +127,7 @@ class CoupledSimulator:
         # One axis-aligned, finite 3D heat-cell volume per source body.
         # (field ID, world origin XYZ in m, share of measured contact loss)
         self.contact_grid_heat_links:dict[str,tuple[str,tuple[float,float,float],float]]={}
+        self.grasp_heat_links:dict[str,tuple[str,str,float,float]]={}
         self.snow_heat_links:list[SnowThermalLink]=[]
         self.water:SurfaceWater|None=None
         self.soil_water:SoilWaterGrid|None=None
@@ -1089,6 +1090,35 @@ class CoupledSimulator:
         if not math.isfinite(share) or not 0<share<=1:
             raise ValueError('invalid contact grid heat fraction')
         self.contact_grid_heat_links[body_id]=(field_id,origin,share)
+
+    def register_grasp_heat(self,grasp_id,fraction_a,fraction_b):
+        """Route an identified physical spring dashpot's lost Joules to its bodies."""
+        if not isinstance(grasp_id,str) or not grasp_id:
+            raise ValueError('grasp heat needs a valid persistent grasp ID')
+        if grasp_id in self.grasp_heat_links:
+            raise ValueError('duplicate grasp heat link')
+        grasp=next((g for g in self.world.mechanics.grasps
+                    if g.id==grasp_id),None)
+        if grasp is None:
+            raise ValueError('grasp heat requires a live physical grasp')
+        shares=[]
+        for value in (fraction_a,fraction_b):
+            if isinstance(value,(bool,np.bool_)):
+                raise ValueError('grasp heat fractions must be finite 0..1')
+            try:
+                x=float(value)
+            except (TypeError,ValueError,OverflowError) as exc:
+                raise ValueError('grasp heat fractions must be finite 0..1') from exc
+            if not math.isfinite(x) or not 0<=x<=1:
+                raise ValueError('grasp heat fractions must be finite 0..1')
+            shares.append(x)
+        if not 0<math.fsum(shares)<=1:
+            raise ValueError('grasp heat fractions must sum to within (0,1]')
+        if any(share>0 and body not in self.thermal
+               for share,body in zip(shares,(grasp.a,grasp.b))):
+            raise ValueError('grasp heat recipient requires a body ThermalNode')
+        self.grasp_heat_links[grasp_id]=(
+            grasp.a,grasp.b,shares[0],shares[1])
 
     def attach_reactive_object(self,body_id:str,parcel:ReactiveObject):
         """Use one condensed-phase mass as the structural bulk body mass.
@@ -2301,6 +2331,79 @@ class CoupledSimulator:
         self.world.log.extend(events)
         return total
 
+    def _grasp_heat_step(self,dt):
+        """Credit actual per-grasp spring dashpot Joules to linked thermal bodies.
+
+        This is dissipation already measured within the CPU Mechanics
+        force integrator, not the spring's stored elastic release energy.
+        All body targets and total cumulative budgets preflight before
+        any owner is changed. Released gripper links are retired after
+        crediting their final substep's measured damping work.
+        """
+        if not self.grasp_heat_links:
+            return 0.
+        m=self.world.mechanics
+        if m.grasp_damping_processed:
+            raise ValueError('grasp damping heat already processed this physics step')
+        active={g.id:g for g in m.grasps}
+        plan={}
+        events=[]
+        total=0.
+        for gid,(a,b,share_a,share_b) in sorted(self.grasp_heat_links.items()):
+            g=active.get(gid)
+            if g is not None and (g.a,g.b)!=(a,b):
+                raise ValueError('grasp damping source identity mismatch')
+            source=float(m.last_grasp_damping_j.get(gid,0.))
+            if not math.isfinite(source) or source<0:
+                raise ValueError('invalid measured grasp damping work')
+            for target,share in ((a,share_a),(b,share_b)):
+                if share<=0:
+                    continue
+                if target not in self.thermal or target not in m.bodies:
+                    raise ValueError('grasp damping heat target missing')
+                amount=source*share
+                if amount<=0:
+                    continue
+                plan[target]=plan.get(target,0.)+amount
+                total+=amount
+                if not math.isfinite(plan[target]) or not math.isfinite(total):
+                    raise ValueError('grasp damping heat allocation overflow')
+                events.append(dict(
+                    type='grasp_damping_heat_transfer',
+                    domain='measured_spring_dashpot_dissipation',
+                    grasp_id=gid,source_body_id=a,other_body_id=b,
+                    heated_body_id=target,quantity_j=amount,
+                    measured_damping_j=source,
+                    observed_interval_start_s=self.world.time,
+                    observed_interval_end_s=self.world.time+dt,
+                    time_precision='coupled_step_bracket',
+                    derived_from='cpu_grasp_dashpot_work_integral'))
+        remaining=m.grasp_damping_heat_j-m.grasp_thermalized_j
+        if (not math.isfinite(remaining) or
+            total>remaining+max(1e-9,1e-11*abs(m.grasp_damping_heat_j))):
+            raise ArithmeticError('grasp heat allocation exceeds measured damping')
+        for body,heat_j in plan.items():
+            node=self.thermal[body]
+            cap=node.mass*node.heat_capacity
+            if (not math.isfinite(cap) or cap<=0 or
+                not math.isfinite(node.temp_k) or node.temp_k<=0 or
+                not math.isfinite(node.temp_k+heat_j/cap)):
+                raise ValueError('invalid grasp damping thermal state')
+        updated=m.grasp_thermalized_j+total
+        if not math.isfinite(updated):
+            raise ValueError('grasp damping cumulative thermal budget overflow')
+        for body,heat_j in plan.items():
+            node=self.thermal[body]
+            node.add_energy(heat_j)
+            m.bodies[body].temperature=node.temp_k
+        m.grasp_thermalized_j=updated
+        m.grasp_damping_processed=True
+        self.world.log.extend(events)
+        for gid in list(self.grasp_heat_links):
+            if gid not in active:
+                del self.grasp_heat_links[gid]
+        return total
+
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject',
              ballistic_ccd=False):
         """Explicit operator splitting. Small dt advised for strong coupling."""
@@ -2309,6 +2412,8 @@ class CoupledSimulator:
             self._stage_last_failure=None
             self._stage_last_replay=(self.to_dict() if self._stage_capture_replay else None)
         native=self.world._native_runtime
+        if self.grasp_heat_links and (native is not None or ballistic_ccd):
+            raise RuntimeError('grasp heat requires CPU spring mechanics')
         if (self.contact_heat_fractions or self.contact_grid_heat_links) and (native is not None or ballistic_ccd):
             raise RuntimeError('contact heat requires CPU discrete impulse-resolved mechanics')
         if native_contact_mode not in ('reject','observe_only'):
@@ -2375,6 +2480,8 @@ class CoupledSimulator:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
         if native is None:
+            if self.grasp_heat_links:
+                self._run_stage('grasp_heat',self._grasp_heat_step,dt)
             if self.contact_heat_fractions or self.contact_grid_heat_links:
                 self._run_stage('contact_heat',self._contact_heat_step,contacts,dt)
             self._run_stage('contact_wear',self._contacts_to_wear,contacts)
@@ -2409,6 +2516,8 @@ class CoupledSimulator:
             contact_heat_fractions=dict(sorted(self.contact_heat_fractions.items())),
             contact_grid_heat_links=[[body,field,list(origin),fraction]
                 for body,(field,origin,fraction) in sorted(self.contact_grid_heat_links.items())],
+            grasp_heat_links=[[gid,a,b,fa,fb] for gid,(a,b,fa,fb)
+                              in sorted(self.grasp_heat_links.items())],
             snow_heat_links=[l.to_dict() for l in self.snow_heat_links],
             water=None if self.water is None else dict(depth=self.water.depth.tolist(),terrain=self.water.terrain.tolist(),dx=self.water.dx,flow_coeff=self.water.flow_coeff),
             water_origin_xy=self.water_origin_xy,
@@ -2454,6 +2563,22 @@ class CoupledSimulator:
         x.thermal_edges=[tuple(e) for e in d.get('thermal_edges',[])]
         for body,fraction in d.get('contact_heat_fractions',{}).items():
             x.register_contact_heat(body,fraction)
+        for gid,a,b,fa,fb in d.get('grasp_heat_links',[]):
+            if not isinstance(gid,str) or not gid or gid in x.grasp_heat_links:
+                raise ValueError('invalid snapshot grasp heat identity')
+            active=next((g for g in x.world.mechanics.grasps if g.id==gid),None)
+            if active is not None and (a,b)!=(active.a,active.b):
+                raise ValueError('grasp heat link conflicts with physical grasp')
+            for body,share in ((a,fa),(b,fb)):
+                if (body not in x.world.mechanics.bodies or
+                    isinstance(share,(bool,np.bool_)) or
+                    not isinstance(share,(float,int)) or
+                    not math.isfinite(share) or share<0 or share>1 or
+                    (share>0 and body not in x.thermal)):
+                    raise ValueError('invalid snapshot grasp heat allocation')
+            if not 0<fa+fb<=1:
+                raise ValueError('invalid snapshot grasp heat shares')
+            x.grasp_heat_links[gid]=(a,b,float(fa),float(fb))
         if d.get('water') is not None:x.water=SurfaceWater(**d['water'])
         if (x.world.terrain is not None and
             (x.world.terrain.sediment_layer is not None or
