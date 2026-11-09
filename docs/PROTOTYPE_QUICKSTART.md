@@ -137,5 +137,13 @@ node scripts/smoke_observer_interaction.js
 uv run python scripts/run_validation.py --profile quick
 ```
 
+터치 장치에서는 캐릭터 시점으로 전환하면 화면 왼쪽에 가상 이동 조이스틱, 오른쪽에
+`밀기`와 `점프` 버튼이 표시된다. 시선은 화면을 손가락으로 드래그해 변경할 수 있다.
+브라우저의 Pointer Lock이 없는 터치 환경에서도 기본 캐릭터 이동은 가능하다.
+
+정적 지형/풍경의 장면 전체 데이터와 경량 물리 데이터의 네트워크 전송 크기는
+`scripts/validate_observer_interface.py`가 정량 비교하고, 키보드·터치 이벤트와
+재생 중 힘 적용 회귀는 `scripts/smoke_observer_interaction.js`에서 검증한다.
+
 Node 스모크는 브라우저 이벤트/동작 중 재생 유지 검증이지 WebGL 픽셀의 시각적 E2E는 아니다.
 GPU·브라우저별 육안 조작 테스트와 FPS/지연 수치 측정이 최종 I03 승인 전에 추가로 필요하다.
