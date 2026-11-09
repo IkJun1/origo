@@ -52,7 +52,7 @@ def test_failed_and_successful_candidates_do_not_share_nested_state():
     failed=World.from_dict(before)
     accepted=World.from_dict(before)
     failed.log.append({'type':'failed-CFL-attempt'})
-    failed.region_events.append({'kind':'uncommitted'})
+    failed.region_events.append({'x':0,'y':0,'day':1,'kind':'uncommitted'})
     failed.debris['rock']['sizes'][0]=111.
     failed.get_region(0,0).events.append({'kind':'failed'})
     accepted.log.append({'type':'accepted'})
