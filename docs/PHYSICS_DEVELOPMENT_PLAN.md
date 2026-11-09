@@ -218,6 +218,15 @@ System B = Human Body, System C = Human Intelligence.
 
 ## Git/CI 인계
 
+Docker를 사용할 수 있다는 사용자 안내에 따라 Linux ARM64 검증을 추가한다.
+재현 명령과 이미지 타깃은 `DOCKER_VALIDATION.md`에 있다.
+2026-11-09에 소스 `cd861be`를 Python 3.12.16 Linux ARM64에서 검증했다.
+최종 chrono 이미지의 pytest 1046건, full 91작업 및 네이티브 9작업이
+모두 성공했고 skipped는 0이다. Chrono 10.0.0·Newton/Warp CPU·Cantera를
+실제로 실행했다. raw ZIP과 이미지 ID는 DOCKER_VALIDATION_RESULTS.json에
+기록했다. GitHub Ubuntu x86-64/Python 다중 버전·CUDA GPU는 미검증이며,
+CI 통과 후 main 병합 규칙은 유지한다. SA-1.0 최종 승인은 추가하지 않는다.
+
 - 첫 기능 커밋 `1abf03f`를 `fix/finite-physics-inputs`에 푸시했다.
 - 두 번째 기능 커밋 `66e2b31`: 해석해 기준·세분화 실패/성공 측정값·검증기 연동.
 - 세 번째 기능 커밋 `84d5cbe`는 정적 지지 반력, `fb3a1c1`은 CPU 접촉

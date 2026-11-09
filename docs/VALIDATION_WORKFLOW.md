@@ -1,5 +1,8 @@
 # System A: one-command PC verification
 
+Docker Linux 실행은 [DOCKER_VALIDATION.md](DOCKER_VALIDATION.md)의 이미지
+빌드·결과 저장 명령을 따른다. 기존 full 검증기를 컨테이너 안에서 재사용한다.
+
 `uv run python scripts/validate_contact_structure.py`는 실제 CPU 충돌의
 운동량 변화에서 독립 계산한 평균 힘과 FEM 표면 분배·지지 반력을 비교한다.
 quick/full 실행에서 `contact_structure` 로그를 생성한다. 분석 대상은 고정
