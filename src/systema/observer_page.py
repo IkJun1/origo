@@ -244,17 +244,31 @@ function drawLandscape(){
  }
 }
 function explorerSilhouette(body){
- var foot=local(body.position),r=body.radius_m;
- var z=foot[2]-r;
+ var center=local(body.position),r=body.radius_m,z=center[2]-r;
  var dark=[.16,.32,.29],linen=[.63,.70,.58],skin=[.82,.64,.49];
- // Physical collider is a sphere; this stylized humanoid is render-only.
- sphere([foot[0],foot[1],z+1.70],[.20,.20,.21],skin);
- rod([foot[0],foot[1],z+.82],[foot[0],foot[1],z+1.46],.24,linen);
- for(var i of [-1,1]){
-  rod([foot[0]+i*.13,foot[1],z+.85],
-      [foot[0]+i*.17,foot[1],z+.08],.10,dark);
-  rod([foot[0]+i*.26,foot[1],z+1.35],
-      [foot[0]+i*.35,foot[1],z+.79],.085,skin);
+ var velocity=body.velocity_m_s||[0,0,0],speed=Math.hypot(velocity[0],velocity[1]);
+ var facing=speed>.15?[velocity[0]/speed,velocity[1]/speed]:[0,1];
+ var right=[-facing[1],facing[0]];
+ var stride=Math.min(.24,.075*speed)*Math.sin((latest.time_s||0)*8);
+ // Render-only biped proxy; authoritative collision remains a sphere.
+ sphere([center[0],center[1],z+1.70],[.20,.20,.21],skin);
+ rod([center[0],center[1],z+.82],
+     [center[0],center[1],z+1.46],.23,linen);
+ for(var side of [-1,1]){
+  var offset=mul([right[0],right[1],0],side);
+  var motion=mul([facing[0],facing[1],0],side*stride);
+  var hip=add([center[0],center[1],z+.83],mul(offset,.12));
+  var knee=add(add([center[0],center[1],z+.43],
+                   mul(offset,.15)),mul(motion,.42));
+  var sole=add(add([center[0],center[1],z+.06],
+                   mul(offset,.18)),motion);
+  rod(hip,knee,.105,dark);rod(knee,sole,.09,dark);
+  var shoulder=add([center[0],center[1],z+1.34],mul(offset,.25));
+  var elbow=add(add([center[0],center[1],z+1.06],
+                     mul(offset,.30)),mul(motion,-.5));
+  var hand=add(add([center[0],center[1],z+.83],
+                    mul(offset,.33)),mul(motion,-.85));
+  rod(shoulder,elbow,.082,skin);rod(elbow,hand,.067,skin);
  }
 }
 
