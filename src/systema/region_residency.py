@@ -412,7 +412,9 @@ class PagedRegionFieldWorld:
 
     def advance(self, seconds: float, *, physics_step: float = 1./120.,
                 cull_zero_flux: bool = False,
-                local_transport: bool = False) -> dict:
+                local_transport: bool = False,
+                adaptive_boundary: bool = False,
+                max_boundary_substeps: int = 128) -> dict:
         """Atomically integrate all potentially changing regional inventories.
 
         By default materialize every archived tile and reproduce the original
@@ -424,8 +426,12 @@ class PagedRegionFieldWorld:
         """
         if type(cull_zero_flux) is not bool:
             raise ValueError('zero-face culling option must be bool')
-        if type(local_transport) is not bool:
-            raise ValueError('local transport option must be bool')
+        if type(local_transport) is not bool or type(adaptive_boundary) is not bool:
+            raise ValueError('local transport and adaptive boundary switches must be bool')
+        if cull_zero_flux and adaptive_boundary:
+            # Initial zero-gradient proof cannot certify that the archived
+            # interface stays zero throughout multiple adaptive substeps.
+            raise ValueError('adaptive boundary stepping is incompatible with zero-face culling')
         if local_transport and cull_zero_flux:
             # Local cell evolution may generate boundary gradients even when
             # the initial inter-region flux is zero. No proof of safe
@@ -451,7 +457,9 @@ class PagedRegionFieldWorld:
             culled = 0
         report = candidate.runtime.advance(
             seconds, physics_step=physics_step,
-            local_transport=local_transport)
+            local_transport=local_transport,
+            adaptive_boundary=adaptive_boundary,
+            max_boundary_substeps=max_boundary_substeps)
         # A body may cross a 128 m region boundary *during* this physics
         # step. The destination becomes resident before fields are repacked.
         protected_after=candidate._occupied_body_regions()
