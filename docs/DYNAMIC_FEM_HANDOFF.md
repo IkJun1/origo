@@ -58,3 +58,11 @@ uv run python scripts/run_validation.py --profile quick
 - 구현 보완: 동일한 `DynamicTetSolid` 인스턴스를 여러 ID에 등록하지 못한다. 성공한 스텝의 후보 상태는 기존 owner 인스턴스에 제자리 커밋해 외부 객체 참조를 유지한다. 등록된 원점이 NaN 등으로 변조되면 소유권 검사를 거부한다.
 
 - 독립 물리 기준 검증기: `uv run python scripts/validate_world_deformable.py`. 무구속 균일 병진의 정확해 `x(t)=x₀+vt`에 대한 실제 월드 꼭짓점 오차, 선운동량·운동에너지, 동일 오브젝트 identity, 저장/재시작 비트동일성 검사. `scripts/run_validation.py`의 quick/full 및 기본 GitHub CI 등록. 수치 검증 성공은 실제 월드 충돌·센서·파괴가 지원된다는 의미가 아니다.
+
+
+## F1a 안전성 보완 — 2026-11-10
+
+- 활성 변형체가 존재하면 `World.use_native_mechanics('chrono')`는 네이티브 런타임 생성 전에 거부한다. CPU↔native 간 미구현 접촉/질량 소유권 혼합을 방지한다.
+- 변형체 후보를 계산한 뒤 CPU 강체 스텝에서 예외가 발생하면 강체 객체의 외부 참조 identity를 유지하면서 강체 상태·역학 원장·접촉 진단을 복구한다. 변형체 후보는 커밋되지 않는다.
+- 검증: Linux Python 3.13, `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py` → 20 passed. `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed, 최대 위치 오차 1.4210854715202004e-14 m, 운동량 오차 9.936877048100784e-19 N·s, snapshot/continuation exact. 초기 PYTHONPATH 누락 실행은 수집 단계에서 ModuleNotFoundError로 실패했으며 수정 후 재실행했다.
+- 범위: 독립 변형체와 강체의 실패 원자성만 보완. F1b/F2 양방향 충돌, F3 revision 센서, F4 파괴는 여전히 미구현. 네이티브 통합 테스트·전체 저장소 pytest는 이번 회차에서 미실행.
