@@ -113,6 +113,7 @@ def main():
         ('advanced_numeric', [sys.executable, 'scripts/validate_advanced_numeric.py'], 180),
         ('structural', [sys.executable, 'scripts/validate_structural.py'], 180),
         ('dynamic_fem', [sys.executable, 'scripts/validate_dynamic_fem.py'], 180),
+        ('world_deformable', [sys.executable, 'scripts/validate_world_deformable.py'], 180),
         ('contact_structure', [sys.executable, 'scripts/validate_contact_structure.py'], 180),
         ('regional_boundaries', [sys.executable, 'scripts/validate_region_boundaries.py'], 180),
         ('region_residency', [sys.executable, 'scripts/validate_region_residency.py'], 180),
