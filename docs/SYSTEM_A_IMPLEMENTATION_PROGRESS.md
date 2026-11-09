@@ -103,6 +103,7 @@
 - [x] **부분 구현·검증:** 정적 FEM·손상 강성의 고정점 반력, 편심 하중 합력·모멘트 평형 및 비유한 하중 거부 — `tests/test_fem_reactions.py`
 - [x] **부분 구현·검증:** 합성 nu=0 재료의 3D 순수 굽힘·축방향 패치 해석해 비교; 0.05 m 굽힘 변위 오차 17.65% 실패를 보존하고 0.025 m에서 5.17%로 세분화 수렴 — `scripts/validate_structural.py`, `tests/test_fem.py`
 - [x] **부분 구현·검증:** 소변형 선형 사면체 FEM 응력·변형 계산 — `tests/test_fem.py`
+- [x] **부분 구현·검증:** 독립 동적 Tet 구조물의 노드 질량·속도·변위·탄성에너지, 작은 변형 적분·지지 충격량·스냅샷 및 일반화 고유모드 시간수렴 — `tests/test_dynamic_fem.py`, `scripts/validate_dynamic_fem.py` (월드 접촉·충돌 형상·파괴·전체 에너지에 미결합)
 - [ ] **최종 게이트 미충족:** 탄소성·이방성·대변형 및 문헌/실측 대조
 
 **S02** · [원본 완료 기준](SYSTEM_A_FINAL_ACCEPTANCE.md)
