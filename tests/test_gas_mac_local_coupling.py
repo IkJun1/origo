@@ -140,3 +140,30 @@ def test_paged_and_disk_vortex_move_gas_without_losing_velocity(tmp_path):
     loaded=DiskBackedRegionWorld.load(disk.root)
     assert loaded.materialized_snapshot()==full.to_dict()
     assert loaded.read_region((0,0))['fields']['gas']['flow'] is not None
+
+
+
+def test_direct_gas_step_rolls_back_all_species_when_second_fails(monkeypatch):
+    gas=filled()
+    original=gas.to_dict()
+    velocity=gas.flow
+    method=velocity.advect_density
+    calls=[0]
+    def fail_second(arr,seconds,**kwargs):
+        calls[0]+=1
+        if calls[0]==2:
+            raise RuntimeError('injected second gas transport failure')
+        return method(arr,seconds,**kwargs)
+    monkeypatch.setattr(velocity,'advect_density',fail_second)
+    with pytest.raises(RuntimeError,match='second gas transport'):
+        gas.step(velocity,.05)
+    assert gas.to_dict()==original
+
+
+def test_direct_gas_step_rejects_boolean_or_invalid_time_without_any_change():
+    gas=filled()
+    before=gas.to_dict()
+    for dt in (True,False,0.,-1.,math.inf,math.nan):
+        with pytest.raises(ValueError,match='time'):
+            gas.step(gas.flow,dt)
+        assert gas.to_dict()==before
