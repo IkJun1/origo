@@ -63,8 +63,8 @@ python scripts/validate_grasp_damping_heat.py
 - GitHub의 Ubuntu x86-64, Python 3.11/3.12/3.13 환경은 별도 검증 대상이다.
   `--platform linux/amd64`는 에뮬레이션 설치·지원 여부를 먼저 확인한 뒤
   사용할 수 있고, 성능 비교에는 에뮬레이션 여부를 명시한다.
-- Docker 성공은 이 환경에서의 재현 가능한 실행 증거로 기록한다.
-  PR의 GitHub CI 통과 후 병합 규칙 변경에는 사용자 승인이 필요하다.
+- Docker 결과는 이 환경에서의 재현 가능한 실행 증거로 기록한다.
+  변경에 필요한 검증을 통과하고 실행 기록을 보존하면 AGENTS.md에 따라 병합할 수 있다.
 - 초기 reference 이미지에서 examples 누락으로 발생한 실패 ZIP은
   `verification_results/docker-py312/validation-packaging-failure.zip`에 남겼다.
   예제 포함과 editable 설치로 보완한 뒤 아래 검증을 통과했다.
@@ -92,5 +92,6 @@ chrono 타깃에서 실제 Chrono 10.0.0·Newton 1.7.0·Warp 1.17.0·Cantera 3.2
 Conda의 pychrono 배포는 Python distribution metadata가 없어 ZIP의 패키지
 버전이 null이다. 별도 Conda 패키지 목록과 실제 네이티브 작업 결과를 함께 기록했다.
 
-GitHub CI의 계정 차단은 별개로 남아 있으며 main 병합은 대기 중이다.
+2026-11-09 사용자 승인으로 로컬/Docker 검증 통과를 병합 근거로 인정한다.
+GitHub CI의 계정 차단 사유와 실제 Docker 검증 결과를 함께 기록한다.
 Ubuntu x86-64·다른 Python 버전·CUDA GPU·실제 브라우저 GPU는 추가 검증 대상이다.

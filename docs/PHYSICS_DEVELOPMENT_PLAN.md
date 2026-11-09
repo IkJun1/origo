@@ -225,7 +225,8 @@ Docker를 사용할 수 있다는 사용자 안내에 따라 Linux ARM64 검증�
 모두 성공했고 skipped는 0이다. Chrono 10.0.0·Newton/Warp CPU·Cantera를
 실제로 실행했다. raw ZIP과 이미지 ID는 DOCKER_VALIDATION_RESULTS.json에
 기록했다. GitHub Ubuntu x86-64/Python 다중 버전·CUDA GPU는 미검증이며,
-CI 통과 후 main 병합 규칙은 유지한다. SA-1.0 최종 승인은 추가하지 않는다.
+2026-11-09 사용자 승인에 따라 필요한 로컬/Docker 검증을 통과하고 기록을
+보존하면 main에 병합할 수 있다. SA-1.0 최종 승인은 별도 절차를 따른다.
 
 - 첫 기능 커밋 `1abf03f`를 `fix/finite-physics-inputs`에 푸시했다.
 - 두 번째 기능 커밋 `66e2b31`: 해석해 기준·세분화 실패/성공 측정값·검증기 연동.
@@ -235,14 +236,14 @@ CI 통과 후 main 병합 규칙은 유지한다. SA-1.0 최종 승인은 추가
 - GitHub CI는 코드 실행 전 계정 결제/사용 한도 문제로 시작되지 않았다.
   https://github.com/IkJun1/world-simulator/actions/runs/42624406716
   GitHub 진단: "recent account payments have failed or your spending limit
-  needs to be increased". 필수 CI 성공 전 main 병합을 하지 않는다.
-  계정 소유자가 Billing & plans 문제를 해결한 뒤 최신 PR CI를 재실행한다.
+  needs to be increased". 사용자 승인으로 로컬/Docker 필수 검증 통과를
+  병합 근거로 인정한다. 계정 문제가 해결되면 외부 CI의 추가 환경도 확인한다.
 
 ## 다음 세션의 시작
 
 1. AGENTS.md의 최신 Git/CI 확인 절차를 따른다. 미추적 사용자 ZIP/uv.lock은
    이번 작업의 산출물로 추가하거나 덮어쓰지 않는다.
 2. 이 문서와 SYSTEM_A_IMPLEMENTATION_PROGRESS.md의 최신 결과를 읽는다.
-3. 검증된 기능 단위로 커밋·푸시한다. PR CI 성공 후 main 반영과 네이티브
-   CI 결과를 확인하며, 실행하지 않은 검증을 성공으로 쓰지 않는다.
+3. 검증된 기능 단위로 커밋·푸시한다. 로컬/Docker/CI에서 필요한 검증을
+   통과한 뒤 main에 반영하고 실제 실행한 환경·결과를 확인한다.
 4. 다음 미완성 항목을 구현하고 재현 명령·측정값·제약을 이 문서에 갱신한다.
