@@ -141,6 +141,13 @@ class ObserverServer:
                             '/api/step','/api/force','/api/engrave',
                             '/api/goal','/api/sound','/api/grip',
                             '/api/local-force','/api/drive','/api/interact'):
+                            # Keyboard movement can be the only continuous
+                            # input for minutes. Compact its replay window at
+                            # an exact World checkpoint, as /api/tick does.
+                            if len(outer.timeline.history)>=min(
+                                120,outer.timeline.max_actions-1):
+                                outer.timeline=PrototypeTimeline(
+                                    outer.sim,max_actions=outer.timeline.max_actions)
                             action=self.path.removeprefix('/api/')
                             receipt=outer.timeline.apply(action,data)
                             outer.sim=outer.timeline.sim
