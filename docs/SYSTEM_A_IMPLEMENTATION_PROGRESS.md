@@ -496,3 +496,11 @@
 - `World.to_dict/from_dict`: 기존 빈 월드 출력 호환을 유지하면서 선택적으로 변형체의 국소 기준·변위·속도/장부/원점을 저장·복원한다.
 - 회귀 추가: `tests/test_world_deformable_owners.py`. 상세 실험 범위·다음 인터페이스 설계는 `docs/DYNAMIC_FEM_HANDOFF.md`.
 - **한계:** 동적 접촉·변형된 충돌 표면/시각 센서 및 에너지-열 양방향 장부 미구현. F1a는 S01/S02/K03/I01/EXP04 최종 통과가 아니다. 전 저장소/CI 검증 결과를 확보하기 전까지 이 하위 기능의 실증 범위도 잠정 상태다.
+
+
+### 2026-11-10 F1a 안전성 보완 (최종 게이트 승인 아님)
+
+- [x] 활성 변형체 상태에서 native mechanics 초기화를 사전 거부하여 미지원 결합을 막음.
+- [x] 강체 solver가 부분 상태 변경 후 실패할 때 기존 Body 참조와 역학 상태/원장을 복구하고 변형체 후보를 미커밋 상태로 유지함.
+- 관련 단위/회귀 20 passed (Linux Python 3.13, `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py`). 독립 World 변형체 수치 검증 passed (최대 꼭짓점 위치 오차 1.4210854715202004e-14 m, 운동량 오차 9.936877048100784e-19 N·s, 저장/재생 exact). 실행 환경의 `PYTHONPATH` 누락으로 최초 수집 실패 후 수정·재실행함.
+- 미검증: 전체 pytest, Docker/Chrono/Newton/Cantera 네이티브, 실제 양방향 강체-변형체 충돌, F3/F4. SA-1.0 48 게이트와 10 EXP는 이번 변경으로 신규 승인하지 않음.
