@@ -38,7 +38,7 @@
 1. **`AGENTS.md` (이 문서):** 목표, 에이전트 작업 절차, 검증·Git 규칙.
 2. **`docs/SYSTEM_A_FINAL_ACCEPTANCE.md`:** 단일 최종 요구·합격 기준 **SA-1.0 / 12개 분야 / 48개 게이트 / EXP01~EXP10**. 개발 편의를 위해 삭제·완화하지 않는다.
 3. **`docs/SYSTEM_A_IMPLEMENTATION_PROGRESS.md`:** 어떤 좁은 하위 기능을 실제 구현·검증했는지와 각 최종 게이트의 남은 조건. 여기의 `[x]`는 **최종 게이트 합격이 아니다**.
-   현실성 개선 작업은 **`docs/PHYSICS_DEVELOPMENT_PLAN.md`**의 결정·사전 검증 기준·다음 세션 인계도 확인한다.
+   현실성 개선 작업은 **`docs/PHYSICS_DEVELOPMENT_PLAN.md`**의 결정·사전 검증 기준·다음 세션 인계도 확인한다. 동적 고체·충돌 연속 개발 전에는 **`docs/DYNAMIC_FEM_HANDOFF.md`**에서 소유권·수치 한계와 후속 단계(F1~F4)를 읽는다.
 4. **`docs/SYSTEM_A_ACCEPTANCE_EVIDENCE.json`:** **최종 승인만** 관리하는 구조화 증거. 숫자는 반드시 이 파일에서 다시 읽고, 고정된 과거 보고서 숫자를 현재 진척으로 반복하지 않는다.
 5. **`docs/ARCHITECTURE.md`, `docs/NUMERICS.md`:** 상태 소유자, 솔버 결합·시간·수치 정확도의 근거. 구현 변경 시 코드와 비교하고 필요하면 문서를 함께 갱신한다.
 6. **`docs/ENGINE_INTEGRATION.md`, `docs/VALIDATION_WORKFLOW.md`:** 네이티브 엔진 설치·실제 검증 방법, `uv` 원클릭/정량 검증 절차.
