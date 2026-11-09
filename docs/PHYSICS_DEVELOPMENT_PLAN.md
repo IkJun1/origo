@@ -252,3 +252,10 @@ Docker를 사용할 수 있다는 사용자 안내에 따라 Linux ARM64 검증�
 ## 작업 E — 독립 3D 동적 사면체 모델 (S01 부분; 다음 세션 인계)
 
 `src/systema/dynamic_fem.py`의 `DynamicTetSolid`가 기준 TetModel의 집중 절점 질량·변위·속도·탄성 에너지/외부 일 및 단계별 수치 잔차를 소유한다. 자유 진동의 고유모드 해석해 수렴, 표면 충격량, 고정 노드, 롤백, 동일 저장/재시작 실험과 `scripts/validate_dynamic_fem.py`를 추가했다. 이 상태는 **독립 물리 모델**이지 기존 강체와 같은 물질을 동시에 적분하는 월드 결합이 아니다. 다음 개발자는 반드시 **`docs/DYNAMIC_FEM_HANDOFF.md`**를 읽고 F1 단일 물질/기계 에너지 소유권 → F2 양방향 충돌 → F3 변형 형상 revision → F4 파괴/열/파편 이전 순으로 발전시킨다. 임의의 정적 평균 하중을 동적 충격 에너지로 간주하거나 기존 Mechanics의 같은 충격을 다시 적용하는 것은 금지한다. 이 구현은 최종 S01/S02/EXP04 승인과 별개다.
+
+
+## 작업 F — World 단일 변형체 소유권 F1a (2026-11-09)
+
+독립 `DynamicTetSolid`를 실제 `World`에 **다른 강체 ID와 중복되지 않는 물리 소유자**로 등록하고, World.advance/step_mechanics에서 안정적인 마이크로스텝과 선택적 스냅샷으로 적분하는 경로를 추가했다. 같은 ID의 기존 강체·복셀/화학/파편 소유를 거부하고, 우회 동시 소유는 스텝·저장에서 검사한다. `tests/test_world_deformable_owners.py`로 소유권, 강체와 공존하되 미결합, 탄성 진동의 실제 시간 진행, 저장/재시작, 잘못된 충격량/과도 변형의 무변경 거부, fast_background/달력 동결 방지를 회귀 검증하도록 했다. **중요:** 이 단계는 양방향 강체-변형체 접촉 및 변형된 실제 렌더/충돌 형상은 구현하지 않는다. 이후 F1b 단일 동력학 인터페이스/접촉 권위 확립 → F2 실제 짝 힘/충격량 → F3 형상 revision/감각 동기화 → F4 파손/에너지 계정으로 이어간다. 구체 계약과 검증 명령은 `docs/DYNAMIC_FEM_HANDOFF.md` 참조. 원격 코드의 CI 실행 결과는 별도 확인하여 기록한다.
+
+- F1a 독립 해석해 검증기 `scripts/validate_world_deformable.py`를 등록했다. 균일 3D 병진 `x(t)=x₀+vt`, `∑m_i`, 선운동량, 운동에너지, 소유 참조 identity 및 checkpoint replay가 독립 기준이다. PR의 원격 CI가 시작되는지 반드시 확인하고, 코드를 실행하지 못한 경우 성공으로 적지 않는다.

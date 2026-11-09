@@ -41,3 +41,20 @@ uv run python scripts/run_validation.py --profile quick
 ## 세션 종료 체크리스트
 
 현재 `main` SHA와 미병합 PR, CI 차단 이유, 새 코드가 **독립 모델인지 실제 World에 반영된 모델인지**를 명시한다. 검증 환경·Python/SciPy 버전, 실행 명령, 1개 이상 독립 오차 지표와 실패 로그를 남기고, `docs/PHYSICS_DEVELOPMENT_PLAN.md`와 `docs/SYSTEM_A_IMPLEMENTATION_PROGRESS.md`의 하위 구현·미완성 문구만 적절히 갱신한다.
+
+
+## F1a — World의 배타적 변형체 소유권/시간 연결 (2026-11-09)
+
+- \`World.add_deformable(entity, DynamicTetSolid, origin_world_xyz)\`는 해당 ID를 \`World.deformables\`에 등록하고 월드 프레임 변환을 별도로 소유한다. 같은 ID의 \`Mechanics.bodies\`, \`World.geometry\`, 화학/파편 소유자와 중복되지 않아야 한다. \`World.add_body\`와 등록 경로 둘 다 충돌을 거부하며, 우회 등록은 \`step_mechanics\` 및 \`to_dict\`에서 거부한다.
+- \`World.step_mechanics\`는 **변형체가 존재하는 경우에만** 독립 동적 후보 상태를 먼저 적분한 후 기존 강체 스텝을 실행한다. 강체와 변형체는 지금 서로 다른 물체이고 접촉·힘·열 교환이 없다. 변형체 자체의 소변형/시간 간격 실패는 후보에서 거부되어 원본 강체·세계 시간 상태는 보존된다. 기존 강체 단계 자체의 중간 실패는 기존과 마찬가지로 완전 롤백 보장이 없다.
+- 변형체 적분은 각 고체의 \`max_dt_s\`에 따라 독립 미소 시간 간격을 선택한다. \`>50000\`회가 필요한 스텝은 즉시 거부한다. Native/ballistic CCD 경로는 동적 변형체가 있을 때 **지원되지 않는 결합을 수행하지 않고** 거부한다.
+- \`World.advance\`는 변형체만 존재해도 시간을 건너뛰지 않고 실제 탄성 운동을 적분한다. \`fast_background\` 및 \`advance_calendar\`는 활성 변형체를 동결하는 지름길을 허용하지 않는다.
+- \`World.to_dict/from_dict\`는 활성 변형체의 노드 상태/물성/원점 좌표를 선택적 \`deformables\` 필드에 저장하고 재시작한다. 이 필드는 변형체가 없는 기존 월드 스냅샷에는 추가하지 않아 기존 포맷 출력을 유지한다.
+- \`World.deformable_world_vertices(id)\`는 좌표를 조회하는 **진단 전용** API다. 출력은 정식 가시 메쉬·충돌체나 BodyPort 감각이 아니다. 별도의 관성/에너지 중복 없이 정적 세계 원점 + 국소 변형 좌표를 반환한다.
+- 회귀 테스트: \`tests/test_world_deformable_owners.py\`. 필수 재현: \`uv run python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py\` 및 \`uv run python scripts/validate_dynamic_fem.py\`.
+- **검증 상태:** 저장소 전체/이 PR의 실행 검증은 GitHub Actions 사용 한도 차단에 따라 별도 확인이 필요하다. 성공한 검증만 기록하고 CI 코드 미실행은 통과로 간주하지 말 것.
+- **미완성:** F1a는 외부 세계 시간과 분리된 단일 동적 물질 소유자를 월드에 등록하는 수준이다. 정적인 세계 프레임 외 실세계 물체 이동, 월드 물성/유체와 탄성 교환, 정식 접촉 솔버의 양방향 힘-변형 연결, 동적 충돌 geometry 및 시각·감각 반영은 F1b/F2/F3 미구현이다. 기존 정적 복셀을 동시에 등록해 충돌체로 사용할 수 없도록 막았으며, 이를 우회해서 겉보기 충돌 기능을 구현하지 말 것.
+
+- 구현 보완: 동일한 `DynamicTetSolid` 인스턴스를 여러 ID에 등록하지 못한다. 성공한 스텝의 후보 상태는 기존 owner 인스턴스에 제자리 커밋해 외부 객체 참조를 유지한다. 등록된 원점이 NaN 등으로 변조되면 소유권 검사를 거부한다.
+
+- 독립 물리 기준 검증기: `uv run python scripts/validate_world_deformable.py`. 무구속 균일 병진의 정확해 `x(t)=x₀+vt`에 대한 실제 월드 꼭짓점 오차, 선운동량·운동에너지, 동일 오브젝트 identity, 저장/재시작 비트동일성 검사. `scripts/run_validation.py`의 quick/full 및 기본 GitHub CI 등록. 수치 검증 성공은 실제 월드 충돌·센서·파괴가 지원된다는 의미가 아니다.

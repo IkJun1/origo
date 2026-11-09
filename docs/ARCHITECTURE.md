@@ -167,3 +167,8 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
 ## v0.15: 이종 재료와 동적 강체 위상 관리
 
 `VoxelSolid`가 점유 셀과 재료 팔레트를 함께 소유하는 물질/형상 기준 상태입니다. `World.refresh_body_geometry`는 동일 상태에서 질량·COM·관성텐서·충돌 revision을 갱신합니다. `World.split_disconnected`는 다중 연결 성분의 형상, 세계 위치, 강체 속도장, 질량·선운동량을 분배합니다. 열/화학 소유자가 기존 몸체 ID를 참조하면 사전에 분할을 거부합니다. `GeometrySync`는 별도의 외부 엔진용 위상 변경 의도와 ACK 수명주기를 제공하지만 네이티브 백엔드 본체를 대체하지 않습니다. 계약 및 제약은 `docs/V15_IMPLEMENTATION.md`를 참조합니다.
+
+
+## 배타적 변형체 상태 소유자 — F1a (실험적)
+
+`World.deformables`는 `DynamicTetSolid`의 질량·속도·국소 변형·탄성에너지와 기준 월드 원점을 소유한다. 동일 ID는 `Mechanics.bodies`/복셀·물질 소유자와 상호 배타적이다. 별도 고체와 기존 CPU 강체는 한 World clock으로 진전시킬 수 있지만, 서로의 접촉·충격·열/운동량을 교환하지 않는다. `World.deformable_world_vertices`는 진단 좌표이며 충돌체나 RGB 센서가 아니다. Native/CCD 변형 결합은 미지원이며 명시 거부한다. 자세한 인터페이스/향후 실제 접촉 계획은 `docs/DYNAMIC_FEM_HANDOFF.md`에 기록한다.
