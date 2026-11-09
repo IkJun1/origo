@@ -74,7 +74,9 @@ class ActiveRegionFieldWorld:
                 thermal_buoyancy: bool = False,
                 buoyancy_reference_k: float = 300.,
                 wind_heat_exchange: bool = False,
-                wind_heat_reference_k: float = 300.) -> dict:
+                wind_heat_reference_k: float = 300.,
+                water_vapor_phase: bool = False,
+                phase_relaxation_s_inv: float = .5) -> dict:
         """Atomically integrate World and owned region fields.
 
         Opt-in CFL adaptation halves a *whole coupled step* (local half,
@@ -97,8 +99,13 @@ class ActiveRegionFieldWorld:
             type(trace_face_ledger) is not bool or
             type(gas_heat_advection) is not bool or
             type(thermal_buoyancy) is not bool or
-            type(wind_heat_exchange) is not bool):
+            type(wind_heat_exchange) is not bool or
+            type(water_vapor_phase) is not bool):
             raise ValueError('transport switches must be boolean')
+        if water_vapor_phase and not local_transport:
+            raise ValueError('water vapor phase requires local_transport=True')
+        if water_vapor_phase and self.gas_tiles is None:
+            raise ValueError('water vapor phase requires H2O gas owners')
         if wind_heat_exchange and not self.wind_faces:
             raise ValueError('wind heat exchange requires registered wind faces')
         if thermal_buoyancy and not gas_heat_advection:
@@ -136,7 +143,9 @@ class ActiveRegionFieldWorld:
                     gas=candidate.gas_tiles,
                     gas_heat_advection=gas_heat_advection,
                     thermal_buoyancy=thermal_buoyancy,
-                    buoyancy_reference_k=buoyancy_reference_k)
+                    buoyancy_reference_k=buoyancy_reference_k,
+                    water_vapor_phase=water_vapor_phase,
+                    phase_relaxation_s_inv=phase_relaxation_s_inv)
             boundary=exchange_active_region_fields(
                 candidate.surface_tiles,candidate.soil_tiles,
                 candidate.heat_tiles,duration_s=dt,
@@ -162,7 +171,9 @@ class ActiveRegionFieldWorld:
                     gas=candidate.gas_tiles,
                     gas_heat_advection=gas_heat_advection,
                     thermal_buoyancy=thermal_buoyancy,
-                    buoyancy_reference_k=buoyancy_reference_k)
+                    buoyancy_reference_k=buoyancy_reference_k,
+                    water_vapor_phase=water_vapor_phase,
+                    phase_relaxation_s_inv=phase_relaxation_s_inv)
             begin_s=candidate.world.time
             candidate.world.advance(dt,physics_step=physics_step)
             if trace_face_ledger:
@@ -206,8 +217,33 @@ class ActiveRegionFieldWorld:
                                 else 'prescribed_wind_temperature_contrast_exchange'
                                 if domain=='wind_sensible_heat'
                                 else 'authoritative_conservative_face_solver')))
+                if water_vapor_phase:
+                    for operator_position,half in (
+                        ('before_boundary',first_local),
+                        ('after_boundary',second_local)):
+                        phase=half.get('phase_exchange') if half is not None else None
+                        if phase is None:
+                            continue
+                        for row in phase['region_changes']:
+                            evaporated=row['evaporated_moles']
+                            condensed=row['condensed_moles']
+                            if evaporated==0 and condensed==0:
+                                continue
+                            journal.append(dict(
+                                type='regional_phase_change',
+                                domain='surface_water_to_H2O_gas',
+                                region=list(row['region']),
+                                evaporated_moles=evaporated,
+                                condensed_moles=condensed,
+                                net_vaporized_moles=row['net_vaporized_moles'],
+                                latent_energy_to_vapor_j=row['latent_energy_to_vapor_j'],
+                                observed_interval_start_s=begin_s,
+                                observed_interval_end_s=candidate.world.time,
+                                time_precision='world_substep_bracket',
+                                operator_position=operator_position,
+                                derived_from='restricted_saturation_relaxation_phase_solver'))
                 if len(journal)>2048:
-                    raise ValueError('physical face event journal exceeds 2048 events per step')
+                    raise ValueError('physical event journal exceeds 2048 events per step')
                 candidate.world.log.extend(journal)
             return boundary,first_local,second_local
 

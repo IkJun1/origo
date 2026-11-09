@@ -123,6 +123,7 @@ def main():
         ('thermal_buoyancy', [sys.executable, 'scripts/validate_thermal_buoyancy.py'], 180),
         ('inter_region_wind', [sys.executable, 'scripts/validate_inter_region_wind.py'], 180),
         ('wind_heat_exchange', [sys.executable, 'scripts/validate_wind_heat_exchange.py'], 180),
+        ('phase_change', [sys.executable, 'scripts/validate_phase_change.py'], 180),
         ('scenarios', [sys.executable, '-m', 'systema', 'scenarios'], 180),
         ('agent', [sys.executable, '-m', 'systema', 'agent-demo', '--steps', '100'], 120),
     ]

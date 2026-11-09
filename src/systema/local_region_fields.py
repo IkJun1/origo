@@ -25,6 +25,7 @@ from .field_solvers import HeatField3D
 from .fluids import SurfaceWater
 from .gas_transport import GasSpeciesField3D
 from .units import G
+from .surface_vapor_phase import exchange_surface_vapor_phase,phase_inventory
 
 
 def _budgets(surface, soil, heat, gas):
@@ -58,6 +59,8 @@ def integrate_local_region_fields(
     gas_heat_advection: bool = False,
     thermal_buoyancy: bool = False,
     buoyancy_reference_k: float = 300.,
+    water_vapor_phase: bool = False,
+    phase_relaxation_s_inv: float = .5,
 ) -> dict:
     """Closed local operator (transactional, sorted region iteration).
 
@@ -73,7 +76,8 @@ def integrate_local_region_fields(
          (not isinstance(gas, Mapping) or set(gas) != set(surface)))):
         raise ValueError('local water, heat and optional gas owner keys must match')
     if (type(gas_heat_advection) is not bool or
-        type(thermal_buoyancy) is not bool):
+        type(thermal_buoyancy) is not bool or
+        type(water_vapor_phase) is not bool):
         raise ValueError('gas_heat_advection and thermal_buoyancy switches must be bool')
     if thermal_buoyancy and not gas_heat_advection:
         raise ValueError('thermal buoyancy requires gas_heat_advection=True')
@@ -85,6 +89,8 @@ def integrate_local_region_fields(
         raise ValueError('buoyancy reference Kelvin must be positive and finite') from exc
     if not math.isfinite(buoyancy_reference_k) or buoyancy_reference_k<=0:
         raise ValueError('buoyancy reference Kelvin must be positive and finite')
+    if water_vapor_phase and gas is None:
+        raise ValueError('water vapor phase requires actual H2O gas field owners')
     if gas_heat_advection and gas is None:
         raise ValueError('gas heat advection requires registered gas flow owners')
     if len(surface)>4096:
@@ -140,6 +146,8 @@ def integrate_local_region_fields(
             local_g[key]=GasSpeciesField3D.from_dict(d.to_dict())
 
     before=_budgets(local_s,local_w,local_h,local_g)
+    phase_before=(phase_inventory(local_s,local_w,local_h,local_g)
+                  if water_vapor_phase else None)
     potential_before=_surface_potential(local_s)
     if not math.isfinite(potential_before):
         raise ValueError('local water potential is nonfinite')
@@ -222,21 +230,36 @@ def integrate_local_region_fields(
                         gf.concentrations[name]=concentration
                         gas_steps+=n
 
+    phase_result=None
+    if water_vapor_phase:
+        phase_result=exchange_surface_vapor_phase(
+            local_s,local_h,local_g,duration_s=dt,
+            relaxation_s_inv=phase_relaxation_s_inv)
     after=_budgets(local_s,local_w,local_h,local_g)
+    phase_after=(phase_inventory(local_s,local_w,local_h,local_g)
+                 if water_vapor_phase else None)
     potential_after=_surface_potential(local_s)
     if (not all(math.isfinite(v) for v in (
         before['water_m3'],after['water_m3'],
         before['sensible_heat_j'],after['sensible_heat_j'],
         potential_after)) or
-        not math.isclose(before['water_m3'],after['water_m3'],
-                         rel_tol=2e-12,abs_tol=1e-10) or
-        not math.isclose(before['sensible_heat_j'],after['sensible_heat_j'],
-                         rel_tol=2e-12,abs_tol=1e-8) or
+        (not water_vapor_phase and not math.isclose(before['water_m3'],after['water_m3'],
+                         rel_tol=2e-12,abs_tol=1e-10)) or
+        (not water_vapor_phase and not math.isclose(before['sensible_heat_j'],after['sensible_heat_j'],
+                         rel_tol=2e-12,abs_tol=1e-8)) or
         before['species_moles'].keys()!=after['species_moles'].keys() or
         any(not math.isclose(before['species_moles'][s],
                              after['species_moles'][s],
                              rel_tol=2e-12,abs_tol=1e-11)
-            for s in before['species_moles']) or
+            for s in before['species_moles']
+            if not (water_vapor_phase and s=='H2O')) or
+        (water_vapor_phase and (
+            not math.isclose(phase_before['total_water_equivalent_m3'],
+                             phase_after['total_water_equivalent_m3'],
+                             rel_tol=2e-12,abs_tol=1e-11) or
+            not math.isclose(phase_before['sensible_plus_latent_j'],
+                             phase_after['sensible_plus_latent_j'],
+                             rel_tol=2e-12,abs_tol=1e-8))) or
         any(not np.isfinite(a.depth).all() or (a.depth< -1e-12).any()
             for a in local_s.values()) or
         any(not np.isfinite(g.water_m3).all() or
@@ -250,8 +273,9 @@ def integrate_local_region_fields(
              for grid in local_g.values()
              for conc in grid.concentrations.values()))):
         raise ArithmeticError('local regional field conservation/positivity violated')
-    if potential_after-potential_before>max(
-        1e-6,1e-12*max(abs(potential_before),abs(potential_after))):
+    if (not water_vapor_phase and
+        potential_after-potential_before>max(
+        1e-6,1e-12*max(abs(potential_before),abs(potential_after)))):
         raise ArithmeticError('local surface gravitational potential increased')
 
     for key in sorted(surface):
@@ -276,6 +300,12 @@ def integrate_local_region_fields(
                 gas_mac_advection_diffusion_steps=gas_flow_solver_steps,
                 gas_mac_flow_regions=gas_flow_regions,
                 closed_budget_before=before,closed_budget_after=after,
+                phase_exchange=phase_result,
+                phase_combined_before=phase_before,
+                phase_combined_after=phase_after,
+                unresolved_phase_surface_potential_gain_j=(
+                    max(0.,potential_after-potential_before)
+                    if water_vapor_phase else 0.),
                 potential_before_j=potential_before,
                 potential_after_j=potential_after,
                 unresolved_gravity_dissipation_j=max(
