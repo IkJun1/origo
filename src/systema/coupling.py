@@ -182,6 +182,7 @@ class CoupledSimulator:
         self._stage_last_replay=None
         self._stage_last_failure=None
         self._approved_thermal_split=None  # ephemeral single-owner topology permit
+        self._last_contact_window=None  # transient CPU observations, refreshed after a successful step
         self.world.register_topology_guard(self._guard_topology)
         self.world.register_geometry_edit_guard(self._guard_geometry_edit)
 
@@ -2407,6 +2408,88 @@ class CoupledSimulator:
                 del self.grasp_heat_links[gid]
         return total
 
+    def contact_structure_response(self, body_id, model, fixed_nodes, young_pa, poisson):
+        """Equivalent static response to the last CPU contact window's average load.
+
+        The supplied TetModel uses the static voxel box's local coordinates.
+        Returned elastic energy is diagnostic and has no World energy ownership.
+        """
+        from .fem import TetModel
+        window=self._last_contact_window
+        if self.world._native_runtime is not None or window is None:
+            raise RuntimeError('a successful discrete CPU contact window is required')
+        start,end,contacts,poses=window
+        if end<=start or end!=self.world.time or contacts is not self.world.mechanics.last_contacts:
+            raise RuntimeError('CPU contact window is stale')
+        body=self.world.mechanics.bodies.get(body_id)
+        solid=self.world.geometry.get(body_id)
+        pose=poses.get(body_id)
+        if body is None or solid is None or not body.static or pose is None:
+            raise ValueError('contact structure requires an observed static voxel body')
+        if (pose[0] is not body or not np.array_equal(body.position,pose[1])
+            or not np.array_equal(body.orientation,pose[2]) or body.geometry_revision!=pose[3]
+            or solid.revision!=body.geometry_revision):
+            raise RuntimeError('contact structure pose or geometry revision changed')
+        if not isinstance(model,TetModel) or not solid.cells.all():
+            raise ValueError('contact structure requires a TetModel and a fully occupied voxel box')
+        lower=solid.origin
+        upper=solid.origin+np.array(solid.cells.shape)*solid.pitch
+        if (not np.allclose(model.xyz.min(axis=0),lower,rtol=0.,atol=1e-10)
+            or not np.allclose(model.xyz.max(axis=0),upper,rtol=0.,atol=1e-10)
+            or not math.isclose(model.volume(),solid.occupied*solid.cell_volume,rel_tol=1e-10,abs_tol=1e-14)):
+            raise ValueError('FEM reference volume must match the source voxel box')
+        fixed=np.asarray(fixed_nodes)
+        if (fixed.ndim!=1 or fixed.dtype.kind not in 'iu' or fixed.size==0
+            or np.any(fixed<0) or np.any(fixed>=len(model.xyz))):
+            raise ValueError('fixed nodes must be valid integer FEM node indices')
+        rotation=rotation_matrix(body.orientation)
+        points=[]
+        forces=[]
+        samples=[]
+        for contact in contacts:
+            if body_id not in (contact.a,contact.b):
+                continue
+            is_a=body_id==contact.a
+            revision=contact.geometry_revision_a if is_a else contact.geometry_revision_b
+            point=contact.point_a_local if is_a else contact.point_b_local
+            if (revision!=body.geometry_revision or point is None or contact.impulse_on_a is None
+                or contact.duration_s is None or not math.isfinite(contact.duration_s) or contact.duration_s<=0
+                or contact.substep_index is None or contact.substep_index<0
+                or (contact.substep_index+1)*contact.duration_s>end-start+1e-12):
+                raise RuntimeError('contact lacks matching geometry or calibrated sample metadata')
+            points.append(point)
+            sign=1. if is_a else -1.
+            local_impulse=rotation.T@(sign*contact.impulse_on_a)
+            forces.append(local_impulse/(end-start))
+            samples.append(dict(point_local_m=point.tolist(),impulse_local_n_s=local_impulse.tolist(),
+                                substep_index=contact.substep_index,duration_s=contact.duration_s,
+                                observation_interval_start_s=start+contact.substep_index*contact.duration_s,
+                                observation_interval_end_s=start+(contact.substep_index+1)*contact.duration_s))
+        loads=model.surface_point_forces(np.asarray(points).reshape((-1,3)),
+                                        np.asarray(forces).reshape((-1,3)))
+        result=model.solve(young_pa,poisson,fixed,loads)
+        balance=loads+result.reaction_forces
+        force_error=float(np.linalg.norm(balance.sum(axis=0)))
+        moment_error=float(np.linalg.norm(np.cross(model.xyz,balance).sum(axis=0)))
+        if (not math.isfinite(force_error) or not math.isfinite(moment_error)
+            or force_error>1e-8 or moment_error>1e-8
+            or not np.isfinite(result.stress).all()
+            or not math.isfinite(result.strain_energy_j) or result.strain_energy_j<0.):
+            raise ArithmeticError('equivalent static solution failed force/moment or energy validation')
+        return dict(body_id=body_id,geometry_revision=body.geometry_revision,
+                    response_kind='equivalent_static_window_average',
+                    constitutive_model='homogeneous_isotropic_linear_elastic',
+                    young_pa=float(young_pa),poisson=float(poisson),
+                    physical_deformation_applied=False,
+                    time_start_s=start,time_end_s=end,contact_count=len(points),
+                    contact_samples=samples,
+                    nodal_forces_local_n=loads.tolist(),
+                    displacement_local_m=result.displacement.tolist(),stress_pa=result.stress.tolist(),
+                    support_forces_local_n=result.reaction_forces.tolist(),
+                    equivalent_strain_energy_j=result.strain_energy_j,
+                    force_balance_residual_n=force_error,
+                    moment_balance_residual_n_m=moment_error)
+
     def step(self,dt,mechanics_substeps=2,*,native_contact_mode='reject',
              ballistic_ccd=False):
         """Explicit operator splitting. Small dt advised for strong coupling."""
@@ -2455,6 +2538,8 @@ class CoupledSimulator:
             field.required_substeps(dt)
         for field in self.acoustic_wavefields.values():
             field.required_substeps(dt)
+        self._last_contact_window=None
+        contact_window_start=self.world.time
         if self.regional_climate is not None:
             self._run_stage('regional_climate',self._regional_climate_step)
         self._run_stage('circuit',self._circuit_step,dt)
@@ -2508,6 +2593,10 @@ class CoupledSimulator:
         self.world.time+=dt
         self.diagnostics.mechanics_contacts+=len(observed) if native is not None else len(contacts)
         self.diagnostics.steps+=1
+        if native is None and not ballistic_ccd:
+            poses={key:(body,body.position.copy(),body.orientation.copy(),body.geometry_revision)
+                   for key,body in self.world.mechanics.bodies.items() if body.static}
+            self._last_contact_window=(contact_window_start,self.world.time,contacts,poses)
         return self.diagnostics
     def to_dict(self):
         return dict(version=11,world=self.world.to_dict(),

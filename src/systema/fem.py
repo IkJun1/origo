@@ -8,6 +8,7 @@ propagation across arbitrary topology.
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from collections import Counter
 import numpy as np
 from scipy.sparse import lil_matrix,csc_matrix
 from scipy.sparse.linalg import spsolve
@@ -76,6 +77,38 @@ class TetModel:
             for a,ia in enumerate(idx):
                 for bidx,ib in enumerate(idx):k[ia,ib]+=ke[a,bidx]
         return k.tocsc()
+
+    def surface_point_forces(self, points, forces):
+        """Distribute local surface point forces [N] with linear face shape functions."""
+        points=np.asarray(points,dtype=float)
+        forces=np.asarray(forces,dtype=float)
+        if (points.ndim!=2 or points.shape[1]!=3 or forces.shape!=points.shape
+            or not np.isfinite(points).all() or not np.isfinite(forces).all()
+            or not np.isfinite(self.xyz).all()):
+            raise ValueError('surface loads require finite matching Nx3 points and forces')
+        faces=Counter(tuple(sorted(tet[list(face)])) for tet in self.tets[self.active]
+                      for face in ((0,1,2),(0,1,3),(0,2,3),(1,2,3)))
+        boundary=[ids for ids,count in faces.items() if count==1]
+        loads=np.zeros_like(self.xyz)
+        for point,force in zip(points,forces):
+            for ids in boundary:
+                triangle=self.xyz[list(ids)]
+                basis=(triangle[1:]-triangle[0]).T
+                coordinates,_,rank,_=np.linalg.lstsq(basis,point-triangle[0],rcond=None)
+                if rank!=2:
+                    continue
+                weights=np.r_[1.-coordinates.sum(),coordinates]
+                if (np.linalg.norm(weights@triangle-point)<=1e-10
+                    and np.min(weights)>=-1e-12 and np.max(weights)<=1.+1e-12):
+                    loads[list(ids)]+=weights[:,None]*force
+                    break
+            else:
+                raise ValueError('point load lies outside the active FEM boundary')
+        if (not np.allclose(loads.sum(axis=0),forces.sum(axis=0),atol=1e-10,rtol=0.)
+            or not np.allclose(np.cross(self.xyz,loads).sum(axis=0),
+                               np.cross(points,forces).sum(axis=0),atol=1e-10,rtol=0.)):
+            raise ArithmeticError('surface load distribution changed force or moment')
+        return loads
     def solve(self,E,nu,fixed_nodes,forces):
         """fixed_nodes indices clamp all three displacement DoFs to zero.
         forces: Nx3 nodal loads in N. Returns displacement, sigma, energy.

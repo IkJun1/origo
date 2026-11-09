@@ -132,8 +132,8 @@ System B = Human Body, System C = Human Intelligence.
   완전 구속·손상 강성의 합력/모멘트 검사는 `tests/test_fem_reactions.py`.
 - 기존 굽힘 해석해 오차는 그대로 유지된다. 0.025 m에서 반력 포함
   합력 잔차 1.61e-11 N, 모멘트 잔차 1.30e-11 N·m다.
-- 다음 단계는 검증된 3D 접촉 하중→FEM 경계 분배 및 형상 revision 동기화다.
-  접촉당 힘/충격량의 시간 구간을 명시하고 에너지·운동량을 중복 적용하지 않는다.
+- 접촉 하중의 경계 분배는 작업 D에서 등가 정적 관측으로 연결했다.
+  다음 단계는 변형 상태와 충돌 형상의 revision 동기화 및 양방향 에너지 결합이다.
 - 최종 로컬 검증: pytest 1019건 성공, full 프로필 81작업 성공/
   네이티브 9작업 skipped, SA-1.0 무결성 및 Node 모의 관찰자 성공.
   `verification_results/verification_results_20261109T132549Z.zip`에 로그·환경을
@@ -173,10 +173,55 @@ System B = Human Body, System C = Human Intelligence.
   마찰 포함 운동량 변화와 기록 벡터를 대조한다.
 - CCD는 기존 이벤트의 의미를 유지하며 새 평균 하중 분석 경로에서 제외한다.
 
+### D의 분석 경로와 결과
+
+- `CoupledSimulator.contact_structure_response(body_id, model, fixed_nodes, young_pa, poisson)`로
+  직전 성공한 CPU 스텝의 정지 복셀 상자를 분석한다. TetModel의 국소 좌표
+  경계·부피는 꽉 찬 원본 복셀 상자와 일치해야 한다. 탄성 상수는 분석 입력으로
+  명시한다. 재료 데이터의 실측 교정은 별도 작업이다.
+- `TetModel.surface_point_forces(points, forces)`는 활성 사면체 외부 삼각면의
+  선형 형상함수로 절점하중을 계산한다. 내부 공유면과 영역 밖 점은 거부한다.
+- 결과의 `response_kind=equivalent_static_window_average`,
+  `physical_deformation_applied=false`가 해석의 성격을 명시한다.
+  접촉점·국소 충격량·서브스텝 관측 구간, 변위·응력·지지 반력과 등가
+  탄성에너지를 반환한다. 실제 World 물질/열/기계 장부의 재고는 유지된다.
+- 접촉 관측은 실행 중 자료다. 냉재시작 직후에는 다음 CPU 스텝을 실행한 뒤
+  분석해야 한다. 복원 후 다음 스텝은 연속 실행과 같은 응답을 낸다.
+  원본의 pose/revision 또는 관측 창 변경과 native/CCD 경로는 거부한다.
+- 기준 장면은 1×0.2×0.2 m 정지 복셀 상자와 1 kg 구형 공구,
+  공구 초기속도 (0.8,0,-1) m/s, 0.01 s/4서브스텝, 합성 E=1e9 Pa,
+  nu=0.2다. 충돌의 철 참조 물성과 구조 분석의 합성 탄성 상수를 구분한다.
+- 평균 하중은 약 (19.4433,0,-111.5245) N, 독립 운동량 계산과 잔차
+  3.56e-15 N이다. 지지 포함 합력/모멘트 잔차는 약
+  4.70e-11 N / 7.67e-12 N·m다. 수치는 실행 환경에 따른 반올림 차이가 있다.
+- 재현 명령은 `uv run python scripts/validate_contact_structure.py`다.
+  출력은 `output/contact_structure_validation.json`, 검증 ZIP의
+  `logs/contact_structure.log`에 보존한다. quick/full 및 기본 CI에 등록했다.
+- 직접 회귀는 `tests/test_contact_structure.py`,
+  `tests/test_fem_surface_loads.py`, `tests/test_contact_impulse_vectors.py`다.
+- 최종 로컬 full 검증은 macOS ARM64 / Python 3.13.5에서 pytest 1046건,
+  실행 작업 82개 성공과 미설치 네이티브 9개 skipped다.
+  `verification_results/verification_results_20261109T135250Z.zip`에 환경·로그가 있다.
+  커밋 직전 작업 트리를 검증했으므로 ZIP의 git_commit은 `fb3a1c1`이다.
+  최종 불변 SHA와 원격 체크는 이 문서의 Git 절차에 따라 다시 확인한다.
+
+## 다음 물리 작업
+
+1. 변형을 실제 상태로 소유하는 로컬 고체 모델의 질량·탄성에너지·속도를
+   정의하고, 기존 강체와 중복 소유하지 않는 계약을 먼저 작성한다.
+2. 정적 관측의 평균 하중을 동적 충격 응답으로 해석하지 않는다. 시간에 따른
+   실제 힘/변형 일과 관성·감쇠를 연결할 적분 경로를 선택하고 교정한다.
+3. 변형→충돌/시야 형상 갱신을 같은 revision으로 연결한다. 이후 접촉 하중으로
+   시작되는 손상과 파편의 질량·운동량·열/반응 소유권 이전을 구현한다.
+4. 고정된 해석해 굽힘 시험의 거친 격자 실패를 유지하고, 실제 재료의
+   하중–변위 자료를 별도 수집해 비교한다. S01/S02/EXP04 전체 승인은 보류다.
+
 ## Git/CI 인계
 
 - 첫 기능 커밋 `1abf03f`를 `fix/finite-physics-inputs`에 푸시했다.
 - 두 번째 기능 커밋 `66e2b31`: 해석해 기준·세분화 실패/성공 측정값·검증기 연동.
+- 세 번째 기능 커밋 `84d5cbe`는 정적 지지 반력, `fb3a1c1`은 CPU 접촉
+  충격량 벡터/기간 계측이다. 작업 브랜치 하나를 계속 사용한다.
   PR: https://github.com/IkJun1/world-simulator/pull/13
 - GitHub CI는 코드 실행 전 계정 결제/사용 한도 문제로 시작되지 않았다.
   https://github.com/IkJun1/world-simulator/actions/runs/42624406716
