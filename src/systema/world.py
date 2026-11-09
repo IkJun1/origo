@@ -597,6 +597,11 @@ class World:
             raise ValueError('world calendar would become invalid or overflow')
         if self.mechanics.bodies:raise ValueError('active bodies must first be resolved, or use advance()')
         self.time+=delta
+    def canonical_state_digest(self):
+        """Identity-normalized, diagnostic-only state digest (not replay hash)."""
+        from .state_digest import canonical_world_state_digest
+        return canonical_world_state_digest(self.to_dict())
+
     def to_dict(self):
         return dict(version=self.model_version,seed=self.seed,time=self.time,
                     terrain=None if self.terrain is None else self.terrain.to_dict(),
