@@ -207,6 +207,56 @@ class World:
         self.deformable_origins[entity]=origin.copy()
         return solid
 
+    def apply_paired_deformable_impulse(self, rigid_id, deformable_id,
+                                        contact_world_m, impulse_on_deformable_n_s):
+        """Apply a supplied equal/opposite point impulse to two distinct owners.
+
+        This is an explicit external coupling primitive, NOT collision detection,
+        contact resolution, or a claim of physical contact. The rigid point must
+        be its center of mass (no unaccounted angular impulse). The deformable
+        point must lie on its reference surface, as required by its solver.
+        """
+        self._check_deformable_ownership()
+        if self._native_runtime is not None:
+            raise RuntimeError('paired deformable impulse requires CPU mechanics')
+        if rigid_id not in self.mechanics.bodies or deformable_id not in self.deformables:
+            raise KeyError('paired impulse requires existing rigid and deformable owners')
+        rigid=self.mechanics.bodies[rigid_id]
+        solid=self.deformables[deformable_id]
+        point=np.asarray(contact_world_m,dtype=float)
+        impulse=np.asarray(impulse_on_deformable_n_s,dtype=float)
+        if (point.shape!=(3,) or impulse.shape!=(3,) or
+                not np.isfinite(point).all() or not np.isfinite(impulse).all()):
+            raise ValueError('contact point and impulse must be finite XYZ vectors')
+        if rigid.static:
+            raise ValueError('paired impulse requires a dynamic rigid momentum owner')
+        if not np.allclose(point,rigid.position,rtol=0.,atol=1e-10):
+            raise ValueError('rigid contact must be at center of mass; torque coupling is not implemented')
+        new_velocity=rigid.velocity-impulse/rigid.mass
+        if not np.isfinite(new_velocity).all():
+            raise ValueError('rigid impulse would overflow velocity')
+        local_point=point-self.deformable_origins[deformable_id]
+        # Compute FEM changes on an isolated candidate; reject invalid surface
+        # points or overflowing energy before touching either physical owner.
+        trial=copy.copy(solid)
+        trial.displacement_m=solid.displacement_m.copy()
+        trial.velocity_m_s=solid.velocity_m_s.copy()
+        trial.support_impulse_n_s=solid.support_impulse_n_s.copy()
+        result=trial.apply_surface_impulse(local_point,impulse)
+        before=.5*rigid.mass*float(np.dot(rigid.velocity,rigid.velocity))
+        after=.5*rigid.mass*float(np.dot(new_velocity,new_velocity))
+        rigid_work=after-before
+        if not math.isfinite(rigid_work):
+            raise ValueError('rigid impulse would overflow energy')
+        rigid.velocity[:]=new_velocity
+        solid.velocity_m_s=trial.velocity_m_s
+        solid.support_impulse_n_s=trial.support_impulse_n_s
+        solid.impulse_work_j=trial.impulse_work_j
+        return {'rigid_kinetic_delta_j':rigid_work,
+                'deformable_kinetic_delta_j':result['impulse_work_j'],
+                'unresolved_contact_energy_delta_j':rigid_work+result['impulse_work_j'],
+                'support_impulse_n_s':result['support_impulse_n_s']}
+
     def deformable_world_vertices(self, entity):
         """Current world positions for diagnostics only; NOT collision geometry."""
         self._check_deformable_ownership()
