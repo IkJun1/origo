@@ -18,7 +18,7 @@ def cube(*, fixed=False):
 def test_free_translation_conserves_momentum_and_kinetic_energy():
     solid=cube()
     velocity=np.array([.005,-.003,.002])
-    solid.velocity_m_s[:]=velocity
+    solid.set_initial_state(velocity_m_s=velocity)
     start_energy=solid.total_energy_j
     start_momentum=solid.linear_momentum_n_s.copy()
     dt=solid.max_dt_s*.1
@@ -111,7 +111,9 @@ def test_modal_solution_converges_to_independent_harmonic_reference():
         dt_max=solid.max_dt_s*factor
         steps=math.ceil(duration/dt_max)
         dt=duration/steps
-        solid.velocity_m_s.ravel()[solid._free]=amplitude*omega*mode
+        initial=np.zeros(solid.velocity_m_s.size)
+        initial[solid._free]=amplitude*omega*mode
+        solid.set_initial_state(velocity_m_s=initial.reshape((-1,3)))
         initial=solid.total_energy_j
         for _ in range(steps):solid.step(dt)
         actual=solid.displacement_m.ravel()[solid._free]
@@ -135,7 +137,7 @@ def test_loaded_case_records_external_work_and_signed_numerical_residual():
 def test_corrupt_snapshots_rejected():
     solid=cube(fixed=True)
     source=solid.to_dict()
-    for key,value in [('version',2),('elapsed_s',np.nan),('steps',-1),('support_impulse_n_s',[np.inf,0,0]),('velocity_m_s',[[1,2,3]])]:
+    for key,value in [('version',3),('elapsed_s',np.nan),('steps',-1),('geometry_revision',-1),('geometry_revision',True),('support_impulse_n_s',[np.inf,0,0]),('velocity_m_s',[[1,2,3]])]:
         item=copy.deepcopy(source)
         item[key]=value
         with pytest.raises((ValueError,TypeError)):

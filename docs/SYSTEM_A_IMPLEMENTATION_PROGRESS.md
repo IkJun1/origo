@@ -139,7 +139,7 @@
 - [x] F1a: World 배타 변형체 소유·시계·저장/복원, native 거부, 강체 실패 시 복구 — `tests/test_world_deformable_owners.py`, `scripts/validate_world_deformable.py`
 - [x] F1b: 외부 공급 강체–FEM 짝 임펄스의 선·각운동량 보존과 원자적 거부 — `tests/test_world_deformable_owners.py`
 - [x] F3(일부): 변형 표면 barycentric 임펄스와 geometry revision 토큰 — `tests/test_f3_deformed_surface_revision.py`
-- [ ] F3 잔여: 노드 변위의 단일 변경 경로 강제, revision 기반 충돌/센서 geometry 생성과 캐시 무효화
+- [x] F3 잔여: 노드 변위·속도 읽기 전용(변경은 `set_initial_state`·`step`·임펄스·World 후보 확정·스냅샷만), 위치가 바뀔 때만 증가하는 revision(스냅샷 v2), revision별 불변 표면 캐시를 짝 임펄스 접촉점·카메라·신체 센서가 공유, 롤백 시 유지 — `tests/test_f3_deformed_surface_revision.py`
 - [ ] 취성·탄소성·직교이방성·수분 의존 구성 법칙
 - [ ] 대변형 대응 (지금은 변형률 ≤ 0.08 선형)
 - [ ] 문헌/실측 곡선 대조와 격자·시간 수렴 보고

@@ -40,7 +40,9 @@ def run():
         body=create()
         count=math.ceil(duration/(factor*body.max_dt_s))
         dt=duration/count
-        body.velocity_m_s.ravel()[body._free]=A*omega*mode
+        initial=np.zeros(body.velocity_m_s.size)
+        initial[body._free]=A*omega*mode
+        body.set_initial_state(velocity_m_s=initial.reshape((-1,3)))
         energy_start=body.total_energy_j
         for _ in range(count):body.step(dt)
         expected=A*mode

@@ -56,7 +56,8 @@ class ObserverServer:
                             w=outer.sim.world
                             raw=outer.cam.render(w.mechanics.bodies.values(),
                                                  w.mechanics.ground_z,
-                                                 terrain=w.terrain,geometry=w.geometry)
+                                                 terrain=w.terrain,geometry=w.geometry,
+                                                 surfaces=w.deformable_surfaces())
                             buf=BytesIO();Image.fromarray(raw).save(buf,'PNG')
                         return self.response(200,buf.getvalue(),'image/png')
                     if self.path in ('/api/scene3d','/api/scene3d?dynamic=1'):

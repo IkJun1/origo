@@ -18,6 +18,40 @@ def refract(incident,normal,n1,n2):
     k=1-eta**2*(1-cosi**2)
     return None if k<0 else normalized(eta*i+(eta*cosi-np.sqrt(k))*n)
 
+# shortcut: deformable surfaces carry no material yet, so they render one neutral
+# colour; link to materials when M01/M02 give deformables a material owner.
+DEFORMABLE_RGB=(150,150,150)
+
+def cast_triangle_rays(origin,rays,vertices,triangles):
+    """Nearest Moller-Trumbore hit of unit rays (N,3) with triangles.
+
+    Returns distances (inf on miss) and unit normals facing the incoming ray.
+    """
+    origin=np.asarray(origin,dtype=float)
+    best=np.full(len(rays),np.inf)
+    normals=np.zeros((len(rays),3))
+    for tri in np.asarray(vertices,dtype=float)[np.asarray(triangles)]:
+        e1,e2=tri[1]-tri[0],tri[2]-tri[0]
+        n=np.cross(e1,e2)
+        area2=np.linalg.norm(n)
+        if area2<=1e-15:
+            continue
+        p=np.cross(rays,e2)
+        det=p@e1
+        ok=np.abs(det)>1e-12*area2
+        inv=np.where(ok,1./np.where(ok,det,1.),0.)
+        s=origin-tri[0]
+        u=(p@s)*inv
+        q=np.cross(s,e1)
+        v=(rays@q)*inv
+        t=(q@e2)*inv
+        hit=ok&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-6)&(t<best)
+        best[hit]=t[hit]
+        normals[hit]=n/area2
+    facing=np.sum(normals*rays,axis=1)>0
+    normals[facing]*=-1
+    return best,normals
+
 def fresnel_schlick(cosine,n1,n2):
     r0=((n1-n2)/(n1+n2))**2
     return float(r0+(1-r0)*(1-np.clip(cosine,0,1))**5)
@@ -40,7 +74,7 @@ class Camera:
         u=(2*(x+.5)/self.width-1)*scale*aspect
         v=(1-2*(y+.5)/self.height)*scale
         return normalized_grid(f+u[...,None]*right+v[...,None]*up)
-    def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1),*,terrain=None,geometry=None):
+    def render(self,bodies,ground_z=0.,sun_dir=(.5,-.6,1),*,terrain=None,geometry=None,surfaces=()):
         # A zero-relief world is an exact infinite plane: do not introduce
         # an artificial visibility horizon or ray-march error in this case.
         if (terrain is not None and terrain.amplitude_m==0. and
@@ -87,6 +121,15 @@ class Camera:
             normal[update]=norm[update]
             rgb[update]=get_material(b.material).rgb
             d[update]=t[update]
+        for surface in surfaces:
+            distances,normals=cast_triangle_rays(origin,rays.reshape(-1,3),
+                                                 surface.vertices_m,surface.triangles)
+            distance_map=distances.reshape(shape)
+            hit=distance_map<d
+            if hit.any():
+                d[hit]=distance_map[hit]
+                normal[hit]=normals.reshape((*shape,3))[hit]
+                rgb[hit]=DEFORMABLE_RGB
         if terrain is not None:
             self._render_terrain(rays,terrain,d,rgb,normal)
         light=normalized(np.asarray(sun_dir,dtype=float))
@@ -159,8 +202,9 @@ class Camera:
             prev_t[others]=t
             prev_gap[others]=gap[~crossing]
 
-    def save(self,bodies,path,ground_z=0.,*,terrain=None,geometry=None):
-        Image.fromarray(self.render(bodies,ground_z,terrain=terrain,geometry=geometry)).save(path)
+    def save(self,bodies,path,ground_z=0.,*,terrain=None,geometry=None,surfaces=()):
+        Image.fromarray(self.render(bodies,ground_z,terrain=terrain,geometry=geometry,
+                                    surfaces=surfaces)).save(path)
         return path
 
 def abs_grid(a):return np.abs(a)

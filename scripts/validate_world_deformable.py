@@ -16,7 +16,7 @@ def run():
     mesh=TetModel.cube(1,1,1,.1)
     solid=DynamicTetSolid(mesh,1e6,.2,1000.)
     velocity=np.array([.003,-.002,.001])
-    solid.velocity_m_s[:]=velocity
+    solid.set_initial_state(velocity_m_s=velocity)
     origin=np.array([64.,64.,2.])
     world=World(19)
     world.add_deformable('elastic_test',solid,origin)

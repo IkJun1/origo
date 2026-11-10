@@ -101,7 +101,8 @@ class BodyPort:
         if getattr(camera,'mount_body_id',None)==self.id:
             bodies=[b for b in bodies if b.id!=self.id]
         rgb=camera.render(bodies,self.world.mechanics.ground_z,
-                          terrain=self.world.terrain,geometry=self.world.geometry)
+                          terrain=self.world.terrain,geometry=self.world.geometry,
+                          surfaces=self.world.deformable_surfaces())
         times=self.world.time+np.arange(round(audio_duration*audio_sample_rate))/audio_sample_rate
         aud=self.world.acoustics.pressure_at(
             body.position,times,list(self.world.mechanics.bodies.values()),

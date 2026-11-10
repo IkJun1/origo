@@ -24,7 +24,8 @@
 - `tests/test_system_roles_documentation.py`: AGENTS.md, README.md, ARCHITECTURE.md의 A/B/C 역할 문구를 검사한다. 이 문구를 바꿀 때 같이 고친다.
 - 과거 F1a/F1b/F3 검증은 저장소가 아닌 ZIP 작업 트리에서 `PYTHONPATH=src uv run --no-project ...`로 돌린 부분 실행이었다. 저장소에서는 conda 환경에서 `python -m pytest -q`로 전체를 돌린다.
 - 활성 변형체가 있으면 `World.use_native_mechanics`와 ballistic CCD 경로는 거부된다(의도된 동작).
-- `DynamicTetSolid.geometry_revision`은 적분 스텝 수다. 노드 변위를 외부에서 직접 바꾸면 추적되지 않는다(F3 잔여 과제).
+- `DynamicTetSolid`의 변위·속도는 읽기 전용 뷰다. 시험의 초기 조건은 `set_initial_state`(첫 스텝 전에만)로 넣는다.
+- 변형체 렌더 색은 재료가 없어 회색 고정(`optics.DEFORMABLE_RGB`). 음향 차폐·3D 관찰자 장면에는 변형체가 아직 없다.
 - `coupling.py`는 2,858줄 단일 클래스다. 수정 시 영향 범위가 넓으니 관련 테스트를 넓게 돌린다.
 - 셸 glob `docs/V*.md`는 `VALIDATION*.md`도 잡는다.
 - Chrono 10.0.0 NSC 접촉 반력(`react_forces`): 공식 API 문서에는 단위·의미가 없다. 소스(`ChTimestepperImplicit.cpp`)상 솔버의 충격량을 `dt`로 나눈 **스텝 평균 힘[N]**이고 접촉면 좌표계(X=법선) 기준이다 → 충격량 = 반력 × dt (실험으로 확인 전). 반발은 `min_bounce_speed` 이상에서만 Newton 반발, 그 아래는 관통 위치 보정(`recovery_clamp`)으로 밀어내며 이 보정 에너지는 보고되지 않는다(`ChContactNSC.cpp`). 접점별 에너지 손실 API는 없다.
@@ -45,11 +46,10 @@
 
 SA-1.0 선행 관계(K03←K02, S02←K03)와 Chrono 결정에 따라 바닥 게이트부터 간다.
 
-1. **S01 F3 잔여:** 노드 변위의 단일 변경 경로 강제, revision 기반 충돌/센서 geometry 생성과 캐시 무효화. 시작점 `src/systema/dynamic_fem.py`, `src/systema/world.py::step_mechanics`.
-2. **M01:** 물성별 출처·단위·불확실도·적용 범위 필드, 범위 밖 조회 거부/근사 표시. `src/systema/materials.py`.
-3. **K01:** 재료쌍 마찰·반발을 M01에서 조회(지금 반발 0.12 하드코딩, 마찰은 min), 경사면·두 물체 충돌 해석해와 dt 수렴, 관통·NaN·에너지 증가 자동 진단.
-4. **W01**(LOD 경계 정합, 접촉·광선·재료 교차 검사) → **M02**(절단·마모 후 체적·표면 갱신, 해상도 정합).
-5. **K02 Chrono 주 경로:** 반력×dt=충격량 검증(공 낙하·두 공 충돌·정지 상자 보정 에너지), CPU 기준선 비교, 재등록·재시작. 이후 K03(F2: 변형체 엔진 비교 후 접촉) → S02(F4).
+1. **M01:** 물성별 출처·단위·불확실도·적용 범위 필드, 범위 밖 조회 거부/근사 표시. `src/systema/materials.py`.
+2. **K01:** 재료쌍 마찰·반발을 M01에서 조회(지금 반발 0.12 하드코딩, 마찰은 min), 경사면·두 물체 충돌 해석해와 dt 수렴, 관통·NaN·에너지 증가 자동 진단.
+3. **W01**(LOD 경계 정합, 접촉·광선·재료 교차 검사) → **M02**(절단·마모 후 체적·표면 갱신, 해상도 정합).
+4. **K02 Chrono 주 경로:** 반력×dt=충격량 검증(공 낙하·두 공 충돌·정지 상자 보정 에너지), CPU 기준선 비교, 재등록·재시작. 이후 K03(F2: 변형체 엔진 비교 후 접촉) → S02(F4).
 
 ## 열린 질문 (사용자 결정 필요)
 

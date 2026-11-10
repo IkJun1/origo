@@ -245,10 +245,7 @@ class World:
         local_point=point-self.deformable_origins[deformable_id]
         # Compute FEM changes on an isolated candidate; reject invalid surface
         # points or overflowing energy before touching either physical owner.
-        trial=copy.copy(solid)
-        trial.displacement_m=solid.displacement_m.copy()
-        trial.velocity_m_s=solid.velocity_m_s.copy()
-        trial.support_impulse_n_s=solid.support_impulse_n_s.copy()
+        trial=solid._candidate()
         result=trial.apply_surface_impulse(local_point,impulse, deformed_surface=deformed_surface)
         inertia=rigid.inertia_world
         before=(.5*rigid.mass*float(np.dot(rigid.velocity,rigid.velocity))+
@@ -260,9 +257,7 @@ class World:
             raise ValueError('rigid impulse would overflow energy')
         rigid.velocity[:]=new_velocity
         rigid.angular_velocity[:]=new_angular
-        solid.velocity_m_s=trial.velocity_m_s
-        solid.support_impulse_n_s=trial.support_impulse_n_s
-        solid.impulse_work_j=trial.impulse_work_j
+        solid._commit(trial)
         return {'rigid_kinetic_delta_j':rigid_work,
                 'deformable_kinetic_delta_j':result['impulse_work_j'],
                 'unresolved_contact_energy_delta_j':rigid_work+result['impulse_work_j'],
@@ -278,6 +273,18 @@ class World:
         self._check_deformable_ownership()
         return (self.deformable_origins[entity] +
                 self.deformables[entity].node_position_local_m)
+
+    def deformable_surface(self, entity):
+        """World-frame boundary triangles of the current geometry revision.
+
+        This is the geometry sensors render. Automatic deformable contact
+        does not exist yet; paired impulses check the same revision token.
+        """
+        self._check_deformable_ownership()
+        return self.deformables[entity].surface().translated(self.deformable_origins[entity])
+
+    def deformable_surfaces(self):
+        return [self.deformable_surface(name) for name in sorted(self.deformables)]
 
     def step_mechanics(self, dt, substeps=1, *, ballistic_ccd=False):
         """Advance rigid mechanics and independent deformables without double ownership.
@@ -300,12 +307,7 @@ class World:
             h=dt/steps
             candidates={}
             for entity in sorted(self.deformables):
-                current=self.deformables[entity]
-                trial=copy.copy(current)
-                # The integrator only rebinds its state arrays on successful steps.
-                trial.displacement_m=current.displacement_m.copy()
-                trial.velocity_m_s=current.velocity_m_s.copy()
-                trial.support_impulse_n_s=current.support_impulse_n_s.copy()
+                trial=self.deformables[entity]._candidate()
                 for _ in range(steps):
                     trial.step(h)
                 candidates[entity]=trial
@@ -332,15 +334,7 @@ class World:
             # Commit in place: external references to the registered *owner*
             # remain valid after an otherwise independent, successful step.
             for entity, trial in candidates.items():
-                owner=self.deformables[entity]
-                owner.displacement_m=trial.displacement_m
-                owner.velocity_m_s=trial.velocity_m_s
-                owner.support_impulse_n_s=trial.support_impulse_n_s
-                owner.external_force_work_j=trial.external_force_work_j
-                owner.impulse_work_j=trial.impulse_work_j
-                owner.numerical_energy_residual_j=trial.numerical_energy_residual_j
-                owner.elapsed_s=trial.elapsed_s
-                owner.steps=trial.steps
+                self.deformables[entity]._commit(trial)
             return contacts
         if ballistic_ccd:
             if self._native_runtime is not None:

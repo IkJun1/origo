@@ -66,8 +66,9 @@
 **변형체(FEM) ↔ 강체**
 - `World.add_deformable`로 등록한 ID는 `Mechanics.bodies`, 복셀, 화학/파편 소유자와 겹칠 수 없다. 같은 `DynamicTetSolid` 인스턴스를 여러 ID에 등록할 수 없다.
 - `World.apply_paired_deformable_impulse`는 **외부에서 공급한** 임펄스 J를 FEM에 +J, 강체에 −J(접촉점 토크 포함)로 한 거래에 적용한다. 운동에너지 변화는 진단값으로만 반환하고 열이나 파괴 에너지로 입금하지 않는다.
-- `expected_geometry_revision`과 `deformed_surface=True`로 오래된 표면 토큰을 거부한다. revision은 성공한 적분 스텝 수다.
-- `World.deformable_world_vertices`는 진단 좌표일 뿐 충돌체나 센서 입력이 아니다.
+- `expected_geometry_revision`과 `deformed_surface=True`로 오래된 표면 토큰을 거부한다. revision은 노드 위치가 바뀔 때만 증가한다(속도만 바뀌면 그대로).
+- `DynamicTetSolid`의 `displacement_m`·`velocity_m_s`는 읽기 전용이다. 변경 경로는 `set_initial_state`(첫 동역학 전), `step`, `apply_surface_impulse`, World의 `_candidate`/`_commit`, `from_dict`뿐이다.
+- `World.deformable_surface(id)`는 revision이 붙은 불변 경계 삼각형(월드 좌표)이다. 카메라(`Camera.render(surfaces=...)`, `BodyPort.observe`, 관찰자 `/api/camera`)는 이것을 렌더한다. 자동 강체–변형체 접촉은 아직 없다(K03 F2). `deformable_world_vertices`는 진단용 좌표다.
 - 자동 접촉 검출, 변형 표면의 충돌/렌더/센서 연결, 파괴는 아직 없다. 활성 변형체가 있으면 native 역학과 ballistic CCD 경로는 거부한다.
 
 ## 실행 순서
@@ -118,7 +119,7 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 
 ## 저장·재시작
 
-- `World.to_dict/from_dict`(model version 3), `CoupledSimulator`(version 11). 이전 버전 읽기 경로를 유지한다. 활성 변형체는 선택적 `deformables` 필드로 저장한다.
+- `World.to_dict/from_dict`(model version 3), `CoupledSimulator`(version 11). 이전 버전 읽기 경로를 유지한다. 활성 변형체는 선택적 `deformables` 필드로 저장한다(`DynamicTetSolid` 스냅샷 v2는 `geometry_revision` 포함, v1은 revision=스텝 수로 읽음).
 - 활성 지역 런타임 스냅샷은 기체장이 있으면 version 2, 없으면 1. 디스크 저장소는 SHA-256 불변 블롭과 원자적 매니페스트를 쓴다.
 - 파일 쓰기는 임시 파일 후 원자적 rename.
 
