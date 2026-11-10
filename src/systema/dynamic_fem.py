@@ -110,6 +110,11 @@ class DynamicTetSolid:
         return self._rest_xyz + self.displacement_m
 
     @property
+    def geometry_revision(self):
+        """Monotonic integration revision for collision/sensor cache invalidation."""
+        return self.steps
+
+    @property
     def linear_momentum_n_s(self):
         return np.sum(self.node_mass_kg[:, None] * self.velocity_m_s, axis=0)
 
@@ -146,7 +151,7 @@ class DynamicTetSolid:
             if not np.isfinite(det_new) or det_new * det_old <= 0:
                 raise ValueError('tetrahedron inverted; no state committed')
 
-    def apply_surface_impulse(self, point_local_m, impulse_n_s):
+    def apply_surface_impulse(self, point_local_m, impulse_n_s, *, deformed_surface=False):
         """Externally supplied surface impulse, not an automatic World contact debit.
 
         Fixed-node shares are balanced by the support and do not change energy.
@@ -157,7 +162,9 @@ class DynamicTetSolid:
         J = np.asarray(impulse_n_s, dtype=float)
         if p.shape != (3,) or J.shape != (3,) or not np.isfinite(p).all() or not np.isfinite(J).all():
             raise ValueError('impulse and contact location must be finite 3-vectors')
-        applied = self.mesh.surface_point_forces(p.reshape((1, 3)), J.reshape((1, 3)))
+        contact_mesh = (TetModel(self.node_position_local_m, self.mesh.tets, self.mesh.active)
+                        if deformed_surface else self.mesh)
+        applied = contact_mesh.surface_point_forces(p.reshape((1, 3)), J.reshape((1, 3)))
         increments = applied.ravel().copy()
         old_v = self.velocity_m_s.ravel()
         candidate = old_v.copy()
