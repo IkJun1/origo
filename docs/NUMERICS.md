@@ -7,6 +7,7 @@
 
 - 준암시적 Euler: `v[n+1]=v[n]+a[n]dt`, `x[n+1]=x[n]+v[n+1]dt`. 단위 쿼터니언 자세 적분.
 - 법선 임펄스: `j_n = -(1+e)v_n / [1/m_A+1/m_B + (r_A×n)ᵀI_A⁻¹(r_A×n) + (r_B×n)ᵀI_B⁻¹(r_B×n)]`, 분리 중이면 0. Coulomb 마찰 `|J_t| ≤ μJ_n`.
+- e와 μ는 모든 강체 접촉 경로(지면·지형·복셀·구·CCD)가 `materials.contact_coefficients(재료A, 재료B)`에서 가져온다. μ는 문헌 표에 있는 쌍(금속·유리·목재 일부)만 출처가 있고 나머지는 두 재료 공칭값 중 작은 값(unsourced). e는 출처가 없어 0.12 하나다(unsourced, 속도 의존 없음).
 - 구 관성 `I=(2/5)mr²`. 복셀 물체는 셀 질량 균등 분배, COM `Σm_i x_i/M`, 관성은 평행축 정리 + 정육면체 자기 관성 `m_i pitch²/6·I`. `I_world = R I_local Rᵀ`, `ω' = ω + Δt I_world⁻¹τ`.
 - 복셀 narrowphase: cube/sphere 최근접점, cube/cube 15축 SAT + cKDTree 후보, 회전 cube의 지면 투영. 쌍당 대표 접점 하나. 침투 위치 보정은 에너지·각운동량 보존을 보장하지 않는다.
 - 거리 관절은 Hooke/점성 compliance `F=k(L-L0)+c·v_rel`(정확한 구속 아님). 그리퍼 감쇠는 두 앵커를 잇는 선 방향으로만 투영해 고립계 각운동량을 보존한다.

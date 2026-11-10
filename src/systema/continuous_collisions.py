@@ -14,7 +14,7 @@ does NOT claim general convex CCD or soft-body contact/constraint solving.
 from __future__ import annotations
 import math
 import numpy as np
-from .materials import get_material
+from .materials import contact_coefficients
 from .mechanics import Body,Contact,Mechanics
 
 
@@ -144,10 +144,9 @@ def step_ballistic_spheres(mechanics,dt,max_events=128):
         a=bodies[aid]
         if kind=='ground':
             point=a.position-np.array([0.,0.,a.radius])
-            mu=min(get_material(a.material).friction,
-                   get_material(mechanics.ground_material).friction)
+            pair=contact_coefficients(a.material,mechanics.ground_material)
             impulse,speed,_=Mechanics._shape_impulse(
-                a,None,np.array([0.,0.,-1.]),point,0.,.12,mu)
+                a,None,np.array([0.,0.,-1.]),point,0.,pair.restitution,pair.friction)
             if impulse>0:
                 events.append(Contact(aid,None,impulse,point.copy(),
                                       np.array([0.,0.,1.]),speed,
@@ -158,11 +157,8 @@ def step_ballistic_spheres(mechanics,dt,max_events=128):
             dist=float(np.linalg.norm(delta))
             n=delta/dist if dist>1e-12 else np.array([1.,0.,0.])
             rel=float((b.velocity-a.velocity)@n)
-            restitution=min(.6,.08+.05*(
-                get_material(a.material).friction+
-                get_material(b.material).friction))
-            mu=min(get_material(a.material).friction,get_material(b.material).friction)
-            impulse,_=Mechanics._collision(a,b,n,restitution,mu)
+            pair=contact_coefficients(a.material,b.material)
+            impulse,_=Mechanics._collision(a,b,n,pair.restitution,pair.friction)
             if impulse>0:
                 events.append(Contact(aid,bid,impulse,
                     (a.position+n*a.radius).copy(),n.copy(),rel,

@@ -7,7 +7,7 @@ from dataclasses import dataclass,field
 import math
 import numpy as np
 from .vec import v3,normalized,serial
-from .materials import get_material
+from .materials import contact_coefficients, get_material
 from .units import G,positive
 from .voxel_contacts import rotation_matrix, ground_contact, terrain_ground_contact, voxel_sphere_contact, voxel_voxel_contact
 
@@ -562,10 +562,10 @@ class Mechanics:
                         if hit is not None:
                             depth,point,up,ground_material=hit
                             material=self.contact_material(b,point)
-                            mu=min(get_material(material).friction,
-                                   get_material(ground_material).friction)
+                            pair=contact_coefficients(material,ground_material)
                             before_collision=self._contact_kinetic(b)
-                            impulse,speed,applied=self._shape_impulse(b,None,-up,point,depth,.12,mu)
+                            impulse,speed,applied=self._shape_impulse(b,None,-up,point,depth,
+                                                                      pair.restitution,pair.friction)
                             loss=self._audit_contact_energy(before_collision,b)
                             self._record_contact(Contact(b.id,None,impulse,point,up,
                                                               speed,material,ground_material,
@@ -578,10 +578,10 @@ class Mechanics:
                         depth=b.radius-signed_distance
                         if depth>0:
                             point=b.position-up*b.radius
-                            mu=min(get_material(b.material).friction,
-                                   get_material(sample.material).friction)
+                            pair=contact_coefficients(b.material,sample.material)
                             before_collision=self._contact_kinetic(b)
-                            impulse,speed,applied=self._shape_impulse(b,None,-up,point,depth,.12,mu)
+                            impulse,speed,applied=self._shape_impulse(b,None,-up,point,depth,
+                                                                      pair.restitution,pair.friction)
                             loss=self._audit_contact_energy(before_collision,b)
                             self._record_contact(Contact(b.id,None,impulse,point,up,
                                                               speed,b.material,sample.material,
@@ -593,9 +593,10 @@ class Mechanics:
                         # For static ground, use normal pointing from body to ground.
                         # This is equivalent to a body->world contact with n=-Z.
                         material=self.contact_material(b,point)
-                        friction=min(get_material(material).friction,get_material(self.ground_material).friction)
+                        pair=contact_coefficients(material,self.ground_material)
                         before_collision=self._contact_kinetic(b)
-                        impulse,speed,applied=self._shape_impulse(b,None,-v3(0,0,1),point,depth,.12,friction)
+                        impulse,speed,applied=self._shape_impulse(b,None,-v3(0,0,1),point,depth,
+                                                                  pair.restitution,pair.friction)
                         loss=self._audit_contact_energy(before_collision,b)
                         self._record_contact(Contact(b.id,None,impulse,point,v3(0,0,1),speed,material,self.ground_material,
                                                           dissipated_energy_j=loss),applied,h,substep_index)
@@ -608,16 +609,17 @@ class Mechanics:
                         impulse=0.
                         applied=np.zeros(3)
                         if vn<0:
-                            impulse=-(1.12)*vn*b.mass
+                            pair=contact_coefficients(b.material,self.ground_material)
+                            impulse=-(1.+pair.restitution)*vn*b.mass
                             applied[2]=impulse
-                            b.velocity[2]=-0.12*vn
+                            b.velocity[2]=-pair.restitution*vn
                             contact_r=v3(0,0,-b.radius)
                             vt=b.velocity+np.cross(b.angular_velocity,contact_r)
                             vt[2]=0
                             speed=np.linalg.norm(vt)
                             if speed>1e-12:
                                 t=vt/speed
-                                friction=min(.6*impulse,speed/(b.inv_mass+b.inv_inertia*b.radius**2))
+                                friction=min(pair.friction*impulse,speed/(b.inv_mass+b.inv_inertia*b.radius**2))
                                 fi=-friction*t
                                 applied+=fi
                                 b.velocity+=fi*b.inv_mass
@@ -640,10 +642,10 @@ class Mechanics:
                     depth,n,point=contact
                     material_a=self.contact_material(a,point)
                     material_b=self.contact_material(b,point)
-                    e=min(.6,.08+.05*float(get_material(material_a).friction+get_material(material_b).friction))
-                    mu=min(get_material(material_a).friction,get_material(material_b).friction)
+                    pair=contact_coefficients(material_a,material_b)
                     before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
-                    impulse,speed,applied=self._shape_impulse(a,b,n,point,depth,e,mu)
+                    impulse,speed,applied=self._shape_impulse(a,b,n,point,depth,
+                                                              pair.restitution,pair.friction)
                     loss=self._audit_contact_energy(before_collision,a,b)
                     self._record_contact(Contact(a.id,b.id,impulse,point,n,speed,material_a,material_b,
                                                           dissipated_energy_j=loss),applied,h,substep_index)
@@ -658,10 +660,9 @@ class Mechanics:
                     a.position-=n*move*a.inv_mass
                     b.position+=n*move*b.inv_mass
                 rel=float(np.dot(b.velocity-a.velocity,n))
-                e=min(.6,.08+.05*float(get_material(a.material).friction+get_material(b.material).friction))
-                f=min(get_material(a.material).friction,get_material(b.material).friction)
+                pair=contact_coefficients(a.material,b.material)
                 before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
-                imp,applied=self._collision(a,b,n,e,f)
+                imp,applied=self._collision(a,b,n,pair.restitution,pair.friction)
                 loss=self._audit_contact_energy(before_collision,a,b)
                 self._record_contact(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel,
                                                   dissipated_energy_j=loss),applied,h,substep_index)

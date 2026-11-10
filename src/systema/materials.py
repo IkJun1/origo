@@ -249,3 +249,49 @@ def material_property(material, name, *, temperature_k=None, pressure_pa=None,
         raise MaterialRangeError(f'{material}.{name}: ' + '; '.join(reasons))
     return PropertyValue(material, name, record.value, record.unit, record.status, record.source,
                          record.relative_uncertainty, not reasons, tuple(reasons))
+
+
+# ---------------------------------------------------------------------------
+# Material-pair contact coefficients used by every rigid contact path (K01).
+# ---------------------------------------------------------------------------
+FRICTION_SOURCE = ("Wikipedia 'Friction' coefficient table, dry & clean kinetic column, citing "
+                   "'Friction Factors', Barrett (1990) and The Engineering Toolbox; checked "
+                   "2026-11-11. Band = half-width of the quoted range or an assigned 20 %.")
+WOOD_FAMILY = ('wood', 'oak', 'pine')
+METALS = ('iron', 'steel', 'copper', 'bronze', 'tin', 'gold', 'silver', 'aluminum', 'lead')
+_FRICTION_ROWS = (   # (materials A, materials B, kinetic coefficient, relative band)
+    (('aluminum',), ('steel',), .47, .20),
+    (('copper',), ('glass',), .53, .20),
+    (('glass',), ('glass',), .40, .20),
+    (('steel',), ('steel',), .52, .20),            # quoted 0.42-0.62
+    (WOOD_FAMILY, WOOD_FAMILY, .40, .20),          # quoted 0.32-0.48
+    (WOOD_FAMILY, METALS, .49, .20),
+)
+FRICTION_PAIRS = {frozenset((a, b)): (mu, band)
+                  for group_a, group_b, mu, band in _FRICTION_ROWS
+                  for a in group_a for b in group_b}
+# shortcut: no restitution source checked yet; one nominal value for every pair.
+# Replace with speed-dependent, sourced pair data when K01 impact tests need it.
+DEFAULT_RESTITUTION = .12
+
+
+@dataclass(frozen=True)
+class ContactCoefficients:
+    friction: float          # kinetic Coulomb coefficient used by impulse solvers
+    restitution: float       # Newton normal restitution
+    friction_status: str
+    friction_source: str | None
+    friction_relative_uncertainty: float | None
+    restitution_status: str
+
+
+def contact_coefficients(material_a: str, material_b: str) -> ContactCoefficients:
+    """Friction and restitution for a material pair; unlisted pairs are unsourced."""
+    a, b = get_material(material_a), get_material(material_b)
+    row = FRICTION_PAIRS.get(frozenset((material_a, material_b)))
+    if row is None:
+        return ContactCoefficients(min(a.friction, b.friction), DEFAULT_RESTITUTION,
+                                   'unsourced', None, None, 'unsourced')
+    mu, band = row
+    return ContactCoefficients(mu, DEFAULT_RESTITUTION, 'reference', FRICTION_SOURCE, band,
+                               'unsourced')
