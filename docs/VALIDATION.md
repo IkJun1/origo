@@ -5,17 +5,22 @@
 
 ## 1. 로컬 (기본)
 
-저장소 루트, Python 3.11+와 [`uv`](https://docs.astral.sh/uv/) 필요.
+conda 단일 환경 하나를 쓴다. [`environment.yml`](../environment.yml)에 Python 3.12, CPU 레퍼런스 의존성, Node.js, 네이티브 엔진(Chrono 10.0.0, Cantera, Newton, Warp)이 모두 들어 있다.
+conda 계열 도구면 된다(Miniforge의 `conda`/`mamba`, 또는 `micromamba`). 저장소 루트에서:
 
 ```bash
-uv sync
-uv run python -m pytest -q                       # 전체 회귀
-uv run python scripts/check_final_acceptance.py  # SA-1.0 무결성·승인 수
-uv run python scripts/validate_numeric.py
-uv run python scripts/validate_advanced_numeric.py
+conda env create -f environment.yml              # 처음 한 번. 수정 후: conda env update -f environment.yml --prune
+conda activate world-simulator
+python -m pytest -q                              # 전체 회귀
+python scripts/check_final_acceptance.py         # SA-1.0 무결성·승인 수
+python scripts/check_backends.py                 # Chrono/Newton/Cantera import와 낙하 스모크
+python scripts/validate_numeric.py
+python scripts/validate_advanced_numeric.py
 node scripts/smoke_observer_interaction.js       # 관찰자 UI 모의 스모크 (Node 가상 DOM)
-uv run python scripts/run_validation.py --profile quick   # 또는 --profile full
+python scripts/run_validation.py --profile quick # 또는 --profile full (네이티브 작업 포함)
 ```
+
+의존성을 추가할 때는 `environment.yml`에 넣는다(conda-forge에 있으면 conda 목록, 없으면 `pip:` 목록). 패키지 런타임 의존성이면 `pyproject.toml`의 `dependencies`에도 넣는다. CI는 `pyproject.toml`로 설치한다.
 
 `run_validation.py`는 등록된 테스트·수치 검증·시나리오·에이전트 프로세스·선택적 네이티브 스모크를 시간 제한과 함께 실행하고,
 `verification_results/verification_results_YYYYMMDDTHHMMSSZ.zip`(git 제외)을 만든다.
@@ -29,7 +34,7 @@ uv run python scripts/run_validation.py --profile quick   # 또는 --profile ful
 ZIP에는 로컬 경로·예외 메시지가 들어갈 수 있으니 공유 전에 확인한다(보안 세정 도구가 아님).
 새 기능은 기존 테스트에 추가하거나 이 실행기에 시간 제한이 있는 명령으로 등록한다.
 
-**로컬이 맞지 않는 경우 → Docker:** 네이티브 엔진(Chrono/Newton/Cantera)이 필요한 변경, 다른 Python 버전, Linux 전용 확인.
+**로컬이 맞지 않는 경우 → Docker:** 로컬에서 환경을 만들 수 없을 때, 다른 Python 버전·아키텍처 확인, 개발 PC 상태와 분리된 깨끗한 증거 실행이 필요할 때.
 
 ## 2. Docker (Linux 재현 환경)
 
@@ -67,31 +72,13 @@ docker run --rm --network none --cpus 2 --memory 4g \
 - 계정 결제·사용 한도로 CI가 시작되지 않을 수 있다. 이 경우 로컬/Docker 검증 기록으로 대체할 수 있다(사용자 승인 2026-11-09). 시작되지 않은 CI를 통과로 쓰지 않는다.
 - Linux 네이티브 스모크 통과는 macOS ARM64, CUDA GPU, 대규모·장기 정확도를 보증하지 않는다.
 
-## 4. 네이티브 엔진 직접 설치 (호스트)
+## 4. 네이티브 엔진 주의사항
 
-엔진마다 별도 가상환경을 쓴다(한 프로세스에 넣으면 바이너리 의존성 충돌 위험).
-
-**Chrono** — 공식 경로는 Conda. PyPI `projectchrono`는 실제 엔진이 아닌 자리표시자다.
-
-```bash
-conda create -n system-a-chrono python=3.12 -y && conda activate system-a-chrono
-conda install projectchrono::pychrono -c conda-forge
-python -m pip install -e '.[test,visualize]'
-python scripts/check_backends.py
-```
-
-Chrono의 Peridynamics/FEA/FSI/sensor 모듈은 별도 빌드가 필요할 수 있다. Conda 휠에 모두 들어 있다고 가정하지 않는다.
-
-**Newton**
-
-```bash
-python3.12 -m venv .venv-newton && source .venv-newton/bin/activate
-python -m pip install -e '.[test,visualize]' 'newton>=1.7,<1.9'
-python scripts/check_backends.py
-```
-
-Warp CUDA 휠은 드라이버 버전 조건이 있다(일부 조합은 NVIDIA R580 이상). 공식 호환표와 대조한다.
-보조 스크립트: `scripts/setup_hpc.sh`(`WITH_NEWTON=1` 옵션), `scripts/test_all.sh`.
+- Chrono는 conda로만 설치된다(conda-forge `pychrono`). PyPI의 `projectchrono`는 실제 엔진이 아닌 자리표시자다. Newton은 conda-forge에 없어 `environment.yml`의 `pip:` 목록으로 설치한다.
+- Chrono·Cantera·Newton을 한 환경에 두고 `run_validation.py --profile full`의 네이티브 작업이 모두 통과한 기록이 있다(Docker `chrono` 타깃, 로컬 x86_64). 엔진 버전을 바꾸면 이 조합을 다시 확인한다.
+- Chrono의 Peridynamics/FEA/FSI/sensor 모듈은 별도 빌드가 필요할 수 있다. conda 패키지에 모두 들어 있다고 가정하지 않는다.
+- Warp CUDA 휠은 드라이버 버전 조건이 있다(일부 조합은 NVIDIA R580 이상). 공식 호환표와 대조한다.
+- 보조 스크립트: `scripts/setup_hpc.sh`는 conda 없는 서버용 pip venv 설치(`WITH_NEWTON=1`, `WITH_CANTERA=1` 옵션, Chrono 제외). `scripts/test_all.sh`는 현재 Python으로 주요 명령을 한 번에 실행해 `output/`에 남긴다.
 
 ## 5. 엔진 선정 벤치마크 기준 (미실측)
 

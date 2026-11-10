@@ -49,7 +49,8 @@
 3. 진행표의 `[x]`는 하위 기능 완료일 뿐 **게이트 합격이 아니다.** 체크 수를 진척률로 환산하지 않는다.
 4. 게이트·실험의 정식 승인은 SA-1.0의 증거 요건(Git SHA, 재현 명령, 원시 로그, 환경, 지표, 검토자)을 갖춰 EVIDENCE.json에만 기록한다.
 5. SA-1.0의 게이트·조건은 **사용자 승인 없이** 바꾸거나 완화하지 않는다. 시험 기준은 실행 전에 고정하고, 실패 후 허용치를 늘리지 않는다.
-6. 테스트는 로컬에서 먼저 돌리고(`uv run python -m pytest -q`), 로컬 환경이 맞지 않으면(예: Chrono·Newton·Cantera 필요) Docker로 돌린다([VALIDATION.md](docs/VALIDATION.md)). skipped는 통과가 아니고, 돌리지 않은 것은 미검증이라고 쓴다.
+6. 개발 환경은 conda 단일 환경(`environment.yml`, 환경 이름 `world-simulator`)이다. 의존성은 여기에 추가하고 별도 가상환경을 만들지 않는다.
+7. 테스트는 로컬 conda 환경에서 먼저 돌리고(`python -m pytest -q`), 로컬 환경이 맞지 않으면 Docker로 돌린다([VALIDATION.md](docs/VALIDATION.md)). skipped는 통과가 아니고, 돌리지 않은 것은 미검증이라고 쓴다.
 
 ## 5. 단위·좌표·시간 규약
 

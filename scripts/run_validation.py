@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run System A verification and produce a shareable diagnostic ZIP.
 
-Usage: uv run python scripts/run_validation.py [--profile quick|full] [--output PATH]
+Usage: python scripts/run_validation.py [--profile quick|full] [--output PATH]
 No third-party dependencies required for the runner itself.
 """
 from __future__ import annotations
@@ -232,8 +232,8 @@ def main():
         for name, command, timeout in cases:
             if name == 'pytest' and meta['packages']['pytest'] is None and importlib.util.find_spec('pytest') is None:
                 message = ('pytest is not installed in this Python environment. '
-                           'Use `uv run python scripts/run_validation.py` from the repository root '
-                           '(uv automatically installs the default dev group), or run `uv sync`.')
+                           'Run `conda activate world-simulator` (create it with '
+                           '`conda env create -f environment.yml`) and rerun from the repository root.')
                 (logs / 'pytest.log').write_text(message + '\n', encoding='utf-8')
                 results.append({'name': name, 'status': 'error', 'reason': message, 'log': 'logs/pytest.log'})
                 print(f'[ERROR] {name}: {message}', flush=True)

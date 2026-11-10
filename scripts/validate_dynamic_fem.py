@@ -1,6 +1,6 @@
 """Independent modal elastodynamic baseline: actual nodal state vs analytic oscillator.
 
-Run: uv run python scripts/validate_dynamic_fem.py
+Run: python scripts/validate_dynamic_fem.py
 Uses a tiny clamped 3D tetra mesh and one computed generalized eigenmode.
 The exact reference is u(t)=A sin(omega*t)*mode for the same linear FEM M/K.
 This tests the time integrator, NOT physical material calibration.

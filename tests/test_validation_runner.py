@@ -5,7 +5,6 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-import tomllib
 import zipfile
 
 
@@ -21,11 +20,13 @@ def load_runner():
     return module
 
 
-def test_uv_default_dev_group_installs_pytest_and_visualization():
-    config = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-    dependencies = config['dependency-groups']['dev']
-    assert any(dep.lower().startswith('pytest') for dep in dependencies)
-    assert any(dep.lower().startswith('trimesh') for dep in dependencies)
+def test_conda_environment_installs_tests_visualization_and_chrono():
+    entries = [line.strip().removeprefix('- ').strip()
+               for line in (ROOT / 'environment.yml').read_text(encoding='utf-8').splitlines()
+               if line.strip().startswith('- ')]
+    for package in ('pytest', 'trimesh', 'pychrono=10.0.0', 'nodejs'):
+        assert any(entry.lower().startswith(package) for entry in entries), package
+    assert '-e .' in entries
 
 
 
@@ -82,8 +83,8 @@ def test_missing_pytest_has_actionable_zip_error(tmp_path, monkeypatch):
         assert summary['counts']['pass'] == 21
         pytest_case = next(r for r in summary['results'] if r['name'] == 'pytest')
         assert pytest_case['status'] == 'error'
-        assert 'uv run python scripts/run_validation.py' in pytest_case['reason']
-        assert 'uv sync' in z.read('logs/pytest.log').decode('utf-8')
+        assert 'conda activate world-simulator' in pytest_case['reason']
+        assert 'conda env create -f environment.yml' in z.read('logs/pytest.log').decode('utf-8')
 
 
 def test_parse_pytest_report_distinguishes_skips_from_passes(tmp_path):

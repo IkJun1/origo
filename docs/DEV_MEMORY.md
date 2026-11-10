@@ -8,7 +8,8 @@
 
 - **System B = Human Body, System C = Human Intelligence** (2026-11-09 사용자 정정). SA-1.0 2~3절의 역전 표기는 0절 정정으로 해석하고 원문은 고치지 않는다. 이유: 2~3절은 `check_final_acceptance.py`가 SHA-256으로 고정.
 - **`main` 직접 개발, 로컬/Docker 검증을 병합 근거로 인정** (2026-11-09 사용자 승인). 이유: GitHub Actions가 계정 결제·사용 한도로 시작되지 않음. 위험한 구조 변경·병렬 작업만 브랜치/PR.
-- **네이티브 주 엔진 후보는 Chrono 우선.** Newton은 독립 구형 실험, Cantera는 독립 반응기, preCICE는 모의 계약 수준. 한 강체를 두 엔진이 동시에 적분하지 않는다.
+- **주 역학 엔진은 Chrono로 확정** (2026-11-11 사용자 결정). 이유: 검증된 엔진이 있으면 직접 구현하지 않는다. 강체 운동·접촉·관절은 Chrono가 권위 있게 적분하고, CPU 역학은 기준선·원장·롤백용으로 남긴다. 변형체(`DynamicTetSolid` vs Chrono FEA)는 K03 전에 비교 실험 후 결정. Newton은 독립 구형 실험, Cantera는 독립 반응기, preCICE는 모의 계약 수준. 한 강체를 두 엔진이 동시에 적분하지 않는다.
+- **개발 환경은 conda 단일 환경 `environment.yml`** (2026-11-11 사용자 결정). 이유: 주 엔진 Chrono가 conda로만 설치되므로 CPU 레퍼런스와 네이티브 엔진을 한 환경에 둔다. uv는 쓰지 않는다. 잠금 파일(conda-lock/pixi)은 아직 없다.
 - **동적 FEM(`DynamicTetSolid`)은 자기 질량·운동량·탄성에너지의 유일 소유자.** 같은 물체를 `Mechanics`에 중복 등록하지 않는다. 이유: 이중 지출·이중 적분 방지.
 - **등가 정적 해석(`contact_structure_response`)은 동적 충돌 에너지의 근거가 아니다.** World 에너지에 입금하지 않는다.
 - **짝 임펄스의 운동에너지 차이는 진단값.** 열·파괴 에너지 소유자가 생기기 전까지 자동 입금하지 않는다.
@@ -21,16 +22,20 @@
 
 - `tests/test_implementation_progress.py`: 진행표의 모든 `[x]` 줄에 실제 존재하는 `tests/`·`scripts/` 경로가 있어야 한다. 서술문에 존재하지 않는 테스트 파일명을 쓰면 실패한다.
 - `tests/test_system_roles_documentation.py`: AGENTS.md, README.md, ARCHITECTURE.md의 A/B/C 역할 문구를 검사한다. 이 문구를 바꿀 때 같이 고친다.
-- 과거 F1a/F1b/F3 검증은 저장소가 아닌 ZIP 작업 트리에서 `PYTHONPATH=src uv run --no-project ...`로 돌린 부분 실행이었다. 저장소에서는 `uv run python -m pytest -q`로 전체를 돌린다.
+- 과거 F1a/F1b/F3 검증은 저장소가 아닌 ZIP 작업 트리에서 `PYTHONPATH=src uv run --no-project ...`로 돌린 부분 실행이었다. 저장소에서는 conda 환경에서 `python -m pytest -q`로 전체를 돌린다.
 - 활성 변형체가 있으면 `World.use_native_mechanics`와 ballistic CCD 경로는 거부된다(의도된 동작).
 - `DynamicTetSolid.geometry_revision`은 적분 스텝 수다. 노드 변위를 외부에서 직접 바꾸면 추적되지 않는다(F3 잔여 과제).
 - `coupling.py`는 2,858줄 단일 클래스다. 수정 시 영향 범위가 넓으니 관련 테스트를 넓게 돌린다.
 - 셸 glob `docs/V*.md`는 `VALIDATION*.md`도 잡는다.
+- Chrono 10.0.0 NSC 접촉 반력(`react_forces`): 공식 API 문서에는 단위·의미가 없다. 소스(`ChTimestepperImplicit.cpp`)상 솔버의 충격량을 `dt`로 나눈 **스텝 평균 힘[N]**이고 접촉면 좌표계(X=법선) 기준이다 → 충격량 = 반력 × dt (실험으로 확인 전). 반발은 `min_bounce_speed` 이상에서만 Newton 반발, 그 아래는 관통 위치 보정(`recovery_clamp`)으로 밀어내며 이 보정 에너지는 보고되지 않는다(`ChContactNSC.cpp`). 접점별 에너지 손실 API는 없다.
 
-## 환경 메모 (개발 PC, 2026-11-10 확인)
+## 환경 메모 (개발 PC, 2026-11-11 확인)
 
-- Linux, Docker 29.9 사용 가능. 로컬에는 Chrono/Newton/Cantera가 **없다** → 네이티브 시험은 Docker `chrono` 타깃 ([VALIDATION.md](VALIDATION.md) 2절).
-- 전체 pytest 약 30초.
+- Linux x86_64, Docker 29.9. conda 도구는 `~/.local/bin/micromamba`(셸 초기화 안 함, `MAMBA_ROOT_PREFIX=~/micromamba`). 실행: `micromamba run -n world-simulator python ...`.
+- `world-simulator` 환경에서 Chrono 10.0.0·Cantera 3.2.0·Newton 1.7.0이 로컬로 동작한다. `run_validation.py --profile full` 93개 작업 통과, skipped 0.
+- 전체 pytest 약 30초, full 검증 약 80초.
+- pychrono는 버전 메타데이터가 없어 검증 ZIP의 버전이 null이다.
+- 저장소의 `uv.lock`, `.venv/`는 이전 uv 환경의 잔재(미추적). 쓰지 않는다.
 
 ## 현재 작업
 
@@ -38,12 +43,15 @@
 
 ## 다음 물리 작업 (진행표 기준)
 
+SA-1.0 선행 관계(K03←K02, S02←K03)와 Chrono 결정에 따라 바닥 게이트부터 간다.
+
 1. **S01 F3 잔여:** 노드 변위의 단일 변경 경로 강제, revision 기반 충돌/센서 geometry 생성과 캐시 무효화. 시작점 `src/systema/dynamic_fem.py`, `src/systema/world.py::step_mechanics`.
-2. **K03 F2:** 강체–FEM 자동 접촉 solver(비관통·마찰·반발·회전 결산). 작용·반작용과 지지 반력·마찰열·외력 일이 같은 원장으로 닫히는 시험을 먼저 정의.
-3. **S02 F4:** 보정된 강도 모델로 실패 요소를 파편·물질·열·운동량 소유자로 전환. 선형 FEM 소변형 범위를 넘으면 다른 솔버를 먼저 고른다.
+2. **M01:** 물성별 출처·단위·불확실도·적용 범위 필드, 범위 밖 조회 거부/근사 표시. `src/systema/materials.py`.
+3. **K01:** 재료쌍 마찰·반발을 M01에서 조회(지금 반발 0.12 하드코딩, 마찰은 min), 경사면·두 물체 충돌 해석해와 dt 수렴, 관통·NaN·에너지 증가 자동 진단.
+4. **W01**(LOD 경계 정합, 접촉·광선·재료 교차 검사) → **M02**(절단·마모 후 체적·표면 갱신, 해상도 정합).
+5. **K02 Chrono 주 경로:** 반력×dt=충격량 검증(공 낙하·두 공 충돌·정지 상자 보정 에너지), CPU 기준선 비교, 재등록·재시작. 이후 K03(F2: 변형체 엔진 비교 후 접촉) → S02(F4).
 
 ## 열린 질문 (사용자 결정 필요)
 
-- `uv.lock` 커밋 여부 (현재 미추적).
 - `coupling.py` 분리 리팩터 여부와 시점.
 - 루트 `MANIFEST_SHA256.json`은 v0.3 이후 갱신되지 않음 → 삭제하거나 릴리스 때만 생성.

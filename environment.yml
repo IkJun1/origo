@@ -1,0 +1,22 @@
+# Single development environment (CPU reference + native engines).
+#   conda env create -f environment.yml && conda activate world-simulator
+# Update after edits: conda env update -f environment.yml --prune
+name: world-simulator
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy>=1.26,<3
+  - scipy>=1.11
+  - pillow>=10
+  - matplotlib>=3.8
+  - trimesh>=4.6
+  - pytest>=8
+  - nodejs
+  - pychrono=10.0.0
+  - cantera>=3.1,<4
+  - pip
+  - pip:
+      - newton>=1.7,<1.9
+      - warp-lang==1.17.0
+      - -e .

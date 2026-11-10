@@ -10,20 +10,21 @@
 
 ## 설치와 검증
 
-Python 3.11+과 [`uv`](https://docs.astral.sh/uv/)가 필요합니다. GPU는 필요 없습니다(핵심 계산은 NumPy/SciPy/Pillow, GLB 내보내기는 trimesh).
+conda 계열 도구(Miniforge의 `conda`/`mamba` 또는 `micromamba`)가 필요합니다. 환경 하나에 Python 3.12, NumPy/SciPy/Pillow, 네이티브 엔진(Chrono 10.0.0, Cantera, Newton)이 모두 들어갑니다. GPU는 필요 없습니다.
 
 ```bash
-uv sync
-uv run python -m pytest -q
-uv run python scripts/run_validation.py --profile quick   # 결과 ZIP은 verification_results/
+conda env create -f environment.yml
+conda activate world-simulator
+python -m pytest -q
+python scripts/run_validation.py --profile quick   # 결과 ZIP은 verification_results/
 ```
 
-Docker·네이티브 엔진(Chrono/Newton/Cantera) 검증은 [docs/VALIDATION.md](docs/VALIDATION.md).
+이 문서의 명령은 모두 `conda activate world-simulator` 상태에서 실행합니다. Docker·CI 검증은 [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## 3D 관찰자 실행
 
 ```bash
-uv run python -m systema serve --scene nature --port 8765
+python -m systema serve --scene nature --port 8765
 ```
 
 브라우저에서 http://127.0.0.1:8765/ 를 엽니다. 장면은 `nature`(기본), `living`, `living-gripper`, `reference`.
@@ -46,17 +47,17 @@ uv run python -m systema serve --scene nature --port 8765
 
 | 명령 | 내용 |
 |---|---|
-| `uv run python -m systema demo --out output/demo` | 역학·열·화학·음향·수문·전기 통합 실행 |
-| `uv run python -m systema living-demo --out output/living --steps 30` | 생태·물리 통합 세계 일괄 실행, 체크포인트·재현성 보고 |
-| `uv run python -m systema living-agent-demo --steps 10` | 별도 프로세스 에이전트의 감각/행동 경계 (`--agent-script examples/agent_forward.py`) |
-| `uv run python -m systema tool-demo --out output/tool_work` | 목재 복셀 가공과 질량·RGB·음향 감사 |
-| `uv run python -m systema timeline-demo --out output/timeline.json` | 조작 순서·상태 해시·재실행 일치 기록 |
-| `uv run python -m systema scenarios` | 10개 대표 물리 행동 실험 |
-| `uv run python -m systema background --days 3650` | 10년 지연 지역 갱신 |
-| `uv run python -m systema export-glb --out output/scene.glb` | 장면 GLB 내보내기 |
-| `uv run python -m systema benchmark` / `inspect <path>` | CPU 처리량 / 저장된 월드 읽기 |
+| `python -m systema demo --out output/demo` | 역학·열·화학·음향·수문·전기 통합 실행 |
+| `python -m systema living-demo --out output/living --steps 30` | 생태·물리 통합 세계 일괄 실행, 체크포인트·재현성 보고 |
+| `python -m systema living-agent-demo --steps 10` | 별도 프로세스 에이전트의 감각/행동 경계 (`--agent-script examples/agent_forward.py`) |
+| `python -m systema tool-demo --out output/tool_work` | 목재 복셀 가공과 질량·RGB·음향 감사 |
+| `python -m systema timeline-demo --out output/timeline.json` | 조작 순서·상태 해시·재실행 일치 기록 |
+| `python -m systema scenarios` | 10개 대표 물리 행동 실험 |
+| `python -m systema background --days 3650` | 10년 지연 지역 갱신 |
+| `python -m systema export-glb --out output/scene.glb` | 장면 GLB 내보내기 |
+| `python -m systema benchmark` / `inspect <path>` | CPU 처리량 / 저장된 월드 읽기 |
 
-그 밖의 시연: `shape-demo`, `surface-demo`, `mixture-demo`, `reactive-energy-demo`, `thermochemical-demo`, `retirement-demo`, `retired-gas-demo`, `composite-demo`, `living-gripper-demo`, `cooperative-grip-demo`, `physics-audit`, `export-engine`, `agent-demo` (`uv run python -m systema <명령> --help`).
+그 밖의 시연: `shape-demo`, `surface-demo`, `mixture-demo`, `reactive-energy-demo`, `thermochemical-demo`, `retirement-demo`, `retired-gas-demo`, `composite-demo`, `living-gripper-demo`, `cooperative-grip-demo`, `physics-audit`, `export-engine`, `agent-demo` (`python -m systema <명령> --help`).
 
 ## 저장·재시작
 
