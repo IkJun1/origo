@@ -75,7 +75,8 @@
 - [ ] 기체·액체·광물·암석·금속·목재·토양·생체물질 대표 조성 확충
 - [x] 물성 기록 스키마: 단위·상태(reference/approximate/unsourced)·출처·불확실도·온도/압력/수분/방향 적용 범위. 현재 카탈로그 값은 모두 unsourced — `tests/test_material_records.py`
 - [x] 조건 지정 조회 `material_property`: 범위 밖은 거부(엄격) 또는 `in_range=False`와 이유로 표시, 수분·방향 근거 없는 값 거부, 단위 크기 검사 — `tests/test_material_records.py`
-- [ ] 출처를 확인한 문헌값(reference) 확보와 카탈로그 값 비교
+- [x] 순수 금속 7종(Ag·Cu·Au·Al·Fe·Sn·Pb) × 밀도·열전도·비열·전기전도·영률을 문헌값과 고정 허용치(1/5/3/10/10%)로 비교, 34개 reference 지정, 구리 영률 110→130 GPa 정정 — `tests/test_material_records.py`
+- [ ] 나머지 재료(암석·목재·토양·생체물질 등)와 나머지 물성(강도·파괴인성·마찰·방사율·경도 등)의 출처 확보
 - [ ] 기존 물리 코드(`get_material`로 공칭값을 직접 쓰는 모듈, 고온 열·화학 경로 포함)를 조건 지정 조회로 전환
 - [ ] 증거 실험: 단위·경계·출처 스키마 시험, 문헌값 비교
 

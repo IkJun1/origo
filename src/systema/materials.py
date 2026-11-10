@@ -36,7 +36,7 @@ CATALOG={
  'clay':Material('clay',1700,7e6,.38,0.5e6,0.08e6,200,.7,920,.6,.9,1e-9,4e6,2e-9,(167,107,70)),
  'ceramic':Material('ceramic',2100,30e9,.23,80e6,5e6,60,.55,850,1.2,.9,1e-12,3e9,2e-12,(193,134,95)),
  'iron':Material('iron',7874,200e9,.29,250e6,300e6,20e3,.65,449,80,.70,1e7,3e9,1e-12,(132,143,151)),
- 'copper':Material('copper',8960,110e9,.34,70e6,210e6,45e3,.58,385,401,.65,5.9e7,0.9e9,2e-12,(191,105,63)),
+ 'copper':Material('copper',8960,130e9,.34,70e6,210e6,45e3,.58,385,401,.65,5.9e7,0.9e9,2e-12,(191,105,63)),
  'charcoal':Material('charcoal',350,1e9,.2,2e6,1e6,20,.5,1000,.08,.9,100,15e6,1e-10,(32,31,30)),
  'glass':Material('glass',2500,70e9,.22,60e6,45e6,6,.55,840,1.1,.85,1e-12,5e9,1e-12,(153,200,198)),
  'soil':Material('soil',1400,3e7,.3,.03e6,.005e6,8,.7,900,.7,.93,1e-4,2e6,1e-9,(98,69,48)),
@@ -139,12 +139,56 @@ class PropertyValue:
     reasons: tuple[str, ...]
 
 
+# Literature values near room temperature (secondary compilation pages checked
+# 2026-11-11). A catalog value is marked 'reference' only if it lies within the
+# band of the source value; the band is our acceptance tolerance, fixed before
+# comparison, not the source's measurement uncertainty.
+REFERENCE_SOURCES = {
+    'density': "J.A. Dean (ed.), Lange's Handbook of Chemistry, 15th ed. (1999), near room "
+               "temperature; via Wikipedia 'Densities of the elements (data page)'",
+    'conductivity': 'C.Y. Ho, R.W. Powell, P.E. Liley, J. Phys. Chem. Ref. Data 3, Suppl. 1 '
+                    "(1974), 300 K; via Wikipedia 'Thermal conductivities of the elements (data page)'",
+    'heat_capacity': 'D.R. Lide (ed.), CRC Handbook of Chemistry and Physics, 84th ed. (2003), '
+                     "Sec. 4, 25 C; via Wikipedia 'Heat capacities of the elements (data page)'",
+    'electrical_conductivity': 'R.A. Serway, Principles of Physics, 2nd ed. (1998); Cu: Matula (1979); '
+                               "20 C; via Wikipedia 'Electrical resistivity and conductivity'",
+    'young': 'CRC Handbook of Chemistry and Physics, room temperature; '
+             "via Wikipedia 'Elastic properties of the elements (data page)'",
+}
+REFERENCE_BAND = {'density': .01, 'conductivity': .05, 'heat_capacity': .03,
+                  'electrical_conductivity': .10, 'young': .10}
+REFERENCE_VALUES = {   # pure polycrystalline elements, SI units
+    'silver': dict(density=10490., conductivity=429., heat_capacity=235.,
+                   electrical_conductivity=63.0e6, young=83e9),
+    'copper': dict(density=8960., conductivity=401., heat_capacity=385.,
+                   electrical_conductivity=59.6e6, young=130e9),
+    'gold': dict(density=19300., conductivity=318., heat_capacity=129.,
+                 electrical_conductivity=41.1e6, young=78e9),
+    'aluminum': dict(density=2700., conductivity=237., heat_capacity=897.,
+                     electrical_conductivity=35.5e6, young=70e9),
+    'iron': dict(density=7860., conductivity=80.4, heat_capacity=449.,
+                 electrical_conductivity=10.3e6, young=211e9),
+    'tin': dict(density=7265., conductivity=66.8, heat_capacity=228., young=50e9),  # white tin
+    'lead': dict(density=11340., conductivity=35.3, heat_capacity=129.,
+                 electrical_conductivity=4.55e6, young=16e9),
+}
+
+
 def _catalog_records():
     records = {}
     for name, material in CATALOG.items():
-        records[name] = {key: PropertyRecord(float(getattr(material, key)), unit, 'unsourced',
-                                             None, None)
-                         for key, unit in UNITS.items()}
+        records[name] = {}
+        for key, unit in UNITS.items():
+            value = float(getattr(material, key))
+            source_value = REFERENCE_VALUES.get(name, {}).get(key)
+            if source_value is None:
+                records[name][key] = PropertyRecord(value, unit, 'unsourced', None, None)
+                continue
+            band = REFERENCE_BAND[key]
+            if abs(value - source_value) > band * source_value:
+                raise ValueError(f'{name}.{key}={value} disagrees with reference {source_value}')
+            records[name][key] = PropertyRecord(value, unit, 'reference',
+                                                REFERENCE_SOURCES[key], band)
     return records
 
 

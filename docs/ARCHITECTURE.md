@@ -126,7 +126,7 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 ## 정확도·원장
 
 - SI 단위: m, kg, s, K, mol, Pa, N, J, W, V, A.
-- 재료 물성: `materials.CATALOG` 값은 상온·상압 공칭값이며 출처가 없다(`RECORDS`의 status `unsourced`). 조건이 있는 조회는 `material_property`로 하고 적용 범위 밖이면 거부하거나 표시한다. 기존 모듈은 아직 `get_material`로 공칭값을 직접 쓴다.
+- 재료 물성: `materials.CATALOG` 값은 상온·상압 공칭값이다. 순수 금속 7종의 5개 물성만 문헌값과 허용치 안에서 일치해 `reference`이고, 나머지는 출처가 없다(`unsourced`). 조건이 있는 조회는 `material_property`로 하고 적용 범위 밖이면 거부하거나 표시한다. 기존 모듈은 아직 `get_material`로 공칭값을 직접 쓴다.
 - 반응 전후 원소 수·질량 보존을 검사한다. 파편은 별도 ID·중심·질량으로 만든다. 마모 질량은 `World.debris`로 보존한다(분진의 후속 운동·열은 없음).
 - `ThermalNode.energy_j`와 물 엔탈피를 쓰지만, 강체·반응·변형·생태를 아우르는 단일 에너지 원장은 아직 없다.
 
