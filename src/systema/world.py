@@ -212,8 +212,8 @@ class World:
         """Apply a supplied equal/opposite point impulse to two distinct owners.
 
         This is an explicit external coupling primitive, NOT collision detection,
-        contact resolution, or a claim of physical contact. The rigid point must
-        be its center of mass (no unaccounted angular impulse). The deformable
+        contact resolution, or a claim of physical contact. The rigid owner receives both linear and angular impulse using its world
+        inertia tensor. The deformable
         point must lie on its reference surface, as required by its solver.
         """
         self._check_deformable_ownership()
@@ -230,10 +230,10 @@ class World:
             raise ValueError('contact point and impulse must be finite XYZ vectors')
         if rigid.static:
             raise ValueError('paired impulse requires a dynamic rigid momentum owner')
-        if not np.allclose(point,rigid.position,rtol=0.,atol=1e-10):
-            raise ValueError('rigid contact must be at center of mass; torque coupling is not implemented')
+        arm=point-rigid.position
         new_velocity=rigid.velocity-impulse/rigid.mass
-        if not np.isfinite(new_velocity).all():
+        new_angular=rigid.angular_velocity-rigid.inv_inertia_world@np.cross(arm,impulse)
+        if not np.isfinite(new_velocity).all() or not np.isfinite(new_angular).all():
             raise ValueError('rigid impulse would overflow velocity')
         local_point=point-self.deformable_origins[deformable_id]
         # Compute FEM changes on an isolated candidate; reject invalid surface
@@ -243,12 +243,16 @@ class World:
         trial.velocity_m_s=solid.velocity_m_s.copy()
         trial.support_impulse_n_s=solid.support_impulse_n_s.copy()
         result=trial.apply_surface_impulse(local_point,impulse)
-        before=.5*rigid.mass*float(np.dot(rigid.velocity,rigid.velocity))
-        after=.5*rigid.mass*float(np.dot(new_velocity,new_velocity))
+        inertia=rigid.inertia_world
+        before=(.5*rigid.mass*float(np.dot(rigid.velocity,rigid.velocity))+
+                .5*float(rigid.angular_velocity@inertia@rigid.angular_velocity))
+        after=(.5*rigid.mass*float(np.dot(new_velocity,new_velocity))+
+               .5*float(new_angular@inertia@new_angular))
         rigid_work=after-before
         if not math.isfinite(rigid_work):
             raise ValueError('rigid impulse would overflow energy')
         rigid.velocity[:]=new_velocity
+        rigid.angular_velocity[:]=new_angular
         solid.velocity_m_s=trial.velocity_m_s
         solid.support_impulse_n_s=trial.support_impulse_n_s
         solid.impulse_work_j=trial.impulse_work_j
