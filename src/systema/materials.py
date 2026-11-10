@@ -79,3 +79,129 @@ CATALOG={
 def get_material(name:str)->Material:
     try:return CATALOG[name]
     except KeyError: raise ValueError(f'unknown material {name}; options: {list(CATALOG)}') from None
+
+
+# ---------------------------------------------------------------------------
+# Property records: unit, provenance, uncertainty and validity range (M01).
+# CATALOG floats above are the nominal values; records describe what they mean.
+# ---------------------------------------------------------------------------
+from dataclasses import fields
+import math
+import numpy as np
+
+UNITS = {
+    'density': 'kg/m^3', 'young': 'Pa', 'poisson': '1', 'yield_strength': 'Pa',
+    'tensile_strength': 'Pa', 'toughness': 'J/m^2', 'friction': '1',
+    'heat_capacity': 'J/(kg*K)', 'conductivity': 'W/(m*K)', 'emissivity': '1',
+    'electrical_conductivity': 'S/m', 'hardness': 'Pa', 'specific_wear': 'm^3/J',
+}
+STATUSES = ('reference', 'approximate', 'unsourced')
+# Nominal ambient conditions assumed by every unsourced catalog value.
+NOMINAL_TEMPERATURE_K = (273.15, 313.15)
+NOMINAL_PRESSURE_PA = (9.0e4, 1.1e5)
+# Properties of these materials depend on water content; catalog values have no moisture basis.
+MOISTURE_SENSITIVE = frozenset({
+    'wood', 'oak', 'pine', 'bamboo', 'straw', 'wool', 'leather', 'linen', 'clay', 'soil',
+    'sand', 'gravel', 'peat', 'mortar', 'brick', 'bone', 'flesh', 'chitin', 'shell',
+    'charcoal', 'char', 'ash', 'snow'})
+# Direction-dependent materials; catalog values are not resolved by direction.
+ANISOTROPIC = frozenset({'wood', 'oak', 'pine', 'bamboo', 'straw', 'linen', 'slate',
+                         'bone', 'shell', 'chitin'})
+
+
+class MaterialRangeError(ValueError):
+    """A property was requested outside the conditions its record is valid for."""
+
+
+@dataclass(frozen=True)
+class PropertyRecord:
+    value: float
+    unit: str
+    status: str                       # one of STATUSES
+    source: str | None
+    relative_uncertainty: float | None   # None: unknown
+    temperature_k: tuple[float, float] = NOMINAL_TEMPERATURE_K
+    pressure_pa: tuple[float, float] = NOMINAL_PRESSURE_PA
+    moisture_fraction: tuple[float, float] | None = None   # None: no moisture basis
+    direction_resolved: bool = False
+
+
+@dataclass(frozen=True)
+class PropertyValue:
+    material: str
+    name: str
+    value: float
+    unit: str
+    status: str
+    source: str | None
+    relative_uncertainty: float | None
+    in_range: bool
+    reasons: tuple[str, ...]
+
+
+def _catalog_records():
+    records = {}
+    for name, material in CATALOG.items():
+        records[name] = {key: PropertyRecord(float(getattr(material, key)), unit, 'unsourced',
+                                             None, None)
+                         for key, unit in UNITS.items()}
+    return records
+
+
+RECORDS = _catalog_records()
+assert set(UNITS) == {f.name for f in fields(Material)} - {'name', 'rgb'}
+
+
+def _condition(value, label):
+    if value is None:
+        return None
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError(f'{label} must be a number')
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f'{label} must be finite')
+    return value
+
+
+def material_property(material, name, *, temperature_k=None, pressure_pa=None,
+                      moisture_fraction=None, direction=None, strict=True):
+    """Look up one property under stated conditions.
+
+    Out-of-range conditions raise MaterialRangeError when strict, otherwise the
+    value is returned with ``in_range=False`` and the reasons. Unstated
+    conditions mean the record's nominal conditions.
+    """
+    if material not in RECORDS:
+        raise ValueError(f'unknown material {material}')
+    if name not in UNITS:
+        raise ValueError(f'unknown material property {name}')
+    record = RECORDS[material][name]
+    reasons = []
+    t = _condition(temperature_k, 'temperature')
+    p = _condition(pressure_pa, 'pressure')
+    w = _condition(moisture_fraction, 'moisture fraction')
+    if t is not None and t <= 0:
+        raise ValueError('temperature must be positive kelvin')
+    if p is not None and p < 0:
+        raise ValueError('pressure must be nonnegative')
+    if w is not None and not 0 <= w <= 1:
+        raise ValueError('moisture fraction must lie in [0, 1]')
+    if t is not None and not record.temperature_k[0] <= t <= record.temperature_k[1]:
+        reasons.append(f'temperature {t} K outside {record.temperature_k}')
+    if p is not None and not record.pressure_pa[0] <= p <= record.pressure_pa[1]:
+        reasons.append(f'pressure {p} Pa outside {record.pressure_pa}')
+    if w is not None and material in MOISTURE_SENSITIVE:
+        if record.moisture_fraction is None:
+            reasons.append('value has no moisture basis')
+        elif not record.moisture_fraction[0] <= w <= record.moisture_fraction[1]:
+            reasons.append(f'moisture {w} outside {record.moisture_fraction}')
+    if direction is not None:
+        d = np.asarray(direction, dtype=float)
+        if d.shape != (3,) or not np.isfinite(d).all() or np.linalg.norm(d) < 1e-12:
+            raise ValueError('direction must be a finite nonzero 3-vector')
+        if material in ANISOTROPIC and not record.direction_resolved:
+            reasons.append('anisotropic value is not resolved by direction')
+    if reasons and strict:
+        raise MaterialRangeError(f'{material}.{name}: ' + '; '.join(reasons))
+    return PropertyValue(material, name, record.value, record.unit, record.status, record.source,
+                         record.relative_uncertainty, not reasons, tuple(reasons))
