@@ -522,3 +522,12 @@
 - **실행 검증:** 기존 ZIP 기반 로컬 작업 트리 Linux Python 3.13에서 `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py tests/test_mechanics.py` → **35 passed**. `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed; 최대 꼭짓점 병진 오차 1.4210854715202004e-14 m, 선운동량 오차 9.936877048100784e-19 N·s, checkpoint/continuation exact. 첫 추가 회귀 명령은 존재하지 않는 `tests/test_world.py`를 지정하여 pytest exit 4, 파일명을 수정해 35 passed 재실행했다. GitHub 원격 SHA 자체 체크아웃/전체 pytest/네이티브 테스트는 수행하지 않았다.
 - **현재 한계:** 접촉점은 외부 공급이며 FEM 기준 표면만 허용한다. 실제 변형 표면의 재투영, 형상 revision, 접촉 탐색/비관통/마찰/반발, 소산에너지 저장소 및 실제 파괴·열 이전 미구현. 강체 회전 관성 텐서는 현재 orientation 기준이며 임펄스 동안 orientation 불변 가정. 이 기능은 F2 최종 충돌 구현이 아니다.
 - **다음 정확한 구현 지점:** `src/systema/dynamic_fem.py::apply_surface_impulse`의 기준 표면 점 분배를 변형된 삼각형 표면 barycentric 매핑으로 확장하고 `src/systema/world.py::step_mechanics`에서 유일한 접촉 권위 및 revision 일치 확인을 도입한다. 그 다음 비관통/마찰 solver, 에너지/열/파괴 장부를 구현·독립 검증한다. SA-1.0 48 gate/10 EXP 신규 승인 없음.
+
+
+## 2026-11-10 F3 부분 구현 — 변형 표면 임펄스와 revision 토큰
+
+- `DynamicTetSolid.apply_surface_impulse(..., deformed_surface=True)`는 현재 노드 좌표로 만든 임시 tetrahedral boundary에서 barycentric 힘 분배를 계산한다. 기존 기본값은 reference boundary를 유지하여 하위 호환된다. 기준 표면과 변형 표면을 혼동한 접촉 입력은 오류로 거부한다.
+- `DynamicTetSolid.geometry_revision`은 성공한 적분 스텝 수를 노출한다. `World.deformable_geometry_revision(id)`와 `World.apply_paired_deformable_impulse(..., expected_geometry_revision=..., deformed_surface=True)`로 오래된 표면 토큰을 거부한다. 임펄스만 가해 속도가 변할 때는 위치/geometry가 변하지 않으므로 revision은 증가하지 않는다.
+- 로컬 작업 트리 Linux Python에서 `PYTHONPATH=src python -m pytest -q tests/test_f3_deformed_surface_revision.py tests/test_dynamic_fem.py tests/test_world_deformable_owners.py` → **26 passed**. 검증 항목: 변형 표면의 임펄스 선운동량 전달, 기준 표면 점 거부, 적분 후 stale revision 무변경 거부. 기존 전체 pytest, 원격 GitHub SHA 체크아웃, 실제 native/CI는 미검증.
+- **한계:** 현재 revision은 적분 스텝 기반이므로 직접 노드 displacement를 외부에서 바꾸는 비공식 경로는 추적하지 않는다. collision/visual/sensor geometry consumer 전체와의 revision 계약은 미연결. 이는 실제 양방향 자동 충돌·센서 동기화·파괴가 아니며 F3/SA-1.0 최종 승인 대상이 아니다.
+- **다음 작업:** 노드 변위의 단일 변경 경로 및 강제 검증, revision-aware surface collision geometry 생성/센서 캐시 무효화, 강체–변형체 자동 접촉 solver의 비관통·마찰·회전 결산, F4 파손/열/파편 보존 검증. 기존 48 게이트와 10 EXP 승인 상태는 변경하지 않는다.
