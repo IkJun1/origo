@@ -277,3 +277,12 @@ Docker를 사용할 수 있다는 사용자 안내에 따라 Linux ARM64 검증�
 - 강체 속도·FEM 노드 속도·지지 반력·충격량 에너지 장부를 후보에서 먼저 검사하고, 성공할 때만 두 소유자에 커밋한다. 운동에너지 합의 변화는 `unresolved_contact_energy_delta_j`로 **진단값만 반환**하며 열이나 파괴 에너지로 자동 입금하지 않는다. 이 값은 누적 에너지 저장소가 아니다.
 - 회귀: 선운동량 쌍 보존, 에너지 변화의 명시적 반환, 저장·복원, 잘못된 내부 FEM 점/강체 중심 이탈 시 무변경 거부. 로컬 Python 3.13 `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py` → **22 passed**; `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed, 최대 꼭짓점 오차 1.4210854715202004e-14 m, 운동량 오차 9.936877048100784e-19 N·s, checkpoint/continuation exact. 이 실행은 동일한 F1b 변경을 적용한 **로컬 ZIP 기반 작업 트리**에서 수행했으며, 최신 GitHub 커밋 자체를 체크아웃한 전체 검증은 아직 하지 않았다.
 - **다음 작업:** 실제 움직이는 강체의 표면 접촉점에서 회전 임펄스/관성 텐서와 FEM 변형 표면의 일관된 충돌 geometry/revision을 먼저 정의한 뒤, 비관통·마찰·접촉 시간창의 단일 권위 solver를 구현한다. 자동 충돌 검출/해결 없이 이 API를 F2 완료로 간주하지 않는다. SA-1.0 최종 게이트 및 EXP 신규 승인 없음.
+
+
+## F1b 확장 — 비중심 강체 회전 임펄스 (2026-11-10)
+
+- `World.apply_paired_deformable_impulse`가 이제 강체 질량중심과 다른 외부 공급 접촉점에서 `r × (-J)`를 계산하고 강체의 `inv_inertia_world`로 각속도 변화량을 적용한다. 강체의 병진+회전 운동에너지 변화와 FEM 운동에너지 변화를 함께 반환하며, 에너지 차이를 열로 임의 환산하지 않는다.
+- **독립 물리 수치 기준:** 외부 지지 없는 FEM의 노드별 `Σ xᵢ × (mᵢ vᵢ)`, 강체의 `x × (mv) + I_world ω` 합산 각운동량이 짝 임펄스 전후 동일해야 한다. 외부에서 지정한 동일 세계 접촉점에서 두 소유자에 반대 방향 임펄스를 적용한다. FEM 지지 노드가 있는 경우 지지 반작용이 존재하므로 자유계 보존을 주장하지 않는다.
+- **실행 검증:** 기존 ZIP 기반 로컬 작업 트리 Linux Python 3.13에서 `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python -m pytest -q tests/test_world_deformable_owners.py tests/test_dynamic_fem.py tests/test_mechanics.py` → **35 passed**. `PYTHONPATH=src uv run --no-project --python /opt/pyvenv/bin/python python scripts/validate_world_deformable.py` → passed; 최대 꼭짓점 병진 오차 1.4210854715202004e-14 m, 선운동량 오차 9.936877048100784e-19 N·s, checkpoint/continuation exact. 첫 추가 회귀 명령은 존재하지 않는 `tests/test_world.py`를 지정하여 pytest exit 4, 파일명을 수정해 35 passed 재실행했다. GitHub 원격 SHA 자체 체크아웃/전체 pytest/네이티브 테스트는 수행하지 않았다.
+- **현재 한계:** 접촉점은 외부 공급이며 FEM 기준 표면만 허용한다. 실제 변형 표면의 재투영, 형상 revision, 접촉 탐색/비관통/마찰/반발, 소산에너지 저장소 및 실제 파괴·열 이전 미구현. 강체 회전 관성 텐서는 현재 orientation 기준이며 임펄스 동안 orientation 불변 가정. 이 기능은 F2 최종 충돌 구현이 아니다.
+- **다음 정확한 구현 지점:** `src/systema/dynamic_fem.py::apply_surface_impulse`의 기준 표면 점 분배를 변형된 삼각형 표면 barycentric 매핑으로 확장하고 `src/systema/world.py::step_mechanics`에서 유일한 접촉 권위 및 revision 일치 확인을 도입한다. 그 다음 비관통/마찰 solver, 에너지/열/파괴 장부를 구현·독립 검증한다. SA-1.0 48 gate/10 EXP 신규 승인 없음.
