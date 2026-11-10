@@ -1,73 +1,104 @@
 # System A 아키텍처: 코드·상태 소유권·시간 결합
 
-## 코드 구조
+현재 코드의 사실만 적는다. 바뀌면 이 문서를 고친다(이력은 git). 수치 모델은 [NUMERICS.md](NUMERICS.md).
 
-```
-src/systema/
-  world.py       World / Region, 생성·이벤트·지연 진행·JSON 저장
-  mechanics.py   강체 위치·속도·관절·접촉·회전 / 대표 구형 엔진
-  fem.py         4절점 사면체 선형 3D 응력/변위/파괴 지표
-  geometry.py    변경 가능한 복셀 체적 및 파편 분리
-  surface.py     국소 mm 단위 2.5D 표면 마모장
-  materials.py   45개 레퍼런스 재료 물성
-  material_processes.py  점토 열처리 진행상태
-  chemistry.py   균형 검사 반응망, 양론, 반응열
-  fluids.py      2D 표면수 보존 이동, 부력
-  thermal.py     집중 열교환·복사·대류·잠열
-  electromagnetism.py DC, 정전기, 자기쌍극자, 유도
-  optics.py      CPU RGB 관측 센서, Snell/Fresnel
-  acoustics.py   시간 지연·차폐·음압 파형
-  ecology.py     식생, 영양, 초식/포식, 미생물/질병, 동물 규칙
-  biophysics.py  대표 생물 조직 충격, 대사
-  coupling.py    실행 순서, 솔버 간 연결, 진단, 전체 스냅샷
-  gas_transport.py  반응 생성물의 종별 3D 유한체적 이류/확산 및 몰수 장부
-  interfaces.py  B/C용 action/sensor 포트 (내부 상태 숨김)
-  engines.py     실험용 Chrono/Newton optional sphere adapter
-  visualize.py  GLB export; `server.py` 로컬 관찰자 웹 UI
-  experiments.py, scene.py, cli.py
-```
+## 시스템 경계
 
-## 진실의 소유자
+**System A = Artificial World**(이 저장소), **System B = Human Body**, **System C = Human Intelligence**. 정의와 원칙은 [AGENTS.md](../AGENTS.md) 1장.
 
-- `World`: 시뮬레이션 시간, 객체 정체성, 물성, 생성/소멸, 지역 생태, 소리, region events, geometry와 chemical mixture registry.
-- `Mechanics`: 각 물체의 위치·속도·방향/각속도 및 접촉/관절 정보.
-- `VoxelSolid`·`SurfaceWearField`: 물리적 형상/마모 데이터와 revision.
-- `CoupledSimulator`: 열 노드, 유체장, 전기회로와 물리 실행 분할. `to_dict` snapshot는 모든 소유 상태를 포함한다.
-- **System B = Human Body**, **System C = Human Intelligence**: World와 분리. B는 골격·근육·생리·감각기관으로 A와 물리적으로 상호작용하고, C는 B의 감각·내부 신체 관측을 바탕으로 행동·학습을 수행한다. 현재의 `BodyPort`는 A–B 물리 입출력의 **제한된 호스트 측 경계 프록시**로, 신체에 힘을 가하고 발성하며 RGB/음압/접촉/온도를 읽는다. ID/재료 정답은 반환하지 않으며 C가 이를 직접 소유하거나 World 객체에 접근해서는 안 된다.
-- 관찰자 서버는 디버깅에만 쓰이는 **privileged** 뷰이므로 C 입력으로 연결하면 안 된다.
+- `BodyPort`(`interfaces.py`)는 A–B 물리 입출력의 **제한된 호스트 측 프록시**다. 신체에 힘을 가하고 발성하며 RGB/음압/접촉/온도를 읽는다. 객체 ID·재료 정답은 반환하지 않는다. C가 이를 직접 소유하거나 World 객체에 접근해서는 안 된다.
+- `agent_boundary.py`는 별도 프로세스 에이전트용 버전 JSON-lines 프로토콜이다. 보안 격리가 아니다(외부 코드는 OS/컨테이너 샌드박스 필요).
+- 관찰자 서버(`server.py`, `observer_*.py`)는 디버깅용 **특권 뷰**다. 127.0.0.1 전용, 인증 없음. B/C 입력으로 연결하지 않는다.
+
+## 코드 구조 (`src/systema/`)
+
+| 영역 | 모듈 |
+|---|---|
+| 세계·시간 | `world.py`(World, 지역, 사건, 저장), `terrain.py`(C1 연속 높이장), `vec.py`/`units.py`(좌표·SI), `state_digest.py`, `transaction.py`(copy-on-write 단계 검증), `prototype_timeline.py`(조작 이력) |
+| 청크 소유·수송 | `active_region_runtime.py`, `active_region_fields.py`, `active_region_water.py`, `local_region_fields.py`, `region_residency.py`, `disk_region_store.py`, `region_transport.py`, `regional_flux.py`, `region_path.py`, `{surface,soil,heat,gas}_boundary_transport.py`, `inter_region_wind.py`, `inter_region_wind_heat.py`, `climate_boundary.py`, `disturbances.py` |
+| 역학 | `mechanics.py`(CPU 강체·접촉·관절·그리퍼), `voxel_contacts.py`, `continuous_collisions.py`(구 전용 CCD), `gripper.py`, `explorer.py` |
+| 형상·고체 | `geometry.py`(VoxelSolid), `surface.py`(mm 마모장), `fem.py`, `fracture_fem.py`, `dynamic_fem.py`(DynamicTetSolid), `mesh_interchange.py`, `engine_sync.py` |
+| 네이티브 엔진 | `engines.py`, `native_runtime.py`, `native_collision.py`, `native_contacts.py`, `native_terrain.py`, `external_coupling.py` |
+| 유체·수문 | `fluids.py`(2D 지표수), `field_solvers.py`(3D MAC·열장 등), `gas_transport.py`, `surface_coupling.py`, `sediment.py`, `snowpack.py`, `water_cycle.py`, `ecohydrology.py` |
+| 열·화학 | `thermal.py`, `phase_exchange.py`, `snow_thermal.py`, `radiative_heat.py`, `surface_vapor_phase.py`, `mixture_thermal.py`, `chemistry.py`, `reactive_objects.py`, `reactive_sensible.py`, `energy_reference.py`, `materials.py`, `material_processes.py` |
+| 광학·음향·전자기 | `optics.py`, `voxel_vision.py`, `voxel_raymarch.py`, `sunlight.py`, `body_sensors.py`, `acoustics.py`, `acoustic_wave.py`, `acoustic_sources.py`, `electromagnetism.py`, `maxwell.py` |
+| 생태 | `ecology.py`, `animal_physics.py`, `biophysics.py`, `grazing.py`, `plant_colliders.py` |
+| 결합 | `coupling.py`(CoupledSimulator: 솔버 간 연결·실행 순서·진단·스냅샷), `stage_diagnostics.py`, `physics_audit.py` |
+| B/C 경계 | `interfaces.py`, `agent_boundary.py` |
+| 관찰·실행 | `server.py`, `observer_page.py`, `observer_scene.py`, `visualize.py`(GLB), `cli.py`, `prototype.py`, `scene.py`, `experiments.py`, `*_demo.py`, `nature_showcase.py`, `cooperative_gripper.py`, `tool_work_prototype.py` |
+
+## 상태 소유자
+
+하나의 물리량은 한 소유자만 가진다. 도메인 간 이동은 원 소유자 출금과 새 소유자 입금을 한 거래로 처리한다.
+
+| 소유자 | 소유하는 상태 |
+|---|---|
+| `World` | 시간, 객체 ID, 물성, 생성/소멸, 지역 생태, 소리, 지역 사건, geometry·화학 혼합물 레지스트리 |
+| `Mechanics` | 강체 위치·속도·자세·각속도, 접촉·관절·그리퍼, 접촉 충격량 계측 |
+| `VoxelSolid` / `SurfaceWearField` | 점유 셀·셀별 재료·revision / 국소 마모 높이 |
+| `World.deformables` (`DynamicTetSolid`) | FEM 노드 질량·변위·속도·탄성에너지·월드 원점 (강체와 배타적) |
+| `CoupledSimulator` | 열 노드, 유체장, 기체장, 열장, 전기회로, 각종 링크와 진단 |
+| `ReactiveObject` | 반응 중인 응축상·기체 재고 |
+| `retired_reactive_energy` | 소멸한 반응 고체의 감열 에너지·관련 장 ID |
+| 활성 지역 소유자 (`ActiveRegionFieldWorld`, residency, disk store) | 청크별 지표수·토양수·3D 열·기체 재고 |
+
+### 소유권 계약
+
+**형상 → 역학**
+- `World.geometry[id]`와 `Mechanics.voxel_shapes[id]`는 **같은 객체 참조**다. 스냅샷은 형상을 한 번만 저장하고 복원 시 매핑을 되살린다.
+- `World.refresh_body_geometry(id)`가 COM·질량·관성 텐서·충돌 범위·revision을 갱신하는 **유일한 경로**다. 형상 변경 후 `body.mass`/`radius`만 직접 바꾸지 않는다.
+- `World.split_disconnected`는 연결 성분별로 형상·위치·속도장·질량·선운동량을 분배한다. 열/화학 소유자가 원래 ID를 참조하면 분할을 미리 거부한다. 제거된 재료는 재료별 부스러기 장부(`World.debris`)로 간다.
+- `GeometrySync`(`engine_sync.py`)는 외부 엔진용 위상 변경 의도와 ACK 수명주기다. 네이티브 백엔드 자체가 아니다.
+
+**반응 → 기체·열**
+- 반응 전 기체는 `ReactiveObject.gas`, 배출 후에는 `GasSpeciesField3D` 셀(mol/m³)이 소유한다. `_release_gas`는 반응기에서 뺀 몰수만 같은 종으로 공간장에 더하고 원소·질량 장부로 검증한다.
+- O₂는 반응 적분 중에만 `ReactiveObject`가, 그 외에는 연결된 기체장이 소유한다. 쓰지 않은 O₂는 기체 수송 전에 돌려준다.
+- 반응열은 지정 분율대로 `ThermalNode` 또는 지정 `HeatField3D` 셀로 간다.
+- 표면 교환(`link_surface_exchange`)은 구조물의 노출 복셀 면을 MAC 셀에 매핑해 산소 수급·생성물 배출·열원을 연결한다. 고정 셀 링크와 중복 등록은 거부한다.
+- 감열 결합은 opt-in이다: `link_mixture_thermal_transport`(종별 감열 이류를 한 번만 수행), `link_gas_heat_advection`, `link_thermal_buoyancy`, `link_reactive_sensible_energy`(같은 MAC 흐름을 먼저 연결해야 함). 열 거래 없이 기체만 바꾸면 반응 전에 거부한다.
+- 반응 고체가 사라져도 `ReactiveObject`는 화학 재고를 유지하고 `retired_reactive_energy`가 감열·관련 장 ID를 기록한다. 에너지·원소 집계에서 활성·퇴역 소유자를 합하되 공유 장과 융해 저장소는 한 번만 센다.
+
+**접촉 → 열·구조**
+- 충돌 운동에너지 손실은 지정 분율만큼 `ThermalNode`나 등록된 3D 열장 셀로 가고, 나머지는 미해결 손실로 남는다. 한 충돌의 분율 합은 1 이하이고 재처리는 거부한다.
+- 그리퍼 감쇠열은 `register_grasp_heat`로 연결 강체에 분배한다. 해제 시 남는 탄성에너지(`grasp_unresolved_release_energy_j`)는 감쇠열로 재분류하지 않는다.
+- `contact_structure_response`는 직전 CPU 스텝의 정지 복셀 상자에 대한 **등가 정적 진단**이다. World 재고를 바꾸지 않으며 동적 변형으로 해석하지 않는다.
+
+**변형체(FEM) ↔ 강체**
+- `World.add_deformable`로 등록한 ID는 `Mechanics.bodies`, 복셀, 화학/파편 소유자와 겹칠 수 없다. 같은 `DynamicTetSolid` 인스턴스를 여러 ID에 등록할 수 없다.
+- `World.apply_paired_deformable_impulse`는 **외부에서 공급한** 임펄스 J를 FEM에 +J, 강체에 −J(접촉점 토크 포함)로 한 거래에 적용한다. 운동에너지 변화는 진단값으로만 반환하고 열이나 파괴 에너지로 입금하지 않는다.
+- `expected_geometry_revision`과 `deformed_surface=True`로 오래된 표면 토큰을 거부한다. revision은 성공한 적분 스텝 수다.
+- `World.deformable_world_vertices`는 진단 좌표일 뿐 충돌체나 센서 입력이 아니다.
+- 자동 접촉 검출, 변형 표면의 충돌/렌더/센서 연결, 파괴는 아직 없다. 활성 변형체가 있으면 native 역학과 ballistic CCD 경로는 거부한다.
 
 ## 실행 순서
 
-성공한 CPU 스텝 뒤 `CoupledSimulator.contact_structure_response`로 정지한
-복셀 상자에 대한 등가 평균 접촉 하중과 선형 FEM 응답을 조회할 수 있다.
-Mechanics가 접촉의 전체 충격량·국소 접점·형상 revision·서브스텝 시간을
-소유한다. 분석은 외부에서 제공한 참조 TetModel을 사용하며 실제 World의
-변형/열/에너지 재고를 변경하지 않는다. 관측 창은 transient이고 냉재시작 후
-다음 성공 스텝에서 재생성된다. 상세 계약은 PHYSICS_DEVELOPMENT_PLAN.md에 있다.
+**CoupledSimulator 한 결합 스텝 `dt`:**
+1. DC 회로 전력, 선택적으로 Joule 열을 열 노드로
+2. 지표수 라우팅
+3. 열 전달 반 스텝
+4. 종별 제한 반응속도 적분과 반응열 전달
+5. 열 전달 반 스텝
+6. 부력, 하전 강체 간 쿨롱 힘
+7. 접촉/관절 역학 서브스텝
+8. 충격 사건에서 마모·음향 생성
+9. World 시간 증가, 진단 커밋
 
-각 결합 시간 간격 `dt`에서:
-1. DC 저항 회로 전력 계산, 선택적 재료 열 노드로 Joule 에너지 전달
-2. 표면수 라우팅
-3. 열 전달 반 간격
-4. 종별 제한 반응속도 적분·반응열 전달
-5. 열 전달 반 간격
-6. 부분 침수에 따른 부력과 하전 강체 간 쿨롱 힘
-7. 접촉/거리관절 동역학 서브스텝
-8. 충격 이벤트에서 마모/음향 생성
-9. 공통 세계 시간 증가, 진단값 커밋
+표면 결합이 켜져 있으면 열전도/압력 투영 → 노출면 산소·반응·열/배출 → 기체 수송 → 감열 이류 → 부력·압력 투영 → 역학 순이다. 이동한 물체의 표면은 다음 스텝에 반영된다.
 
-**중요 제한:** 위 순서는 명시적 operator splitting이며 강결합 문제의 수렴을 보장하지 않습니다. 실제 FSI/연소/열-응력 연성 등에는 암시적 반복, 실패 롤백, 안정 시간 간격 자동화가 필요합니다. 시간이 강하게 결합된 솔버는 Python 반복만으로 통합되지 않습니다.
+이 순서는 **명시적 operator splitting**이라 강결합 수렴을 보장하지 않는다. 일반 `step`은 입력을 사전 검사하지만, 중간 솔버 실패를 자동 롤백하지는 않는다. 롤백이 필요하면 `transactional_step`을 쓴다.
+
+**활성 지역 런타임:** 청크 내부 반 스텝 → 경계 전 스텝 → 내부 반 스텝을 한 World 시간으로 커밋한다. 경계 CFL을 넘으면 물·열·기체·강체·시간을 원자적으로 세분화해 다시 실행한다. 모든 소분할이 성공해야 커밋한다.
+
+**World.step_mechanics:** 스텝마다 적분기 하나만 쓴다(CPU 또는 native). 변형체가 있으면 FEM 후보를 먼저 적분한 뒤 강체 스텝을 실행하고, 실패하면 둘 다 원본을 유지한다.
 
 ## 공간
 
-- 월드 좌표계: 우수 좌표(Right-handed), Z-up, m.
-- 전체 논리적 범위 64×64 청크 × 128m = 한 변 8192m.
-- 청크를 아예 만들지 않다가 방문 시 `Region(x,y)`를 seed로 결정론적 초기화.
-- `weather(day)`는 좌표·시드·날짜에 의존해 절대 시각 기준으로 생성됨. 따라서 먼저 방문한 사람에게만 다른 비가 오지 않도록 설계.
-- `last_day` 기준 `Ecology.day`를 시간 경과량만큼 적용; 중간에 fire/rain 이벤트는 해당 날짜에 삽입.
-- 정적·동적 객체를 월드 내부에서 구분. 이 버전의 청크는 **저장/생태 단위**이며 실제 dynamic physics island/청크 경계 연속역학은 아직 없음.
+- 우수 좌표, Z-up, m. 논리 영역은 64×64 청크 × 128 m = 한 변 8,192 m.
+- 청크는 방문할 때 시드로 결정론적으로 만든다. `weather(day)`는 좌표·시드·절대 날짜만으로 정해져 방문 순서에 의존하지 않는다.
+- 청크 상주 상태: ACTIVE/BACKGROUND/DORMANT/UNLOADED(디스크). 강체가 있는 청크는 휴면·언로드를 막고, 경계를 넘으면 목적지 청크를 활성화한다.
+- 강체의 청크 경계·월드 경계 통과는 서브스텝 시간 구간 사건으로 기록한다(끝점 직선 추정이며 실제 TOI는 아님).
 
-### 미래 확장 시 보존해야 할 계약
+향후 분산 청크 계산이 지켜야 할 계약(설계 목표, 아직 완전 구현 아님):
 
 ```
 advance(region_id,t0,t1,BC)-> (state_delta,boundary_flux,events)
@@ -75,100 +106,43 @@ apply(state_delta,expected_revision)->commit_revision
 geometry_changed(entity,old_rev,new_rev,physical_properties)
 snapshot(region,solver_states,global_clock,events,rng_state)
 restore(snapshot,target_time)->region_state
-observe(sensor,sim_time)->rgb/audio/tactile   # C에는 ground-truth 없음
+observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 ```
-
-경계를 통한 부피 유량/질량/에너지/운동량은 양쪽 청크에 부호가 반대인 transaction으로 적용하고, 사건의 전파·가시성과 방문 순서를 분리해야 합니다. 이 계약은 설계 목표이고, **현재 완성된 분산 트랜잭션 구현은 없습니다.**
 
 ## 시간
 
-- CoupledSimulator.step은 유한 양수 dt·양의 정수 mechanics_substeps 및
-  World 시계 오버플로를 어떤 장 계산/진단 변경보다 먼저 검사한다.
-  advance는 유한 비음수 기간과 양수 dt를 받는다. 입력 거부 후 원본은
-  유지하지만 일반 step의 중간 솔버 실패에는 transactional 경로가 필요하다.
+- `World.time`은 절대 가상 초, `DAY=86400`. 강체는 고정 짧은 `dt`(기본 1/120 s).
+- 입력 사전 검사: 유한 양수 dt, 양의 정수 서브스텝, 시계 오버플로를 계산 전에 거부.
+- 느린 생태·기후는 다음 방문 때 하루 단위로 따라잡는다. 활성 강체·변형체가 있으면 `fast_background`/`advance_calendar`로 건너뛰지 않는다.
+- 배속은 실제로 계산 완료한 시간만 진행한다.
 
-- `World.time`: 절대 가상 초(s). `DAY=86400`.
-- 동적 강체는 짧은 고정 `dt`(기본 1/120s)로 갱신.
-- `CoupledSimulator.advance`는 물리/화학/열의 공통 간격과 서브스텝 사용.
-- 느린 생태/기후는 다음 방문 시 하루 단위로 따라잡음. 장기 진행 중 활성 강체의 정밀 적분을 몰래 생략하지 않도록 explicit opt-in 없이 고속 진행을 거부.
-- 진정한 관찰 순서 독립성은 테스트한 국소 생태 경로에 한정. 유동/불/동물의 청크 경계 상호작용은 향후 해결 필요.
+## 저장·재시작
+
+- `World.to_dict/from_dict`(model version 3), `CoupledSimulator`(version 11). 이전 버전 읽기 경로를 유지한다. 활성 변형체는 선택적 `deformables` 필드로 저장한다.
+- 활성 지역 런타임 스냅샷은 기체장이 있으면 version 2, 없으면 1. 디스크 저장소는 SHA-256 불변 블롭과 원자적 매니페스트를 쓴다.
+- 파일 쓰기는 임시 파일 후 원자적 rename.
 
 ## 정확도·원장
 
-- SI: m, kg, s, K, mol, Pa, N, J, W, V, A.
-- 화학반응 생성 전후 원소수/화학 질량 보존을 검사.
-- 고체 파괴 시 파편을 별도 ID와 중심/질량에 따라 생성.
-- 마모 제거 질량은 `World.debris` 집계로 보존; 분진의 후속 운동/열 전달은 아직 미구현.
-- `temperature` 단독이 아닌 `ThermalNode.energy_j`/물의 enthalpy를 활용하지만 강체·반응·변형·생태 전체를 아우르는 통합 열역학 원장은 아직 미완성.
-- `output/numeric_validation.json`의 수렴/보존 검사는 축약 모델에 한정.
+- SI 단위: m, kg, s, K, mol, Pa, N, J, W, V, A.
+- 반응 전후 원소 수·질량 보존을 검사한다. 파편은 별도 ID·중심·질량으로 만든다. 마모 질량은 `World.debris`로 보존한다(분진의 후속 운동·열은 없음).
+- `ThermalNode.energy_j`와 물 엔탈피를 쓰지만, 강체·반응·변형·생태를 아우르는 단일 에너지 원장은 아직 없다.
 
-## 동물·식물·병원체
+## 생태
 
-- 대표 식생 생체량/개체수 및 미생물 biomass를 지역에 저장. 모든 개별 동물·미생물의 3D 운동을 계산하지 않음.
-- `AnimalController`: 행동 Utility+행동 실행; 동물의 지능을 학습 모델로 연구하지 않음.
-- `biophysics.py`는 사냥에서 단순 HP가 아닌 충격량/접촉면적/시간에 따른 조직 응력 및 축약 손상모델 사용. 실제 조직 실험값과 보정하지 않음.
-- 병원체는 지역 aggregate SEIR 근사, 상세 감염기구와 소독/예방은 장기 확장 대상.
+- 지역 단위 식생 생체량·미생물·병원체(SEIR 유사 집합 모델). 모든 개체의 3D 운동을 계산하지 않는다.
+- 동물은 Utility 기반 규칙 제어(`ecology.py`의 `AnimalController`)와 힘 기반 3D 몸체 프록시(`animal_physics.py`). 학습 대상이 아니다.
+- `biophysics.py`는 충격량·접촉면적·시간에 따른 축약 조직 손상 모델이며 실측 교정되지 않았다.
 
-## 보안
+## 외부 엔진 통합 원칙
 
-`server.py`는 127.0.0.1에만 바인드하고 인증이 없습니다. 물리/내부 상태 조회와 행동 명령을 제공하므로 외부 공개 배포 금지. C 입력으로 관찰자 `/api/state`를 사용하지 않을 것.
-
-
-## v0.6 반응→3D 기체 수송 상태 소유권
-
-- `ReactiveObject.gas`: 아직 배출되지 않은, 화학 반응기가 소유하는 기체 몰수.
-- `GasSpeciesField3D`: 배출 완료 후 각 3D 셀이 소유하는 기체 몰농도 `mol/m³`.
-- `CoupledSimulator._release_gas`: `ReactiveObject.gas`에서 뺀 몰수만 공간장에 같은 종으로 더함. 차감과 입금의 원소/질량 장부를 `tracked_reactive_mass_kg`, `tracked_reactive_elements`로 검증.
-- `CoupledSimulator._gas_transport_step`: `fluid_fields`의 MAC 면속도를 이용해 각 종에 대해 닫힌 영역 보존형 이류/확산 실행.
-- 스냅샷 `CoupledSimulator.version=3`: `gas_fields`, `gas_source_links` 보존. 기존 v1/v2 로드 가능.
-
-**주의:** 이는 수동 종 수송 인터페이스로, 유동이 농도에 의해 변하거나 공간장 산소를 반응기에 공급하는 연성, 기체의 엔탈피 및 에너지 장부까지 완료한 것은 아닙니다. 세부 계약과 제한은 `docs/V06_IMPLEMENTATION.md` 참고.
-
-
-## v0.7 geometry-to-mechanics 동기화 계약
-
-- `World.geometry[id]`는 원본 점유 복셀, `Mechanics.voxel_shapes[id]`는 해당 객체에 대한 **동일 객체 참조**이다. 스냅샷은 Geometry를 한 번만 저장하며 역직렬화 시 매핑 복구.
-- `World.refresh_body_geometry(id)`가 기하 기반 COM, 질량, 관성 텐서, 충돌 범위/리비전을 갱신하는 **단일 통합 지점**. 형상 변경 후 직접 `body.mass/radius`만 바꾸는 패턴을 금지한다.
-- `voxel_contacts.py`가 방향 인식 OBB-voxel 접촉을 제공한다. 충돌 후보 cKDTree와 한 쌍당 대표 접점 임펄스는 참고 구현이며 네이티브 솔버 대체가 아니다.
-- 자세한 수치 한계/검증: `docs/V07_IMPLEMENTATION.md`.
-
-
-### v0.8 reactive exchange contract
-
-- A linked `GasSpeciesField3D` owns spatial O₂, while a `ReactiveObject` owns O₂ only while reaction integration is occurring. No duplicated amount should be owned by both. Unused O₂ is transferred back before gas transport.
-- `CoupledSimulator.oxygen_links` and `reaction_heat_links` specify the respective fixed 3D cell and bounded uptake rate / reaction heat split. They are optional and do not expose privileged world state to System C.
-- Reaction heat goes either into the `ThermalNode` or the selected `HeatField3D` cell in the specified fractions; this does not transport gas enthalpy through advection.
-- Snapshot `CoupledSimulator.version=4` persists both new link collections and new diagnostic fields; v1–v3 load paths remain supported.
-
-
-## v0.9 국소 고체 표면 → 유체·화학·열 연결
-
-- `surface_coupling.py`는 구조물의 점유 복셀 노출면/움직이는 좌표계와 유한 MAC 격자 셀 간 공간 매핑 책임. 모든 표면 플럭스는 세계 좌표의 원점·셀 피치가 명시되어야 한다.
-- `CoupledSimulator.link_surface_exchange`는 산소 수급, 반응 생성물의 유한 영역 배출 및 공간 열원을 선택적 단일 구조물 링크로 결합한다. 기존 고정 셀 링크와 중복 등록은 거부한다.
-- `link_gas_heat_advection`은 정렬된 일정 체적열용량장만 보존형 이류, `link_thermal_buoyancy`는 수동적 온도장으로 유체장을 가속 후 발산 0으로 투영. 완전한 밀도/압축성 보존식과는 다르다.
-- 결합 시간 순서는 (기존 열전도/유체 압력 투영) → (현재 물체 노출면 산소·반응·열/배출) → (기체 수송) → (감열 이류) → (부력·압력 투영) → (역학/접촉)이다. 이동한 물체의 표면은 다음 결합 단계에 반영된다.
-
-
-### v0.10 종별 감열 에너지 결합
-
-`mixture_thermal.py`는 `GasSpeciesField3D`의 종별 몰 농도와 `HeatField3D`의 온도/용량, MAC 속도장을 합쳐 **선택적으로** 작동한다. `CoupledSimulator`는 기존 단순 기체 이류 및 일정 용량 열 이류 대신 통합 이류/확산을 **한 번만** 수행한다. `heat.cp`는 혼합 기체 농도에 따라 갱신된다. 외부 질량 유입/유출에 의한 감열 변동은 `species_exchange_sensible_enthalpy_j`로 명시적으로 드러내며, 전체 원장의 에너지 거래로 아직 연결되지 않는다. 스냅샷은 v6이며 이전 버전을 읽는다.
-
-
-## v0.11 optional thermal ownership contract
-
-`reactive_sensible.py` adds paired source/sink transfers between `ReactiveObject` (single-temperature condensed+gas parcel) and the registered `GasSpeciesField3D`/`HeatField3D`. Caller MUST link the same MAC flow via `link_surface_exchange`, `link_mixture_thermal_transport`, then opt in via `link_reactive_sensible_energy`. Gas/heat capacity synchronization is a precondition for all transactions; out-of-band gas mutation without matching heat transaction is rejected before reaction. The distinct chemical formation/latent-energy account and strong energy/momentum feedback remain future architecture requirements.
-
-
-### v0.13: 반응 고체 소멸과 상태 소유권
-
-`ReactiveObject`는 강체·열노드가 사라진 이후에도 화학 재고를 유지한다. `CoupledSimulator.retired_reactive_energy`는 해당 불활성 화학 객체의 감열 에너지, 사용했던 기체장/열장 ID, 분리된 물의 잠열 저장소 ID를 기록한다. 에너지/원소 집계 시 활성 소유자와 퇴역 소유자를 합산하되 공유되는 공간장·융해 저장소를 한 번만 세어야 한다. 퇴역 상태는 자동 공간 이류·재반응을 의미하지 않는다. 전체 계약은 `docs/V13_IMPLEMENTATION.md` 참조.
-
-
-## v0.15: 이종 재료와 동적 강체 위상 관리
-
-`VoxelSolid`가 점유 셀과 재료 팔레트를 함께 소유하는 물질/형상 기준 상태입니다. `World.refresh_body_geometry`는 동일 상태에서 질량·COM·관성텐서·충돌 revision을 갱신합니다. `World.split_disconnected`는 다중 연결 성분의 형상, 세계 위치, 강체 속도장, 질량·선운동량을 분배합니다. 열/화학 소유자가 기존 몸체 ID를 참조하면 사전에 분할을 거부합니다. `GeometrySync`는 별도의 외부 엔진용 위상 변경 의도와 ACK 수명주기를 제공하지만 네이티브 백엔드 본체를 대체하지 않습니다. 계약 및 제약은 `docs/V15_IMPLEMENTATION.md`를 참조합니다.
-
-
-## 배타적 변형체 상태 소유자 — F1a (실험적)
-
-`World.deformables`는 `DynamicTetSolid`의 질량·속도·국소 변형·탄성에너지와 기준 월드 원점을 소유한다. 동일 ID는 `Mechanics.bodies`/복셀·물질 소유자와 상호 배타적이다. 별도 고체와 기존 CPU 강체는 한 World clock으로 진전시킬 수 있지만, 서로의 접촉·충격·열/운동량을 교환하지 않는다. `World.deformable_world_vertices`는 진단 좌표이며 충돌체나 RGB 센서가 아니다. Native/CCD 변형 결합은 미지원이며 명시 거부한다. 자세한 인터페이스/향후 실제 접촉 계획은 `docs/DYNAMIC_FEM_HANDOFF.md`에 기록한다.
+- 주 역학 후보는 Chrono 10.x(우선), Newton 1.7+. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
+- 분야별 후보: 파괴(MOOSE/XFEM, SOFA, Chrono Peridynamics), FEM/전기장(MFEM), 유체·열(OpenFOAM, Chrono FSI, 필요시 preCICE), 화학(Cantera, RMG-Py), 음향(Steam Audio), 수문(Landlab), 형상(OpenVDB/Trimesh/Manifold). 도입 전 [VALIDATION.md](VALIDATION.md) 5절 기준으로 비교한다.
+- 반드시 피할 결함:
+  1. **이중 적분:** 두 엔진이 같은 강체에 중력을 각각 적분
+  2. **낡은 형상:** 파괴 후 렌더만 바뀌고 충돌 형상은 그대로
+  3. **보존 손실:** 연소에서 질량이 사라지거나 반응열이 중복 가산
+  4. **불안정한 분할:** 강하게 결합된 열→화학→열→재료를 단일 명시 스텝으로 발산
+  5. **청크 인과 불일치:** 방문 순서가 결과를 바꾸거나 비활성 지역의 물·동물이 순간이동
+  6. **오도하는 센서:** 정답은 숨겼지만 RGB와 실제 형상이 불일치
+  7. **숨은 하드웨어 가정:** 실제 확인 전에 GPU·플랫폼 지원을 선언

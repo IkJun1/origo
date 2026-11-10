@@ -1,7 +1,7 @@
 """S01 numerical benchmark: exact 3D nu=0 pure bending, not EXP04 signoff.
 
-Conditions and thresholds were fixed in docs/PHYSICS_DEVELOPMENT_PLAN.md
-before the first run. No experimental material calibration is implied.
+Conditions and thresholds were fixed before the first run; see the B1/B2 rows
+in docs/NUMERICS.md section 7. No experimental material calibration is implied.
 """
 from collections import Counter
 import json

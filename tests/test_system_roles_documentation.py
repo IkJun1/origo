@@ -24,13 +24,10 @@ def test_canonical_agent_document_routes_world_body_intelligence_correctly():
 def test_current_overview_and_architecture_use_correct_owners():
     readme=read("README.md")
     architecture=read("docs/ARCHITECTURE.md")
-    status=read("docs/STATUS.md")
     assert "**System B = Human Body" in readme
     assert "**System C = Human Intelligence" in readme
     assert "**System B = Human Body**" in architecture
     assert "**System C = Human Intelligence**" in architecture
-    assert "System B 인간 근골격/감각기관" in status
-    assert "System C 인간 지능·학습 모델" in status
 
 def test_locked_sa_1_0_manifest_has_role_erratum_without_changing_requirements():
     source=read("docs/SYSTEM_A_FINAL_ACCEPTANCE.md")
