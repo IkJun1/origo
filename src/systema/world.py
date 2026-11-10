@@ -208,7 +208,9 @@ class World:
         return solid
 
     def apply_paired_deformable_impulse(self, rigid_id, deformable_id,
-                                        contact_world_m, impulse_on_deformable_n_s):
+                                        contact_world_m, impulse_on_deformable_n_s,
+                                        *, deformed_surface=False,
+                                        expected_geometry_revision=None):
         """Apply a supplied equal/opposite point impulse to two distinct owners.
 
         This is an explicit external coupling primitive, NOT collision detection,
@@ -230,6 +232,11 @@ class World:
             raise ValueError('contact point and impulse must be finite XYZ vectors')
         if rigid.static:
             raise ValueError('paired impulse requires a dynamic rigid momentum owner')
+        if expected_geometry_revision is not None:
+            if (isinstance(expected_geometry_revision, (bool, np.bool_)) or
+                not isinstance(expected_geometry_revision, (int, np.integer)) or
+                expected_geometry_revision != solid.geometry_revision):
+                raise RuntimeError('stale deformable geometry revision')
         arm=point-rigid.position
         new_velocity=rigid.velocity-impulse/rigid.mass
         new_angular=rigid.angular_velocity-rigid.inv_inertia_world@np.cross(arm,impulse)
@@ -242,7 +249,7 @@ class World:
         trial.displacement_m=solid.displacement_m.copy()
         trial.velocity_m_s=solid.velocity_m_s.copy()
         trial.support_impulse_n_s=solid.support_impulse_n_s.copy()
-        result=trial.apply_surface_impulse(local_point,impulse)
+        result=trial.apply_surface_impulse(local_point,impulse, deformed_surface=deformed_surface)
         inertia=rigid.inertia_world
         before=(.5*rigid.mass*float(np.dot(rigid.velocity,rigid.velocity))+
                 .5*float(rigid.angular_velocity@inertia@rigid.angular_velocity))
@@ -260,6 +267,11 @@ class World:
                 'deformable_kinetic_delta_j':result['impulse_work_j'],
                 'unresolved_contact_energy_delta_j':rigid_work+result['impulse_work_j'],
                 'support_impulse_n_s':result['support_impulse_n_s']}
+
+    def deformable_geometry_revision(self, entity):
+        """Revision token for consumers of live deformable world vertices."""
+        self._check_deformable_ownership()
+        return self.deformables[entity].geometry_revision
 
     def deformable_world_vertices(self, entity):
         """Current world positions for diagnostics only; NOT collision geometry."""
