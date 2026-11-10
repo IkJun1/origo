@@ -200,6 +200,39 @@ def test_invalid_paired_impulse_does_not_mutate_owners():
     with pytest.raises(ValueError,match='FEM boundary'):
         world.apply_paired_deformable_impulse('tool','beam',[64.05,64.05,1.05],[.002,0,0])
     assert world.to_dict()==before
-    with pytest.raises(ValueError,match='center of mass'):
-        world.apply_paired_deformable_impulse('tool','beam',[64.1,64.,1.],[.002,0,0])
+    with pytest.raises(ValueError,match='FEM boundary'):
+        world.apply_paired_deformable_impulse('tool','beam',[64.3,64.3,1.3],[.002,0,0])
     assert world.to_dict()==before
+
+
+def test_off_center_paired_impulse_conserves_total_angular_momentum():
+    world=World()
+    elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
+    origin=np.array([64.,64.,1.])
+    world.add_deformable('beam',elastic,origin)
+    point=origin+elastic.mesh.xyz[0]
+    rigid=world.add_body(Body('tool',point+[.0,.15,0.],mass=2.,radius=.2,
+                              velocity=(.1,.0,.0),angular_velocity=(0.,0.,.4)))
+    def angular():
+        x=origin+elastic.node_position_local_m
+        return (np.cross(rigid.position,rigid.mass*rigid.velocity)+
+                rigid.inertia_world@rigid.angular_velocity+
+                np.sum(np.cross(x,elastic.node_mass_kg[:,None]*elastic.velocity_m_s),axis=0))
+    before=angular()
+    result=world.apply_paired_deformable_impulse('tool','beam',point,[.002,0,0])
+    assert np.allclose(angular(),before,atol=1e-12)
+    assert rigid.angular_velocity[2]!=pytest.approx(.4)
+    assert result['support_impulse_n_s']==pytest.approx([0,0,0])
+    assert World.from_dict(world.to_dict()).to_dict()==world.to_dict()
+
+
+def test_off_center_impulse_overflow_rejected_without_mutation():
+    world=World()
+    elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
+    world.add_deformable('beam',elastic,[64,64,1])
+    point=np.array([64,64,1])+elastic.mesh.xyz[0]
+    world.add_body(Body('tool',point+[0,.15,0],mass=2.,radius=.2))
+    saved=world.to_dict()
+    with pytest.raises(ValueError):
+        world.apply_paired_deformable_impulse('tool','beam',point,[float('inf'),0,0])
+    assert world.to_dict()==saved
