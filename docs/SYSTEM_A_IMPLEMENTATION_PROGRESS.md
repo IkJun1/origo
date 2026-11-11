@@ -120,7 +120,7 @@
 - [x] Chrono SMC 전환: 재료 E·ν·자기 마찰/반발, Hertz 접촉 시간 기반 dt 자동 분할, sleeping 정지 마찰 대체와 충돌 시 깨어남 — `tests/test_k02_chrono_ground.py`
 - [x] CPU 기준선과 같은 장면 비교(자유낙하·반발·미끄럼→구름·경사 미끄럼·정지, Chrono 쌓기 장시간)와 비용 기록, 알려진 한계 명시 — `scripts/validate_engine_baseline.py`
 - [ ] 재료쌍 교차 계수(목재–금속 등)와 반발 0.15 미만의 Chrono 반영, 작은 파편 크기 하한·지역별 Chrono 분리
-- [ ] 형상 생성·절단·삭제·복원 시 엔진 충돌 캐시 재등록
+- [x] 형상 절단·삭제·복원 시 Chrono 충돌 형상 재등록을 물리 결과로 확인(구멍으로 떨어짐, 지운 판 통과, 복원 이어 실행 3.7e-10 m) — `tests/test_k02_chrono_reregister.py`
 - [ ] 실제 엔진의 관절·외력·장시간 안정성과 CPU 기준선 비교
 - [ ] 증거 실험: 실제 Linux 네이티브 충돌·관절·재등록·재시작 (Docker `chrono` 타깃)
 
