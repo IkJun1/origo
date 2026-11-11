@@ -70,7 +70,7 @@
 - `expected_geometry_revision`과 `deformed_surface=True`로 오래된 표면 토큰을 거부한다. revision은 노드 위치가 바뀔 때만 증가한다(속도만 바뀌면 그대로).
 - `DynamicTetSolid`의 `displacement_m`·`velocity_m_s`는 읽기 전용이다. 변경 경로는 `set_initial_state`(첫 동역학 전), `step`, `apply_surface_impulse`, World의 `_candidate`/`_commit`, `from_dict`뿐이다.
 - `World.deformable_surface(id)`는 revision이 붙은 불변 경계 삼각형(월드 좌표)이다. 카메라(`Camera.render(surfaces=...)`, `BodyPort.observe`, 관찰자 `/api/camera`)는 이것을 렌더한다. 자동 강체–변형체 접촉은 아직 없다(K03 F2). `deformable_world_vertices`는 진단용 좌표다.
-- 강체–변형체 자동 접촉 검출과 파괴는 아직 없다. 활성 변형체가 있으면 native 역학과 ballistic CCD 경로는 거부한다.
+- Chrono 경로에서는 변형체를 Chrono FEA가 적분하고 강체·지면과 자동 접촉한다(`World.add_deformable(..., material=)`로 접촉 재료 필요). World의 `DynamicTetSolid`이 상태를 소유하고 Chrono 상태는 `native_candidate`로 검증 후 들어온다. CPU 경로에는 자동 접촉이 없다. 파괴는 아직 없고, ballistic CCD 경로는 변형체를 거부한다.
 
 ## 실행 순서
 
@@ -139,8 +139,33 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 
 ## 외부 엔진 통합 원칙
 
-- 주 역학 엔진은 Chrono 10.x SMC(Hertz 접촉)로 정했다(K02에서 주 경로로 전환 중, [NUMERICS](NUMERICS.md) 1절). Newton 1.7+은 독립 실험용이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
-- 분야별 후보: 파괴(MOOSE/XFEM, SOFA, Chrono Peridynamics), FEM/전기장(MFEM), 유체·열(OpenFOAM, Chrono FSI, 필요시 preCICE), 화학(Cantera, RMG-Py), 음향(Steam Audio), 수문(Landlab), 형상(OpenVDB/Trimesh/Manifold). 도입 전 [VALIDATION.md](VALIDATION.md) 5절 기준으로 비교한다.
+- 주 역학 엔진은 Chrono 10.x SMC(Hertz 접촉)로 정했다(K02에서 주 경로로 전환 중, [NUMERICS](NUMERICS.md) 1절). Newton 1.7+은 독립 실험용, Cantera는 독립 반응기, preCICE는 모의 계약 수준이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
+- 결정된 엔진: 강체·접촉·관절은 Chrono SMC, 변형체는 Chrono FEA(사용자 결정). 원칙: 검증된 엔진이 있으면 물리를 직접 구현하지 않고, 우리는 결합(장부·소유권·시간·센서 경계)을 만든다.
+
+**엔진 선정 절차** (사용자 결정): 후보는 아래 목록에 두고, 각 분야의 개발을 시작할 때 그 분야 엔진을 정한다. 정할 때는 기준을 먼저 적은 작은 연결 실험(상태 읽기·쓰기, 스텝 제어, 정확도, 비용, 이미 정한 엔진과의 결합)으로 확정한다. **라이선스:** MIT·BSD·Apache·공공 영역과 수정 없이 라이브러리로 쓰는 LGPL·MPL은 허용한다. GPL·AGPL·EUPL은 대안이 없을 때만 엔진별 사용자 승인을 받는다.
+
+**엔진 후보 목록** (2026-11-11 조사, **결정 아님**). 라이선스·설치는 2차 출처 기준이라 채택 전 LICENSE 원문과 실제 설치를 확인하고 [VALIDATION.md](VALIDATION.md) 5절 기준으로 비교한다. GPL·AGPL은 배포 시 소스 공개 의무가 생긴다.
+
+| 분야 (게이트) | 후보 — 라이선스, 설치, 특징 |
+|---|---|
+| 강체·관절 (K, G03 동물 몸) | **결정: Chrono SMC.** 비교용: MuJoCo(Apache-2.0, pip, CPU·GPU판), Newton(Apache-2.0, pip, Warp 기반 GPU 주력, MuJoCo-Warp·XPBD·VBD·ImplicitMPM), Drake(BSD-3, pip), PyBullet(zlib, pip) |
+| 변형체 FEM (S01) | **결정: Chrono FEA**(설치됨, 소성 von Mises·Drucker–Prager 포함). 비교용: FEniCSx(LGPL-3, conda-forge), PyMFEM(BSD-3, pip), MOOSE(LGPL-2.1, INL conda), scikit-fem(BSD-3, pip) |
+| 파괴·파편·절단 (S02, S03, M03, EXP01) | Chrono Peridynamics(BSD-3, C++ 모듈 — 설치된 pychrono에 없음, 직접 빌드), Kratos MPM·DEM(BSD-4, pip `KratosMPMApplication`, 파편화·파괴·응집 균열), Genesis World(MPM·FEM·SPH·강체를 한 장면, pip `genesis-world`, Apache-2.0로 알려졌으나 현 저장소 미확인, GPU 지향), MOOSE(위상장 파괴·XFEM), SOFA(LGPL, 절단·위상 변경, SofaPython3) |
+| 입자·모래·토양 변형 (EXP06 경작·땅파기) | Chrono DEM-Engine(BSD-3, CUDA 필수, C++·Python), YADE(GPL-2, Python, Linux), Kratos DEM, Chrono Vehicle SCM 변형 지형(BSD-3, 설치되지 않은 모듈) |
+| 3D 유동·자유수면·유체–고체 (F01, F02) | SPlisHSPlasH(MIT, pip `pysplishsplash`, SPH·강체 결합), PySPH(BSD-3, pip), OpenFOAM(GPL-3, 파일·CLI 기반, preCICE로 결합), DualSPHysics(LGPL-2.1, GPU/CPU, 파일 기반), Chrono FSI-SPH(BSD-3, CUDA, 설치되지 않은 모듈), Genesis SPH·MPM, Kratos CFD·FSI |
+| 지표수·홍수 (F03) | ANUGA(얕은물 방정식, conda-forge, 라이선스 출처 상충: Apache-2.0 vs GPL-2), Landlab(MIT, conda, 지표 유출·침투·토사 컴포넌트, BMI) |
+| 지하수·토양수 (F03) | MODFLOW 6 + xmipy/BMI(USGS, 단계 단위 제어, conda/pip, 라이선스 표기 CC0/기타 상충), ParFlow(LGPL, 지표–지하 통합, C/Tcl), Landlab 토양수 |
+| 기체·용질 수송·바람 (F04) | OpenFOAM, FEniCSx(이류–확산), 국소 영역은 현재 자체 MAC 유지 검토 |
+| 열전도·대류·복사·상변화 (T01, T02) | Chrono FEA 열 요소(`ChContinuumThermal`, 고체 전도, 설치됨), MOOSE 열전달·위상장, Elmer(GPL, 상변화 모델 내장, CLI), FEniCSx, OpenFOAM `chtMultiRegionFoam`(공기–고체 열) |
+| 화학·연소 (C01–C03) | Cantera(BSD-3, conda, 설치됨: 기체 반응·연소·열역학·반응기), Reaktoro(LGPL-2.1+, conda-forge: 광물·수용액 평형/반응 — 점토 소성·토양), PHREEQC(USGS, phreeqpy/phreeqcrm: 수용액 지구화학), RMG-Py(MIT, 반응 메커니즘 생성) |
+| 광선·시각 (O01, O02, O04) | Open3D `RaycastingScene`(MIT, Embree 기반 CPU 광선 교차, pip), Embree(Apache-2.0), Mitsuba 3(BSD-3, pip, 분광 물리 기반 렌더링·CPU/GPU) |
+| 태양·하늘·기후 (O03, G01) | pvlib(BSD-3, pip: 태양 위치·청천 일사), climlab(MIT, conda: 복사·에너지 균형 기후 모델) |
+| 음향 (A02, A03) | Steam Audio(Apache-2.0, 2024년 전체 공개, C API: 차폐·다중 경로 전파), pyroomacoustics(MIT, pip: 영상원·광선 추적), k-wave-python(LGPL-3.0, pip: 파동 방정식) |
+| 전자기·회로 (E01–E03) | Chrono FEA 정전기(`ChContinuumElectrostatics`, 설치됨), PyMFEM, FEniCSx, Meep(GPL-2+, conda `pymeep`: FDTD), openEMS(GPL-3, FDTD, 소스 빌드), ngspice + PySpice(회로) |
+| 식물 생장·구조 (G02, EXP06) | PCSE/WOFOST(EUPL-1.2, pip: 작물 생장), L-Py/OpenAlea(conda `openalea3`, L-system 3D 구조, 라이선스 출처 상충: CeCILL vs GPL-3) |
+| 개체군·생태 (G04) | Mesa(Apache-2.0, pip: 행위자 기반 모델) |
+| 형상·메쉬 (M02, S03) | Trimesh(MIT, 설치됨), manifold3d(Apache-2.0, pip: 견고한 불리언), OpenVDB(체적), fTetWild(MPL-2.0: 견고한 사면체 생성), Gmsh(GPL, pip), TetGen(AGPL, 상업 라이선스 별도 — 주의) |
+| 솔버 결합 (I01) | preCICE(LGPL-3, conda-forge `pyprecice`), BMI(CSDMS 표준 단계 인터페이스 — Landlab·MODFLOW 6), MUSCLE3(Apache-2.0) |
 - 반드시 피할 결함:
   1. **이중 적분:** 두 엔진이 같은 강체에 중력을 각각 적분
   2. **낡은 형상:** 파괴 후 렌더만 바뀌고 충돌 형상은 그대로
