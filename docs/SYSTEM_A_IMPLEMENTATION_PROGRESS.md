@@ -121,6 +121,8 @@
 - [x] CPU 기준선과 같은 장면 비교(자유낙하·반발·미끄럼→구름·경사 미끄럼·정지, Chrono 쌓기 장시간)와 비용 기록, 알려진 한계 명시 — `scripts/validate_engine_baseline.py`
 - [x] 재료쌍 교차 계수(목재–금속·알루미늄–강철·구리–유리)의 Chrono 반영: 교차 쌍이 있을 때만 접촉 콜백, 두 재료 물체는 닿은 층의 재료 — `tests/test_k02_chrono_pairs.py`
 - [ ] 반발 0.15 미만의 Chrono 반영(SMC 감쇠 한계, C++ 빌드 필요), 작은 파편 크기 하한(M03과 함께), 지역별 Chrono 분리(W02와 함께)
+- [x] Chrono 경로 연결부: 빈 장면에서 시작(첫 물체가 생길 때 지면 생성), 오래된 형상 revision 거부(CPU와 같음) — `tests/test_k02_chrono_ground.py`, `tests/test_native_runtime.py`
+- [ ] World 기본 역학을 Chrono로 전환하고 CPU 솔버는 기준선으로 동결 (완료 조건: World 기본이 Chrono인 상태에서 전체 pytest와 `run_validation.py --profile full` 통과, CPU 기준선 시험은 CPU를 명시, 기존 시험 기준을 완화하지 않음(등급을 바꾸면 NUMERICS에 이유 기록)). 남은 일: 접촉 기록 계약, CPU 전용 기능 이전(잡기·식물 충돌체·토사·눈 지형·동물·CCD·변형체 짝 임펄스·트랜잭션 복제), 시험 분류
 - [x] 형상 절단·삭제·복원 시 Chrono 충돌 형상 재등록을 물리 결과로 확인(구멍으로 떨어짐, 지운 판 통과, 복원 이어 실행 3.7e-10 m) — `tests/test_k02_chrono_reregister.py`
 - [x] 실제 엔진의 관절(거리 스프링 한 주기)·외력(미는 상자)·장시간(54개 쌓기 5 s) 안정성과 CPU 기준선 비교 — `scripts/validate_engine_baseline.py`
 - [x] 증거 실험: 실제 Linux(로컬 x86_64 conda, pychrono 10.0.0) 네이티브 충돌·관절·재등록·재시작(NUMERICS K2-smc·K2-cpu·K2-rereg, 원시값 `output/engine_baseline_validation.json`) — `tests/test_k02_chrono_reregister.py`. Docker `chrono` 타깃 재실행은 아직

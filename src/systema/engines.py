@@ -102,7 +102,10 @@ class ChronoCompoundBodies:
         bodies=tuple(bodies)
         self.geometry = geometry or {}
         footprint=bodies+tuple(deformable_bounds(solid,origin) for solid,origin,_ in deformables.values())
-        self.terrain_patch=(build_terrain_collision_patch(terrain,footprint) if terrain is not None
+        # An empty scene has no ground to size; adding the first body changes the pose fingerprint
+        # and rebuilds the engine with a ground patch around it.
+        self.terrain_patch=(None if not footprint else
+                            build_terrain_collision_patch(terrain,footprint) if terrain is not None
                             else build_flat_ground_patch(footprint,ground_z,ground_material))
         self.contact_observations=()
         # shortcut: observations are an end-of-call snapshot; an impact that starts and ends inside one
@@ -115,12 +118,12 @@ class ChronoCompoundBodies:
         self.contact_materials={}
         try:
             floor=c.ChBody()
-            for column in self.terrain_patch.columns:
+            for column in (self.terrain_patch.columns if self.terrain_patch else ()):
                 shape=c.ChCollisionShapeBox(self._material(column.material),*column.size)
                 frame=c.ChFramed(c.ChVector3d(*column.center),
                                 c.ChQuaterniond(1.,0.,0.,0.))
                 floor.AddCollisionShape(shape,frame)
-            floor.EnableCollision(True)
+            floor.EnableCollision(self.terrain_patch is not None)
             floor.SetPos(c.ChVector3d(0.,0.,0.))
         except (AttributeError,TypeError) as exc:
             raise MissingBackend('installed PyChrono lacks static compound ground API') from exc

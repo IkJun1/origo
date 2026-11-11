@@ -111,3 +111,16 @@ def test_a_sleeping_body_wakes_when_struck(dt):
         world.step_mechanics(dt)
         fastest = max(fastest, float(np.abs(box.velocity).max()))
     assert world._native_runtime.rebuild_count == 1 and fastest > 1e-3
+
+
+def test_empty_world_starts_on_chrono_and_grounds_its_first_body():
+    world = World(3)
+    world.mechanics.ground_z = 0.
+    world.use_native_mechanics('chrono')
+    assert world.step_mechanics(1e-3) == []
+    ball = world.add_body(Body('ball', (64., 64., .5), radius=.1, mass=1., material='iron'))
+    for _ in range(1000):
+        world.step_mechanics(1e-3)
+    assert ball.position[2] == pytest.approx(.1 - SINK, abs=1e-4)
+    del world.mechanics.bodies['ball']
+    assert world.step_mechanics(1e-3) == []

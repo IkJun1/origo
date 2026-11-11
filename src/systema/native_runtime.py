@@ -115,6 +115,8 @@ class NativeMechanicsRuntime:
         if (isinstance(substeps, (bool, np.bool_)) or
                 not isinstance(substeps, (int, np.integer)) or substeps < 1):
             raise ValueError('substeps must be a positive integer')
+        for key, solid in world.mechanics.voxel_shapes.items():
+            solid.require_current(world.mechanics.bodies[key])
         self.synchronize(world,horizon_s=dt)
         loads = {key: (b.force.copy(), b.torque.copy()) for key,b in world.mechanics.bodies.items()}
         try:

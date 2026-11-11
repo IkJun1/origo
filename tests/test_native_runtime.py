@@ -178,3 +178,20 @@ def test_default_chrono_requires_package_for_voxel(monkeypatch):
     with pytest.raises(MissingBackend,match='PyChrono'):
         w.use_native_mechanics('chrono')
     assert w.mechanics_backend=='cpu'
+
+
+def test_native_step_refuses_stale_voxel_geometry_before_touching_the_engine():
+    w=World();w.mechanics.gravity=v3();built=[]
+    solid=VoxelSolid.block((.3,.1,.1),.1,'granite')
+    b=w.add_body(Body('plank',[3,3,3],material='granite'),solid)
+    def factory(world):
+        engine=ContractBackend(world); built.append(engine);return engine
+    w.use_native_mechanics(factory=factory)
+    cells=solid.cells.copy();cells[0]=False;solid.edit(cells=cells)
+    before=w.to_dict()
+    with pytest.raises(RuntimeError,match='stale geometry'):
+        w.step_mechanics(.1)
+    assert w.to_dict()==before and len(built)==1
+    w.refresh_body_geometry('plank')
+    w.step_mechanics(.1)
+    assert b.mass==pytest.approx(solid.mass_properties()[0])
