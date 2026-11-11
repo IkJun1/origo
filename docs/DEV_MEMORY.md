@@ -93,5 +93,7 @@ SA-1.0 선행 관계(K03←K02, S02←K03)와 Chrono 결정에 따라 바닥 게
 
 ## 열린 질문 (사용자 결정 필요)
 
+- `.github/workflows/ci.yml`에 `SYSTEMA_MECHANICS: cpu` 한 줄을 workflow 권한이 있는 토큰이나 GitHub 웹에서 반영해야 한다(지금 토큰은 workflow 파일을 못 바꾼다).
+
 - `coupling.py` 분리 리팩터 여부와 시점.
 - 루트 `MANIFEST_SHA256.json`은 v0.3 이후 갱신되지 않음 → 삭제하거나 릴리스 때만 생성.
