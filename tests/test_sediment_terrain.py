@@ -96,8 +96,9 @@ def test_sediment_changes_camera_and_excludes_unbounded_native_cache():
     sim.step(.2)
     after=cam.render([],terrain=sim.world.terrain)
     assert np.count_nonzero(before!=after)>0 or sim.diagnostics.sediment_entrained_kg>0
-    with pytest.raises(RuntimeError,match='dynamic sediment'):
-        sim.world.use_native_mechanics('chrono')
+    sim.world.use_native_mechanics('chrono')   # Chrono's ground follows the moving surface
+    assert sim.world.mechanics_backend=='chrono'
+    sim.world.use_native_mechanics('cpu')
     with pytest.raises(RuntimeError,match='sediment'):
         sim.world.disable_terrain()
 

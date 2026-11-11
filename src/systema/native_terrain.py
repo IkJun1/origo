@@ -104,6 +104,25 @@ def build_terrain_mesh_patch(terrain, bodies, *, spacing_m=.15, margin_m=12., ma
                             vertices,triangles,tuple(str(m) for m in np.ravel(materials)))
 
 
+def dynamic_surface_heights(terrain):
+    """Cell height fields [m] of the mobile layers (sediment, snow) that move the terrain surface."""
+    out=[]
+    if terrain.sediment_layer is not None:
+        layer=terrain.sediment_layer
+        out.append(layer.bed_m3/layer.dx**2)
+    if terrain.snowpack is not None:
+        snow=terrain.snowpack
+        out.append(snow.swe_m3*1000./(snow.snow_density*snow.dx**2))
+    return out
+
+
+def surface_moved(before, after, tolerance_m):
+    """True if any mobile layer changed by more than tolerance_m (the surface blends cell heights)."""
+    if len(before)!=len(after) or any(a.shape!=b.shape for a,b in zip(before,after)):
+        return True
+    return any(float(np.abs(a-b).max())>tolerance_m for a,b in zip(before,after))
+
+
 def build_flat_ground_patch(bodies, ground_z, material, *, margin_m=12., depth_m=10.):
     """One bounded slab under the active bodies for a flat World ground.
 

@@ -13,7 +13,8 @@ from .mechanics import Mechanics,Body
 from .materials import FRICTION_PAIRS, RESTITUTION_PAIRS, contact_coefficients, get_material, own_contact_values
 from .native_collision import voxel_collision_boxes
 from .native_contacts import create_reporter, decode_contact
-from .native_terrain import build_flat_ground_patch, build_terrain_mesh_patch
+from .native_terrain import (build_flat_ground_patch, build_terrain_mesh_patch, dynamic_surface_heights,
+                             surface_moved)
 
 class MissingBackend(RuntimeError):pass
 
@@ -117,32 +118,11 @@ class ChronoCompoundBodies:
         self.max_observations_per_step=10000
         self.compound_box_counts={}
         self.contact_materials={}
-        try:
-            floor=c.ChBody()
-            for column in getattr(self.terrain_patch,'columns',()):
-                shape=c.ChCollisionShapeBox(self._material(column.material),*column.size)
-                frame=c.ChFramed(c.ChVector3d(*column.center),
-                                c.ChQuaterniond(1.,0.,0.,0.))
-                floor.AddCollisionShape(shape,frame)
-            if hasattr(self.terrain_patch,'triangles'):
-                from .chrono_accumulator import fill_mesh
-                patch=self.terrain_patch
-                materials=np.asarray(patch.triangle_materials)
-                for name in patch.materials:      # one static mesh per contact material
-                    mesh=fill_mesh(c.ChTriangleMeshConnected(),patch.vertices,patch.triangles[materials==name])
-                    floor.AddCollisionShape(c.ChCollisionShapeTriangleMesh(self._material(name),mesh,True,False,0.),
-                                            c.ChFramed())
-            floor.EnableCollision(self.terrain_patch is not None)
-            floor.SetPos(c.ChVector3d(0.,0.,0.))
-        except (AttributeError,TypeError) as exc:
-            raise MissingBackend('installed PyChrono lacks static compound ground API') from exc
-        floor.SetFixed(True)
-        # SMC damping uses both masses even for a fixed body; the default 1 kg ground halved the
-        # effective mass of a 1 kg ball and under-damped every ground contact.
-        if hasattr(floor,'SetMass'):floor.SetMass(1e15)
-        if hasattr(floor,'SetName'):floor.SetName('__systema_ground__')
-        self.ground=floor
-        self.system.Add(floor)
+        self.ground=self._make_floor(self.terrain_patch)
+        self.system.Add(self.ground)
+        self.terrain_updates=0
+        self._sleep_resume_s=None
+        self._surface=[a.copy() for a in dynamic_surface_heights(terrain)] if terrain is not None else []
         for b in bodies:
             if b.id=='__systema_ground__':
                 raise ValueError('reserved native ground identifier')
@@ -249,6 +229,60 @@ class ChronoCompoundBodies:
         link.RegisterForceFunctor(law)
         self.system.AddLink(link)
         self.grasps[grasp.id]=(link,law)
+
+    def _make_floor(self, patch):
+        c=self.c
+        try:
+            floor=c.ChBody()
+            for column in getattr(patch,'columns',()):
+                shape=c.ChCollisionShapeBox(self._material(column.material),*column.size)
+                frame=c.ChFramed(c.ChVector3d(*column.center),
+                                c.ChQuaterniond(1.,0.,0.,0.))
+                floor.AddCollisionShape(shape,frame)
+            if hasattr(patch,'triangles'):
+                from .chrono_accumulator import fill_mesh
+                materials=np.asarray(patch.triangle_materials)
+                for name in patch.materials:      # one static mesh per contact material
+                    mesh=fill_mesh(c.ChTriangleMeshConnected(),patch.vertices,patch.triangles[materials==name])
+                    floor.AddCollisionShape(c.ChCollisionShapeTriangleMesh(self._material(name),mesh,True,False,0.),
+                                            c.ChFramed())
+            floor.EnableCollision(patch is not None)
+            floor.SetPos(c.ChVector3d(0.,0.,0.))
+        except (AttributeError,TypeError) as exc:
+            raise MissingBackend('installed PyChrono lacks static compound ground API') from exc
+        floor.SetFixed(True)
+        # SMC damping uses both masses even for a fixed body; the default 1 kg ground halved the
+        # effective mass of a 1 kg ball and under-damped every ground contact.
+        if hasattr(floor,'SetMass'):floor.SetMass(1e15)
+        if hasattr(floor,'SetName'):floor.SetName('__systema_ground__')
+        return floor
+
+    def refresh_terrain(self, terrain, footprint, tolerance_m=1e-3):
+        """Swap only the ground when sediment/snow moved the surface by more than tolerance_m.
+
+        Bodies and links stay. Every body is woken and kept from sleeping for one sleep time:
+        Chrono keeps the old sleep start time, so a merely woken body falls asleep again at once
+        and the rising ground would bury it.
+        shortcut: the surface jumps by up to tolerance_m at a swap (energy enters through the new
+        overlap) and all bodies wake; swap per region and ramp the surface if that matters.
+        """
+        surface=dynamic_surface_heights(terrain)
+        if not surface_moved(self._surface,surface,tolerance_m):
+            return False
+        self.terrain_patch=build_terrain_mesh_patch(terrain,footprint)
+        floor=self._make_floor(self.terrain_patch)
+        self.system.RemoveBody(self.ground)
+        self.ground=floor
+        self.system.Add(floor)
+        self.system.GetCollisionSystem().BindItem(floor)   # items added after initialization are not bound
+        for cb in self.map.values():
+            if hasattr(cb,'SetSleepingAllowed'):
+                cb.SetSleeping(False)
+                cb.SetSleepingAllowed(False)
+        self._sleep_resume_s=self.system.GetChTime()+.2
+        self._surface=[a.copy() for a in surface]
+        self.terrain_updates+=1
+        return True
 
     def _material(self, name):
         material=self.contact_materials.get(name)
@@ -525,6 +559,10 @@ class ChronoCompoundBodies:
                 cb.EmptyAccumulator(idx)
                 cb.AccumulateForce(idx, self.c.ChVector3d(*force), cb.GetPos(), False)
                 cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
+        if self._sleep_resume_s is not None and self.system.GetChTime()>=self._sleep_resume_s:
+            for cb in self.map.values():
+                cb.SetSleepingAllowed(True)
+            self._sleep_resume_s=None
         records=self.contact_records
         if records is not None:
             records.clear()

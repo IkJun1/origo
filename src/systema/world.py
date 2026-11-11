@@ -129,9 +129,6 @@ class World:
             if missing:
                 raise ValueError('native deformable contact needs a catalog material; pass material= to '
                                  'add_deformable for: '+', '.join(sorted(missing)))
-        if (self.terrain is not None and
-            (self.terrain.sediment_layer is not None or self.terrain.snowpack is not None)):
-            raise RuntimeError('dynamic sediment/snow requires CPU terrain; native collision cache cannot update')
         from .native_runtime import NativeMechanicsRuntime
         self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
 

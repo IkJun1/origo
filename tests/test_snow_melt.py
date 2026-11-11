@@ -96,8 +96,9 @@ def test_snapshot_and_cloned_candidate_conserve_snow_with_true_terrain():
 def test_invalid_snow_registration_and_snapshot_preflight():
     sim,snow=winter()
     with pytest.raises(ValueError):sim.register_snowpack()
-    with pytest.raises(RuntimeError,match='snow'):
-        sim.world.use_native_mechanics('chrono')
+    sim.world.use_native_mechanics('chrono')   # Chrono's ground follows the moving surface
+    assert sim.world.mechanics_backend=='chrono'
+    sim.world.use_native_mechanics('cpu')
     with pytest.raises(RuntimeError,match='snow'):
         sim.world.disable_terrain()
     bad=sim.to_dict()

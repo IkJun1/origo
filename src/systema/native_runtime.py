@@ -210,6 +210,11 @@ class NativeMechanicsRuntime:
         if self.backend is not None and not changes and not changed_pose and not changed_environment and not patch_expired:
             self.sync.acknowledge(world)
             self._world = world
+            refresh = getattr(self.backend, 'refresh_terrain', None)
+            if refresh is not None and world.terrain is not None:
+                # Sediment/snow move the surface without a topology change: swap only the ground.
+                refresh(world.terrain, (*world.mechanics.bodies.values(),
+                        *(deformable_bounds(s, world.deformable_origins[k]) for k, s in world.deformables.items())))
             return False
         try:
             candidate = self.factory(world)

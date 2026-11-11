@@ -455,13 +455,11 @@ class CoupledSimulator:
                                   settling_rate_s=.02):
         """Opt-in finite sediment owner attached to authoritative terrain.
 
-        Refuse unsupported native dynamic terrain and mismatched water grids.
+        Refuse mismatched water grids; a native engine follows the moving surface.
         The procedural geological substrate is not consumed by this model.
         """
         if self.world.terrain is None or self.water is None:
             raise RuntimeError('sediment requires shared terrain and surface water')
-        if self.world._native_runtime is not None:
-            raise RuntimeError('native terrain cannot synchronize dynamic sediment')
         if self.world.terrain.sediment_layer is not None:
             raise ValueError('sediment layer already registered')
         layer=TerrainSedimentLayer.uniform(
@@ -498,8 +496,6 @@ class CoupledSimulator:
         if (self.world.terrain is None
             or self.world.terrain.sediment_layer is None or self.water is None):
             raise RuntimeError('terrain material transfer needs a registered finite sediment owner')
-        if self.world._native_runtime is not None:
-            raise RuntimeError('mobile terrain is not supported by the native collision cache')
         return self.world.terrain.sediment_layer
 
     def mobile_soil_and_debris_mass_kg(self):
@@ -668,8 +664,6 @@ class CoupledSimulator:
         if (self.world.terrain is None or self.water is None
             or self.soil_water is None or self.hydrologic_cycle is None):
             raise RuntimeError('snowpack needs terrain and finite water cycle')
-        if self.world._native_runtime is not None:
-            raise RuntimeError('native terrain cannot synchronize changing snow')
         if self.world.terrain.snowpack is not None:
             raise ValueError('snowpack already registered')
         snow=Snowpack2D.uniform(
@@ -683,8 +677,6 @@ class CoupledSimulator:
 
     def link_snow_thermal_melt(self,body_id,cell,*,conductance_w_k=100.,reach_m=.05):
         """A heat-owning physical body may melt only its adjacent finite snow."""
-        if self.world._native_runtime is not None:
-            raise RuntimeError('dynamic snow heat requires CPU terrain')
         if body_id not in self.thermal or body_id not in self.world.mechanics.bodies:
             raise ValueError('snow heat source needs a registered thermal body')
         if self.world.terrain is None or self.world.terrain.snowpack is None or self.water is None:
@@ -705,8 +697,8 @@ class CoupledSimulator:
             raise ValueError('invalid snow heat integration time')
         if self.world.terrain is None or self.world.terrain.snowpack is None:
             raise RuntimeError('snow thermal links lost their snow owner')
-        if self.world._native_runtime is not None or self.water is None:
-            raise RuntimeError('snow heat needs CPU liquid/terrain owners')
+        if self.water is None:
+            raise RuntimeError('snow heat needs liquid/terrain owners')
         snow=self.world.terrain.snowpack
         staged_snow=snow.swe_m3.copy()
         staged_liquid=self.water.depth.copy()
