@@ -43,7 +43,8 @@ class NativeMechanicsRuntime:
         self.factory = factory or (lambda w: ChronoCompoundBodies(
             w.mechanics.bodies.values(), gravity=w.mechanics.gravity,
             ground_z=w.mechanics.ground_z, geometry=w.geometry,
-            joints=w.mechanics.joints, terrain=w.terrain))
+            joints=w.mechanics.joints, terrain=w.terrain,
+            ground_material=w.mechanics.ground_material))
         self.backend = None
         self.sync = GeometrySync()
         self.last_pose = None

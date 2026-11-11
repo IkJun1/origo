@@ -37,7 +37,9 @@
 - `VoxelSolid.cells`는 읽기 전용이다. 시험에서도 `cells=s.cells.copy(); ...; s.edit(cells=cells)` 후 World에 있으면 `refresh_body_geometry`(독립 Body면 `body.geometry_revision=s.revision`). 빠뜨리면 `stale geometry`.
 - `coupling.py`는 2,858줄 단일 클래스다. 수정 시 영향 범위가 넓으니 관련 테스트를 넓게 돌린다.
 - 셸 glob `docs/V*.md`는 `VALIDATION*.md`도 잡는다.
-- Chrono 10.0.0 NSC 접촉 반력(`react_forces`): 공식 API 문서에는 단위·의미가 없다. 소스(`ChTimestepperImplicit.cpp`)상 솔버의 충격량을 `dt`로 나눈 **스텝 평균 힘[N]**이고 접촉면 좌표계(X=법선) 기준이다 → 충격량 = 반력 × dt (실험으로 확인 전). 반발은 `min_bounce_speed` 이상에서만 Newton 반발, 그 아래는 관통 위치 보정(`recovery_clamp`)으로 밀어내며 이 보정 에너지는 보고되지 않는다(`ChContactNSC.cpp`). 접점별 에너지 손실 API는 없다.
+- Chrono 10.0.0 NSC 접촉 반력(`react_forces`): 공식 문서엔 의미가 없고, 소스상 충격량/dt인 **스텝 평균 힘[N]**(접촉면 좌표계, X=법선). 낙하 시험에서 Σ반력×dt = 운동량 변화(7e-14)로 확인했다(`tests/test_k02_chrono_ground.py`).
+- Chrono 지면을 8192 m×1 m 상자 하나로 만들면 Bullet 구–상자 접촉이 틀린다(구가 16 mm 가라앉고 떠돎, 위치에 따라 관통). 몸체 주위 유한 조각(`build_flat_ground_patch`)으로 바꿨다. 극단적 종횡비 상자를 다시 만들지 않는다.
+- Chrono NSC는 미끄러지는 접촉이 μ×미끄럼 속도로 튄다(CCP 완화, Chrono 없이 순수 pychrono로도 재현). 미끄럼 시험을 NSC로 돌리면 이 결함을 보는 것이다. 반발은 `min_bounce_speed` 이상에서만 Newton 반발, 그 아래는 관통 위치 보정(`recovery_clamp`)으로 밀어내며 이 보정 에너지는 보고되지 않는다(`ChContactNSC.cpp`). 접점별 에너지 손실 API는 없다.
 
 ## 환경 메모 (개발 PC, 2026-11-11 확인)
 
@@ -61,6 +63,8 @@ SA-1.0 선행 관계(K03←K02, S02←K03)와 Chrono 결정에 따라 바닥 게
 4. **K02 Chrono 주 경로:** 반력×dt=충격량 검증(공 낙하·두 공 충돌·정지 상자 보정 에너지), CPU 기준선 비교, 재등록·재시작. 이후 K03(F2: 변형체 엔진 비교 후 접촉) → S02(F4).
 
 ## 열린 질문 (사용자 결정 필요)
+
+- **Chrono NSC vs SMC:** NSC(큰 dt 가능)는 미끄럼 접촉이 μ×미끄럼 속도로 뜨는 결함, SMC(Hertz, 재료 E·ν 사용)는 정확하나 강한 재료에서 dt ~1e-5 s 이하 필요. K02의 재료쌍 계수 콜백·CPU 기준선 비교는 이 선택 뒤에 한다.
 
 - K1-incline 반감비 기준을 실행 후 수정함: 오차가 반올림 수준(가장 큰 dt 오차 ≤1e-9)이면 반감비를 판정하지 않는다(NUMERICS 7절). 승인 또는 다른 수렴 지표(예: 위치 오차) 지정 필요.
 

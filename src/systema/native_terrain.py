@@ -93,3 +93,22 @@ def build_terrain_collision_patch(terrain, bodies, *,
     return TerrainCollisionPatch((startx,startx+nx*spacing_m,
                                   starty,starty+ny*spacing_m),
                                  floor_z,spacing_m,tuple(columns))
+
+
+def build_flat_ground_patch(bodies, ground_z, material, *, margin_m=12., depth_m=10.):
+    """One bounded slab under the active bodies for a flat World ground.
+
+    Bullet box-sphere contact on a world-sized 1 m slab (8192 m wide) lost the ball
+    by up to 0.1 m; a local slab is exact to ~1e-7 m and is rebuilt when a body leaves.
+    """
+    bodies=tuple(bodies)
+    if not bodies:
+        raise ValueError('native ground needs at least one active body')
+    lowx=min(float(b.position[0])-b.radius for b in bodies)-margin_m
+    highx=max(float(b.position[0])+b.radius for b in bodies)+margin_m
+    lowy=min(float(b.position[1])-b.radius for b in bodies)-margin_m
+    highy=max(float(b.position[1])+b.radius for b in bodies)+margin_m
+    floor_z=float(ground_z)-depth_m
+    column=TerrainColumn(((lowx+highx)/2,(lowy+highy)/2,float(ground_z)-depth_m/2),
+                         (highx-lowx,highy-lowy,depth_m),material)
+    return TerrainCollisionPatch((lowx,highx,lowy,highy),floor_z,max(highx-lowx,highy-lowy),(column,))
