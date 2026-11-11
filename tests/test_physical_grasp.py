@@ -88,10 +88,10 @@ def test_constraint_survives_world_serialization_and_replay():
 
 def test_grasp_prevents_untracked_material_removal_and_native_handoff():
     w,a,b=setup_pair()
-    # This constraint is CPU only until PyChrono joint adapter supports it.
     attach_pair(w)
-    with pytest.raises(RuntimeError,match='CPU'):
-        w.use_native_mechanics('chrono')
+    w.use_native_mechanics('chrono')        # Chrono integrates the same grasp law (K2-grasp)
+    assert w.mechanics_backend=='chrono'
+    w.use_native_mechanics('cpu')
     with pytest.raises(RuntimeError,match='release'):
         w._check_geometry_edit('tool')
     w.release_grasp('grasp:actor')

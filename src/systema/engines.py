@@ -77,10 +77,11 @@ class ChronoCompoundBodies:
     supports_terrain = True  # finite static box-column approximation, not exact surface mesh
     supports_joints = True  # World DistanceJoint is a compliant spring-damper, not a rigid constraint
     supports_deformables = True  # Chrono FEA corotational tets with automatic contact; World keeps the state
+    supports_grasps = True  # CPU GraspConstraint law on zero-length ChLinkTSDA (K2-grasp)
     max_voxel_boxes = 4096
 
     def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None,terrain=None,ground_material='soil',
-                 deformables=None):
+                 deformables=None,grasps=None):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         # SMC (Hertz): Coulomb sliding without NSC's cone-relaxation lift; no static friction,
@@ -204,6 +205,9 @@ class ChronoCompoundBodies:
                 self.links.append(link)
             except (AttributeError,TypeError) as exc:
                 raise MissingBackend('installed PyChrono lacks compatible ChLinkTSDA distance spring API') from exc
+        self.grasps={}
+        for grasp in grasps or ():
+            self._add_grasp(grasp)
         self._register_pair_coefficients()
         self.accumulators={}
         for key,cb in self.map.items():
@@ -223,6 +227,20 @@ class ChronoCompoundBodies:
             self.contact_records=ContactAccumulator(self.system)
         self.contact_sums=()
         self.sleeping=frozenset()
+
+    def _add_grasp(self, grasp):
+        """CPU GraspConstraint law on a zero-rest-length ChLinkTSDA (NUMERICS K2-grasp)."""
+        c=self.c
+        if grasp.a not in self.map or grasp.b not in self.map:
+            raise ValueError('native grasp endpoints are not registered')
+        law=_GraspLaw(c, grasp)
+        link=c.ChLinkTSDA()
+        link.Initialize(self.map[grasp.a],self.map[grasp.b],True,
+                        c.ChVector3d(*grasp.anchor_a_local),c.ChVector3d(*grasp.anchor_b_local))
+        link.SetRestLength(0.)
+        link.RegisterForceFunctor(law)
+        self.system.AddLink(link)
+        self.grasps[grasp.id]=(link,law)
 
     def _material(self, name):
         material=self.contact_materials.get(name)
@@ -352,6 +370,17 @@ class ChronoCompoundBodies:
         return props.young/(1-props.poisson**2)
 
     def stable_substep_s(self, dt):
+        """Largest substep for SMC contact, deformable meshes and explicit grasp springs."""
+        h=self._contact_substep_s(dt)
+        for _,law in self.grasps.values():
+            g=law.grasp
+            # Same bound as the CPU grasp check: h*sqrt(k*(1/m_a+1/m_b)) <= 0.4.
+            im=sum(0. if self._bounding[k][1] else 1./self._contact_props[k][0] for k in (g.a,g.b))
+            if im>0:
+                h=min(h,.4/math.sqrt(g.stiffness_n_m*im))
+        return h
+
+    def _contact_substep_s(self, dt):
         """Largest SMC substep over bodies (and deformable meshes) that can touch anything within dt."""
         entries=[]   # position, velocity, bounding radius, static, mass, Hertz radius, E, nu
         for k,cb in self.map.items():
@@ -514,6 +543,48 @@ class ChronoCompoundBodies:
         return out
 
 ChronoSpheres = ChronoCompoundBodies  # legacy compatibility alias
+
+
+def _GraspLaw(c, grasp):
+    """ForceFunctor with the CPU grasp law: F = k L + c dL/dt, capped, broken past release limits.
+
+    Chrono evaluates the functor once in each step's end Update and integrates the next step with
+    that force, so the damper heat of a step is the power at an evaluation times the time to the
+    next one; the last power stays pending for the next call. A broken grasp pulls with zero force
+    and the World removes it after the call.
+    shortcut: Chrono's TSDA direction is undefined at exactly zero length (the CPU law falls back to
+    damping the relative velocity there); add that branch if anchors can coincide exactly.
+    """
+    class Law(c.ForceFunctor):
+        def __init__(self):
+            super().__init__()
+            self.grasp=grasp
+            self.heat_j=0.
+            self.broken_length_m=None
+            self._time=None
+            self._power=0.
+
+        def evaluate(self, time, rest_length, length, velocity, link):
+            g=self.grasp
+            if self._time is not None and time>self._time:
+                self.heat_j+=self._power*(time-self._time)
+            self._time=time
+            if self.broken_length_m is not None:
+                self._power=0.
+                return 0.
+            force=g.stiffness_n_m*length+g.damping_n_s_m*velocity
+            power=g.damping_n_s_m*velocity*velocity
+            if length>g.release_gap_m or abs(force)>g.release_force_n:
+                self.broken_length_m=float(length)
+                self._power=0.
+                return 0.
+            if abs(force)>g.maximum_force_n:
+                scale=g.maximum_force_n/abs(force)
+                force*=scale
+                power*=scale
+            self._power=power
+            return -force          # negative pulls the anchors together
+    return Law()
 
 
 class NewtonSpheres:

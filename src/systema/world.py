@@ -129,8 +129,6 @@ class World:
             if missing:
                 raise ValueError('native deformable contact needs a catalog material; pass material= to '
                                  'add_deformable for: '+', '.join(sorted(missing)))
-        if self.mechanics.grasps:
-            raise RuntimeError('physical grasp constraints currently require CPU mechanics')
         if (self.terrain is not None and
             (self.terrain.sediment_layer is not None or self.terrain.snowpack is not None)):
             raise RuntimeError('dynamic sediment/snow requires CPU terrain; native collision cache cannot update')
@@ -368,10 +366,8 @@ class World:
 
         An actor cannot pick up a distant object: BOTH anchors must touch
         their own occupied-body boundary and be within a bounded gap.
-        Only CPU dynamics can currently integrate this constraint.
+        CPU mechanics and the Chrono backend integrate the same law (NUMERICS K2-grasp).
         """
-        if self._native_runtime is not None:
-            raise RuntimeError('physical grasps require CPU mechanics')
         from .mechanics import GraspConstraint
         from .voxel_contacts import exposed_voxel_surface_point,rotation_matrix
         import math

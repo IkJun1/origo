@@ -2503,7 +2503,7 @@ class CoupledSimulator:
             self._stage_last_failure=None
             self._stage_last_replay=(self.to_dict() if self._stage_capture_replay else None)
         native=self.world._native_runtime
-        if self.grasp_heat_links and (native is not None or ballistic_ccd):
+        if self.grasp_heat_links and ballistic_ccd:
             raise RuntimeError('grasp heat requires CPU spring mechanics')
         heat_links=bool(self.contact_heat_fractions or self.contact_grid_heat_links)
         if heat_links and ballistic_ccd:

@@ -139,6 +139,7 @@ def _environment_fingerprint(world):
     return (tuple(m.gravity), float(m.ground_z), m.ground_material,
             tuple((j.a,j.b,float(j.length),float(j.stiffness),float(j.damping))
                   for j in m.joints),
+            tuple(repr(g.to_dict()) for g in m.grasps),
             tuple((k,id(world.deformables[k]),tuple(world.deformable_origins[k]),world.deformable_materials[k])
                   for k in sorted(world.deformables)))
 
@@ -159,7 +160,7 @@ class NativeMechanicsRuntime:
         self.factory = factory or (lambda w: ChronoCompoundBodies(
             w.mechanics.bodies.values(), gravity=w.mechanics.gravity,
             ground_z=w.mechanics.ground_z, geometry=w.geometry,
-            joints=w.mechanics.joints, terrain=w.terrain,
+            joints=w.mechanics.joints, terrain=w.terrain, grasps=w.mechanics.grasps,
             ground_material=w.mechanics.ground_material,
             deformables={k: (s, w.deformable_origins[k], w.deformable_materials[k])
                          for k, s in w.deformables.items()}))
@@ -171,6 +172,7 @@ class NativeMechanicsRuntime:
         self.step_count = 0
         self.last_contact_observations = ()
         self._elastic = {}
+        self._grasp_heat = {}
         self.synchronize(world)
 
     def _check_capabilities(self, world, backend):
@@ -182,6 +184,8 @@ class NativeMechanicsRuntime:
             raise MissingBackend('native backend cannot integrate World deformables')
         if world.mechanics.joints and not getattr(backend, 'supports_joints', False):
             raise MissingBackend('native backend does not implement World distance joints')
+        if world.mechanics.grasps and not getattr(backend, 'supports_grasps', False):
+            raise MissingBackend('native backend does not implement World grasps')
         if not callable(getattr(backend, 'step', None)) or not callable(getattr(backend, 'states', None)):
             raise TypeError('backend requires step(dt, loads, substeps) and states()')
 
@@ -219,6 +223,27 @@ class NativeMechanicsRuntime:
         self.last_environment = environment
         self.rebuild_count += 1
         return True
+
+    def _grasp_ledgers(self, mechanics):
+        """Book this call's damper heat and the elastic energy of grasps that broke (CPU meaning)."""
+        mechanics.last_grasp_damping_j = {}
+        mechanics.grasp_damping_processed = False
+        laws = {gid: law for gid, (_, law) in getattr(self.backend, 'grasps', {}).items()}
+        broken = []
+        for grasp in mechanics.grasps:
+            law = laws.get(grasp.id)
+            if law is None:
+                continue
+            seen_law, seen = self._grasp_heat.get(grasp.id, (None, 0.))
+            heat = law.heat_j - (seen if seen_law is law else 0.)
+            self._grasp_heat[grasp.id] = (law, law.heat_j)
+            mechanics.grasp_damping_heat_j += heat
+            mechanics.last_grasp_damping_j[grasp.id] = heat
+            if law.broken_length_m is not None:
+                mechanics.grasp_unresolved_release_energy_j += .5*grasp.stiffness_n_m*law.broken_length_m**2
+                broken.append(grasp.id)
+        if broken:
+            mechanics.grasps = [g for g in mechanics.grasps if g.id not in broken]
 
     def step(self, world, dt, substeps=1):
         positive(dt, 'dt')
@@ -283,6 +308,7 @@ class NativeMechanicsRuntime:
                 mechanics.external_load_work_j += float(
                     force@travel + torque@(start[key][2] + body.angular_velocity)*(.5*dt))
                 mechanics.gravity_work_j += float(body.mass*(mechanics.gravity@travel))
+            self._grasp_ledgers(mechanics)
             mechanics.last_contacts = []
             records, self._elastic = contact_records(
                 world, getattr(self.backend, 'contact_sums', ()), start, dt,
