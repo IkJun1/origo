@@ -47,7 +47,8 @@ class BodyStub:
         self.torque=torque
 
 class SystemStub:
-    def __init__(self):self.parts=[];self.gravity=v3()
+    def __init__(self):self.parts=[];self.gravity=v3();self.container=ContainerStub()
+    def GetContactContainer(self):return self.container
     def SetCollisionSystemType(self,*a):pass
     def SetGravitationalAcceleration(self,g):self.gravity=v3(g.x,g.y,g.z)
     def Add(self,b):self.parts.append(b)
@@ -65,6 +66,12 @@ class MatStub:
     def SetRestitution(self,x):self.restitution=x
     def SetYoungModulus(self,x):self.young=x
     def SetPoissonRatio(self,x):self.poisson=x
+    def SetKn(self,x):self.kn=x
+    def GetKn(self):return self.kn
+
+class ContainerStub:
+    def __init__(self):self.add_callbacks=[]
+    def RegisterAddContactCallback(self,cb):self.add_callbacks.append(cb)
 
 class ShapeBoxStub:
     def __init__(self,material,*size):self.material=material;self.size=size
@@ -79,7 +86,8 @@ def fake_chrono():
         ChVector3d=Vec,ChQuaterniond=Quaternion,
         ChContactMaterialSMC=MatStub,
         ChBodyEasyBox=BodyStub,ChBodyEasySphere=BodyStub,ChBody=BodyStub,
-        ChCollisionShapeBox=ShapeBoxStub,ChFramed=FrameStub)
+        ChCollisionShapeBox=ShapeBoxStub,ChFramed=FrameStub,
+        AddContactCallback=type('AddContactCallback',(object,),{}))
 
 
 def test_chrono_authoritative_world_path_uses_native_api_and_no_double_gravity(monkeypatch):

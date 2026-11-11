@@ -9,7 +9,7 @@ import importlib.util
 import math
 import numpy as np
 from .mechanics import Mechanics,Body
-from .materials import get_material, own_contact_values
+from .materials import FRICTION_PAIRS, RESTITUTION_PAIRS, contact_coefficients, get_material, own_contact_values
 from .native_collision import voxel_collision_boxes
 from .native_contacts import create_reporter, decode_contact
 from .native_terrain import build_flat_ground_patch, build_terrain_collision_patch
@@ -179,6 +179,7 @@ class ChronoCompoundBodies:
                 self.links.append(link)
             except (AttributeError,TypeError) as exc:
                 raise MissingBackend('installed PyChrono lacks compatible ChLinkTSDA distance spring API') from exc
+        self._register_pair_coefficients()
         self.accumulators={}
         for key,cb in self.map.items():
             self.accumulators[key]=cb.AddAccumulator() if hasattr(cb,'AddAccumulator') else None
@@ -194,9 +195,6 @@ class ChronoCompoundBodies:
     def _material(self, name):
         material=self.contact_materials.get(name)
         if material is None:
-            # shortcut: cross pairs Chrono composes as min(own values); the cited wood-metal,
-            # aluminum-steel and copper-glass rows need an AddContactCallback that can tell shape
-            # materials apart (SWIG material pointers do not match), upgrade when those pairs matter.
             friction,restitution=own_contact_values(name)
             props=get_material(name)
             material=self.c.ChContactMaterialSMC()
@@ -204,8 +202,51 @@ class ChronoCompoundBodies:
             material.SetPoissonRatio(float(props.poisson))
             material.SetFriction(float(friction))
             material.SetRestitution(chrono_restitution_input(restitution))
+            # kn is unused while Hertz stiffness comes from E and nu; it carries the material id to the
+            # pair callback, because SWIG material pointers there do not match ours.
+            if hasattr(material,'SetKn'):
+                material.SetKn(float(len(self.contact_materials)+1))
             self.contact_materials[name]=material
         return material
+
+    def _register_pair_coefficients(self):
+        """Apply cited cross-material rows that Chrono's min composition cannot express."""
+        self._pair_callback=None
+        self._pair_error=None
+        names=sorted(self.contact_materials)
+        rows={}
+        for i,a in enumerate(names):
+            for b in names[i+1:]:
+                pair=frozenset((a,b))
+                if pair in FRICTION_PAIRS or pair in RESTITUTION_PAIRS:
+                    k=contact_coefficients(a,b)
+                    rows[pair]=(float(k.friction),chrono_restitution_input(k.restitution))
+        if not rows:
+            return   # an empty Python callback alone doubles SMC cost
+        c=self.c
+        try:
+            container=self.system.GetContactContainer()
+            base=c.AddContactCallback
+        except AttributeError as exc:
+            raise MissingBackend('installed PyChrono cannot apply cited cross-material contact rows') from exc
+        tag={int(round(m.GetKn())):name for name,m in self.contact_materials.items()}
+        backend=self
+
+        class PairCoefficients(base):
+            def OnAddContact(self,info,material):
+                # An exception escaping a SWIG director aborts the process; keep it for step().
+                try:
+                    a=tag.get(int(round(c.CastToChContactMaterialSMC(info.shapeA.GetMaterial()).GetKn())))
+                    b=tag.get(int(round(c.CastToChContactMaterialSMC(info.shapeB.GetMaterial()).GetKn())))
+                    row=rows.get(frozenset((a,b)))
+                    if row is not None:
+                        composite=c.CastToChContactMaterialCompositeSMC(material)
+                        composite.mu_eff,composite.cr_eff=row
+                except BaseException as exc:
+                    backend._pair_error=exc
+
+        self._pair_callback=PairCoefficients()   # keep a reference: C++ does not own it
+        container.RegisterAddContactCallback(self._pair_callback)
 
     @staticmethod
     def _stiffness(name):
@@ -323,6 +364,8 @@ class ChronoCompoundBodies:
                 cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
         for step_index in range(substeps):
             self.system.DoStepDynamics(h)
+            if self._pair_error is not None:
+                raise RuntimeError('Chrono pair-coefficient callback failed') from self._pair_error
             if self.report_every_substep or step_index==substeps-1:
                 self._report_contacts(h,step_index,observations)
         for cb in self.map.values():
