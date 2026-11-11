@@ -82,10 +82,11 @@
 
 **M02** · 동적 이종 3D 형상과 표면·체적 공유 — 선행: M01
 - [x] 이종 재료 복셀의 질량·질량중심·관성·표면재료 공유 — `tests/test_composite_topology.py`
-- [ ] 절단·마모·부착 후 임의 형상(메쉬) 체적·표면 갱신
+- [x] 임의 형상 생성(`VoxelSolid.from_shape`: 내부 판정 함수·메쉬 `contains`, 점별 재료)과 절단·마모 후 체적·표면 메쉬 갱신(닫힌 면, 메쉬 체적 = 복셀 체적) — `tests/test_m02_shape_resolution.py`
+- [ ] 부착(두 물체 결합)과 메쉬 원형 보존형 표현(지금 임의 형상은 복셀화해서만 다룬다)
 - [x] 렌더·충돌·관성·센서·노출면이 같은 revision을 참조하도록 강제(복셀 셀 읽기 전용 + `edit()` 단일 경로, 소비자는 낡은 revision 거부; 변형체 경계는 카메라·음향·관찰자 공유) — `tests/test_m02_shared_revision.py`
-- [ ] 체적 해상도 변경 시 질량·표면·좌표 정합과 수렴
-- [ ] 증거 실험: 두 재료 물체 가공, 메쉬/복셀 정합, 해상도 수렴
+- [x] 체적 해상도 변경(`resampled`) 시 총질량 정확 보존·같은 국소 좌표, pitch 감소에 따른 체적·관성 수렴(표면적은 계단면이라 수렴하지 않음, NUMERICS M2-res) — `tests/test_m02_shape_resolution.py`
+- [x] 증거 실험: 두 재료 물체 가공, 메쉬/복셀 정합, 해상도 수렴(NUMERICS 7절 M2-res·M2-mesh) — `tests/test_m02_shape_resolution.py`
 
 **M03** · 파편·분진·접합과 보존형 토폴로지 변화 — 선행: M02, K01
 - [x] 복셀 분리 파편·잔해의 질량과 선운동량 보존 — `tests/test_composite_topology.py`

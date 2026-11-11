@@ -67,7 +67,53 @@ class VoxelSolid:
         return cls(np.ones(tuple(shape), dtype=bool), float(pitch), -shape*pitch/2., material)
 
     @classmethod
-    def from_material_grid(cls, grid, pitch, origin=None, empty=None):
+    def from_shape(cls, contains, lower, upper, pitch, material, *, material_at=None, effective_mass_kg=None):
+        """Voxelize any shape: a cell is occupied when its centre is inside.
+
+        `contains(points)` takes local (N, 3) metres and returns N booleans (a trimesh mesh
+        works via `mesh.contains`); optional `material_at(points)` returns N material names.
+        """
+        lower, upper = np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
+        if (lower.shape != (3,) or upper.shape != (3,) or not np.isfinite(lower).all()
+                or not np.isfinite(upper).all() or np.any(upper <= lower)
+                or not np.isfinite(pitch) or pitch <= 0):
+            raise ValueError('invalid voxelization box or pitch')
+        shape = np.maximum(1, np.ceil((upper-lower)/pitch).astype(int))
+        if int(np.prod(shape)) > 10_000_000:
+            raise ValueError('voxelization exceeds the cell budget')
+        centres = lower+(np.indices(shape).reshape(3, -1).T+.5)*pitch
+        inside = np.asarray(contains(centres), dtype=bool).reshape(-1)
+        if inside.shape != (len(centres),):
+            raise ValueError('contains() must return one boolean per point')
+        names = np.full(len(centres), None, dtype=object)
+        names[inside] = (material if material_at is None
+                         else np.asarray(material_at(centres[inside]), dtype=object).reshape(-1))
+        return cls.from_material_grid(names.reshape(tuple(shape)), pitch, origin=lower,
+                                      effective_mass_kg=effective_mass_kg)
+
+    def resampled(self, pitch):
+        """This body at another pitch, same local frame; total mass kept exactly."""
+        def cells_of(points):
+            ijk = np.floor((points-self.origin)/self.pitch).astype(int)
+            return ijk, np.all((ijk >= 0) & (ijk < self.cells.shape), axis=1)
+
+        def contains(points):
+            ijk, inside = cells_of(points)
+            out = np.zeros(len(points), dtype=bool)
+            out[inside] = self.cells[tuple(ijk[inside].T)]
+            return out
+
+        def material_at(points):
+            if self.material_labels is None:
+                return [self.material]*len(points)
+            ijk, _ = cells_of(points)
+            return [self.material_palette[int(k)] for k in self.material_labels[tuple(ijk.T)]]
+
+        return VoxelSolid.from_shape(contains, self.origin, self.origin+np.array(self.cells.shape)*self.pitch,
+                                     pitch, self.material, material_at=material_at, effective_mass_kg=self.mass)
+
+    @classmethod
+    def from_material_grid(cls, grid, pitch, origin=None, empty=None, effective_mass_kg=None):
         """Build one physical solid with heterogeneous cells.
 
         `grid` entries are registered material names, or `empty` for vacuum.
@@ -89,7 +135,8 @@ class VoxelSolid:
             labels[grid == name] = k
         if origin is None:
             origin = -np.asarray(grid.shape)*float(pitch)/2
-        return cls(cells, pitch, origin, names[0], material_palette=names, material_labels=labels)
+        return cls(cells, pitch, origin, names[0], effective_mass_kg=effective_mass_kg,
+                   material_palette=names, material_labels=labels)
 
     @property
     def cell_volume(self):
