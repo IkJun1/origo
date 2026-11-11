@@ -62,6 +62,9 @@ class SystemStub:
 
 class MatStub:
     def SetFriction(self,x):self.friction=x
+    def SetRestitution(self,x):self.restitution=x
+    def SetYoungModulus(self,x):self.young=x
+    def SetPoissonRatio(self,x):self.poisson=x
 
 class ShapeBoxStub:
     def __init__(self,material,*size):self.material=material;self.size=size
@@ -71,10 +74,10 @@ class FrameStub:
 
 
 def fake_chrono():
-    return types.SimpleNamespace(ChSystemNSC=SystemStub,
+    return types.SimpleNamespace(ChSystemSMC=SystemStub,
         ChCollisionSystem=types.SimpleNamespace(Type_BULLET=1),
         ChVector3d=Vec,ChQuaterniond=Quaternion,
-        ChContactMaterialNSC=MatStub,
+        ChContactMaterialSMC=MatStub,
         ChBodyEasyBox=BodyStub,ChBodyEasySphere=BodyStub,ChBody=BodyStub,
         ChCollisionShapeBox=ShapeBoxStub,ChFramed=FrameStub)
 

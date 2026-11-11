@@ -308,14 +308,26 @@ class ContactCoefficients:
     restitution_relative_uncertainty: float | None = None
 
 
+def own_contact_values(material: str) -> tuple[float, float]:
+    """A material's friction and restitution against itself (cited same-material row, else nominal)."""
+    friction = FRICTION_PAIRS.get(frozenset((material,)))
+    restitution = RESTITUTION_PAIRS.get(frozenset((material,)))
+    return (get_material(material).friction if friction is None else friction[0],
+            DEFAULT_RESTITUTION if restitution is None else restitution[0])
+
+
 def contact_coefficients(material_a: str, material_b: str) -> ContactCoefficients:
-    """Friction and restitution for a material pair; unlisted pairs are unsourced."""
-    a, b = get_material(material_a), get_material(material_b)
+    """Friction and restitution for a material pair; unlisted pairs are unsourced.
+
+    An unlisted pair takes the smaller of the two own values, the same rule Chrono's
+    default material composition uses, so CPU and native contacts agree.
+    """
+    (mu_a, e_a), (mu_b, e_b) = own_contact_values(material_a), own_contact_values(material_b)
     pair = frozenset((material_a, material_b))
     friction = FRICTION_PAIRS.get(pair)
     restitution = RESTITUTION_PAIRS.get(pair)
-    mu, mu_status, mu_band, mu_source = ((min(a.friction, b.friction), 'unsourced', None, None) if friction is None
+    mu, mu_status, mu_band, mu_source = ((min(mu_a, mu_b), 'unsourced', None, None) if friction is None
                                          else (friction[0], 'reference', friction[1], friction[2]))
-    e, e_status, e_band, e_source = ((DEFAULT_RESTITUTION, 'unsourced', None, None) if restitution is None
+    e, e_status, e_band, e_source = ((min(e_a, e_b), 'unsourced', None, None) if restitution is None
                                      else (restitution[0], 'reference', restitution[1], restitution[2]))
     return ContactCoefficients(mu, e, mu_status, mu_source, mu_band, e_status, e_source, e_band)

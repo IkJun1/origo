@@ -5,7 +5,7 @@ import pytest
 import math
 
 from systema.materials import (CATALOG, DEFAULT_RESTITUTION, FRICTION_PAIRS, RESTITUTION_PAIRS,
-                               TILT_FRICTION_SOURCE, contact_coefficients)
+                               TILT_FRICTION_SOURCE, contact_coefficients, own_contact_values)
 from systema.mechanics import Body, Mechanics
 
 
@@ -21,13 +21,14 @@ def test_pair_lookup_is_symmetric_and_marks_provenance():
                 assert ab.friction == mu and ab.friction_relative_uncertainty == band
             else:
                 assert ab.friction_status == 'unsourced' and ab.friction_source is None
-                assert ab.friction == min(CATALOG[a].friction, CATALOG[b].friction)
+                assert ab.friction == min(own_contact_values(a)[0], own_contact_values(b)[0])
             if pair in RESTITUTION_PAIRS:
                 e, band, source = RESTITUTION_PAIRS[pair]
                 assert (ab.restitution, ab.restitution_relative_uncertainty, ab.restitution_source,
                         ab.restitution_status) == (e, band, source, 'reference')
             else:
-                assert ab.restitution == DEFAULT_RESTITUTION and ab.restitution_status == 'unsourced'
+                assert ab.restitution == min(own_contact_values(a)[1], own_contact_values(b)[1])
+                assert ab.restitution_status == 'unsourced'
                 assert ab.restitution_source is None
     assert contact_coefficients('oak', 'iron').friction == .49
     assert contact_coefficients('steel', 'steel').friction == .52

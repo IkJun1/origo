@@ -117,7 +117,8 @@
 **K02** · 실제 네이티브 역학 엔진의 단일 주 경로 — 선행: K01, M03
 - [x] 네이티브 권위 적분기 등록/삭제·상태 동기화 계약 — `tests/test_native_runtime.py`
 - [x] Chrono 평지 접촉 정밀도(유한 지면 조각·재구성)와 NSC 반력×dt = 충격량 실험 확인 — `tests/test_k02_chrono_ground.py`
-- [ ] 주 엔진 정확도·성능 근거: Chrono NSC는 미끄럼 접촉이 μ×미끄럼 속도로 뜨는 원뿔 완화 결함, SMC는 정확하나 작은 dt 필요 — NSC/SMC 선택(사용자 결정) 후 재료쌍 계수 콜백·CPU 기준선 비교
+- [x] Chrono SMC 전환: 재료 E·ν·자기 마찰/반발, Hertz 접촉 시간 기반 dt 자동 분할, sleeping 정지 마찰 대체와 충돌 시 깨어남 — `tests/test_k02_chrono_ground.py`
+- [ ] 재료쌍 교차 계수(목재–금속 등)의 Chrono 반영, CPU 기준선과 같은 장면 비교(정확도·성능), 작은 파편 크기 하한·지역별 Chrono 분리
 - [ ] 형상 생성·절단·삭제·복원 시 엔진 충돌 캐시 재등록
 - [ ] 실제 엔진의 관절·외력·장시간 안정성과 CPU 기준선 비교
 - [ ] 증거 실험: 실제 Linux 네이티브 충돌·관절·재등록·재시작 (Docker `chrono` 타깃)

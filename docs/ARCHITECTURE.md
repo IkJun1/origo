@@ -139,7 +139,7 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 
 ## 외부 엔진 통합 원칙
 
-- 주 역학 엔진은 Chrono 10.x로 정했다(K02에서 주 경로로 전환 예정). Newton 1.7+은 독립 실험용이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
+- 주 역학 엔진은 Chrono 10.x SMC(Hertz 접촉)로 정했다(K02에서 주 경로로 전환 중, [NUMERICS](NUMERICS.md) 1절). Newton 1.7+은 독립 실험용이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
 - 분야별 후보: 파괴(MOOSE/XFEM, SOFA, Chrono Peridynamics), FEM/전기장(MFEM), 유체·열(OpenFOAM, Chrono FSI, 필요시 preCICE), 화학(Cantera, RMG-Py), 음향(Steam Audio), 수문(Landlab), 형상(OpenVDB/Trimesh/Manifold). 도입 전 [VALIDATION.md](VALIDATION.md) 5절 기준으로 비교한다.
 - 반드시 피할 결함:
   1. **이중 적분:** 두 엔진이 같은 강체에 중력을 각각 적분

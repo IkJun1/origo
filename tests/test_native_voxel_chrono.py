@@ -70,7 +70,9 @@ def test_default_native_backend_uses_real_compound_shapes_not_sphere(monkeypatch
     assert np.allclose(cb.inertiaXY,[b.inertia_local[0,1],b.inertia_local[0,2],b.inertia_local[1,2]])
     assert cb.collision_enabled
     from systema.materials import get_material
-    assert {shape.material.friction for shape,frame in cb.shapes} == {get_material('wood').friction, get_material('iron').friction}
+    from systema.materials import own_contact_values
+    assert {shape.material.friction for shape,frame in cb.shapes} == {own_contact_values('wood')[0], own_contact_values('iron')[0]}
+    assert {shape.material.young for shape,frame in cb.shapes} == {get_material('wood').young, get_material('iron').young}
     w.step_mechanics(.005)
     assert w._native_runtime.step_count==1
     first=cb

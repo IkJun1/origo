@@ -8,6 +8,7 @@
 
 - **System B = Human Body, System C = Human Intelligence** (2026-11-09 사용자 정정). SA-1.0 2~3절의 역전 표기는 0절 정정으로 해석하고 원문은 고치지 않는다. 이유: 2~3절은 `check_final_acceptance.py`가 SHA-256으로 고정.
 - **`main` 직접 개발, 로컬/Docker 검증을 병합 근거로 인정** (2026-11-09 사용자 승인). 이유: GitHub Actions가 계정 결제·사용 한도로 시작되지 않음. 위험한 구조 변경·병렬 작업만 브랜치/PR.
+- **Chrono 접촉은 SMC(Hertz)로 간다** (2026-11-11 사용자 결정). 이유: NSC는 미끄럼 접촉이 μ×미끄럼 속도로 뜨고 재료 강성을 쓰지 않는다. SMC는 미끄럼·반발·접촉 시간이 맞고 10 cm급 물체에서 더 빠르다. 정지 마찰이 없어 sleeping으로 막고, dt는 Hertz 접촉 시간으로 자동 선택한다.
 - **주 역학 엔진은 Chrono로 확정** (2026-11-11 사용자 결정). 이유: 검증된 엔진이 있으면 직접 구현하지 않는다. 강체 운동·접촉·관절은 Chrono가 권위 있게 적분하고, CPU 역학은 기준선·원장·롤백용으로 남긴다. 변형체(`DynamicTetSolid` vs Chrono FEA)는 K03 전에 비교 실험 후 결정. Newton은 독립 구형 실험, Cantera는 독립 반응기, preCICE는 모의 계약 수준. 한 강체를 두 엔진이 동시에 적분하지 않는다.
 - **개발 환경은 conda 단일 환경 `environment.yml`** (2026-11-11 사용자 결정). 이유: 주 엔진 Chrono가 conda로만 설치되므로 CPU 레퍼런스와 네이티브 엔진을 한 환경에 둔다. uv는 쓰지 않는다. 잠금 파일(conda-lock/pixi)은 아직 없다.
 - **동적 FEM(`DynamicTetSolid`)은 자기 질량·운동량·탄성에너지의 유일 소유자.** 같은 물체를 `Mechanics`에 중복 등록하지 않는다. 이유: 이중 지출·이중 적분 방지.
@@ -46,7 +47,7 @@
 
 - Linux x86_64, Docker 29.9. conda 도구는 `~/.local/bin/micromamba`(셸 초기화 안 함, `MAMBA_ROOT_PREFIX=~/micromamba`). 실행: `micromamba run -n world-simulator python ...`.
 - `world-simulator` 환경에서 Chrono 10.0.0·Cantera 3.2.0·Newton 1.7.0이 로컬로 동작한다. `run_validation.py --profile full` 93개 작업 통과, skipped 0.
-- 전체 pytest 약 30초, full 검증 약 80초.
+- 전체 pytest 약 80초(실제 Chrono SMC 시험 약 25초 포함), full 검증 약 3분.
 - pychrono는 버전 메타데이터가 없어 검증 ZIP의 버전이 null이다.
 - 저장소의 `uv.lock`, `.venv/`는 이전 uv 환경의 잔재(미추적). 쓰지 않는다.
 
@@ -61,12 +62,9 @@ SA-1.0 선행 관계(K03←K02, S02←K03)와 Chrono 결정에 따라 바닥 게
 1. **M01 잔여:** 나머지 재료·물성의 출처 확보(현재 reference는 순수 금속 7종×5물성뿐), 기체·액체 확충, 기존 모듈의 `get_material` 공칭값 사용을 조건 지정 조회로 전환. M01은 범위가 커서 K01에 필요한 재료쌍 마찰·반발 표를 먼저 만들고 나머지는 이어서 한다.
 2. **K01 잔여:** granite–granite 외 반발계수(0.12 unsourced), 암석–토양·서로 다른 암석 마찰. Byerlee 법칙은 MPa 이상 법선응력용이라 쓰지 않았다. Rocscience 낙석 계수(RN 0.25~0.53)는 식생·구름을 포함한 사면 규모 묶음 값이라 재료쌍 e로 쓰지 않았다. Thornton(1997) 탄소성 반발 모델은 연철(Y=250 MPa)에서 1 m/s e≈0.2로 측정과 동떨어질 수 있어 보류. 복셀 쌍 다중 접점은 K03.
 3. **M02 잔여:** 부착(두 물체 결합). 임의 형상은 복셀화(`from_shape`)로만 다루고 메쉬 원형은 보존하지 않는다. W01은 LOD 이음매만 남음(LOD 표현이 생기는 W02에서).
-4. **K02 Chrono 주 경로:** 반력×dt=충격량 검증(공 낙하·두 공 충돌·정지 상자 보정 에너지), CPU 기준선 비교, 재등록·재시작. 이후 K03(F2: 변형체 엔진 비교 후 접촉) → S02(F4).
+4. **K02 잔여:** SMC 전환 완료. 남은 것: 교차 재료쌍 계수의 Chrono 반영, CPU 기준선과 같은 장면 비교, 작은 파편 하한·지역별 Chrono 분리, 재등록·재시작 증거. 이후 K03(F2: 변형체 엔진 비교 후 접촉) → S02(F4).
 
 ## 열린 질문 (사용자 결정 필요)
-
-- **Chrono NSC vs SMC** (사용자는 SMC 선호, 검토 중). 실측(granite E=55 GPa, 단일 스레드): ① SMC는 미끄럼·구름 전이(5/7)·반발(0.834, 목표 0.83)·Hertz 접촉 시간(공식과 2% 이내)이 맞다. ② SMC 정지 마찰이 없다: 15° 경사(μ=0.57) 상자가 1.1 mm/s로 기어감(OneStep·MultiStep·미끄럼 문턱 무관, dt를 줄이면 더 기어감). `SetSleepingAllowed(True)`면 0.67 mm 뒤 멈추고 미끄럼 정지 거리(8.08 vs 8.1 mm)는 유지. pychrono에서는 접촉력 알고리즘을 Python으로 바꿀 수 없다(추상 클래스). ③ 비용(벽시계 s / 모의 s, 구·상자 절반 낙하): 25개 NSC 0.25·SMC(1e-4) 0.17·SMC(2e-5) 0.90, 100개 1.02·0.71·3.79, 400개 5.98·3.05·16.0. ④ SMC dt는 접촉 중 가장 작은 물체가 정한다: r=10 cm는 1e-4 s, 1 cm는 정지 2e-5·충돌 5e-6, 3 mm는 정지 5e-6·충돌 1e-6. NSC는 정지 마찰 완벽하지만 미끄럼이 μ×미끄럼 속도로 뜬다. 결정 전 K02 재료쌍 콜백·CPU 기준선 비교는 보류.
-
 
 - `coupling.py` 분리 리팩터 여부와 시점.
 - 루트 `MANIFEST_SHA256.json`은 v0.3 이후 갱신되지 않음 → 삭제하거나 릴리스 때만 생성.

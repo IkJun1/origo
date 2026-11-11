@@ -6,14 +6,31 @@ Exact geometry recreation and dynamic fracture topology require adapter upgrades
 """
 from __future__ import annotations
 import importlib.util
+import math
 import numpy as np
 from .mechanics import Mechanics,Body
-from .materials import get_material
+from .materials import get_material, own_contact_values
 from .native_collision import voxel_collision_boxes
 from .native_contacts import create_reporter, decode_contact
 from .native_terrain import build_flat_ground_patch, build_terrain_collision_patch
 
 class MissingBackend(RuntimeError):pass
+
+
+def hertz_substep_s(mass_kg, radius_m, young_pa, poisson, partner_young_pa, partner_poisson, speed_m_s, gravity_m_s2):
+    """Largest Chrono SMC step for one body: impact contact time /15 and resting vibration period /10.
+
+    Hertz contact time t = 2.87 (m*^2/(R E*^2 v))^(1/5) matched Chrono to 2 %; the divisors are the
+    measured stability/rebound limits (DEV_MEMORY). m* = m/2 covers an equal partner.
+    """
+    e_star = 1./((1-poisson**2)/young_pa + (1-partner_poisson**2)/partner_young_pa)
+    reduced = mass_kg/2
+    impact = 2.87*(reduced**2/(radius_m*e_star**2*max(speed_m_s, .1)))**.2
+    load = mass_kg*max(gravity_m_s2, 1e-3)
+    overlap = (9*load**2/(16*radius_m*e_star**2))**(1/3)
+    rest = 2*math.pi*math.sqrt(reduced*overlap/(1.5*load))
+    return min(impact/15, rest/10)
+
 
 def backend_status():
     return {'cpu_reference':True,
@@ -37,12 +54,19 @@ class ChronoCompoundBodies:
     def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None,terrain=None,ground_material='soil'):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
-        self.c=c;self.system=c.ChSystemNSC()
+        # SMC (Hertz): Coulomb sliding without NSC's cone-relaxation lift; no static friction,
+        # so resting bodies sleep (DEV_MEMORY). The step is split by stable_substep_s.
+        self.c=c;self.system=c.ChSystemSMC()
         self.system.SetCollisionSystemType(c.ChCollisionSystem.Type_BULLET)
-        self.system.SetGravitationalAcceleration(c.ChVector3d(*(np.array([0,0,-9.80665]) if gravity is None else gravity)))
-        self.mat=c.ChContactMaterialNSC()
-        self.mat.SetFriction(.6)
+        self.gravity=np.array([0,0,-9.80665]) if gravity is None else np.asarray(gravity,dtype=float)
+        self.system.SetGravitationalAcceleration(c.ChVector3d(*self.gravity))
+        if hasattr(self.system,'SetSleepingAllowed'):
+            self.system.SetSleepingAllowed(True)
+        self.terrain=terrain
+        self.ground_z=float(ground_z)
         self.map={}
+        self._contact_props={}
+        self._bounding={}
         bodies=tuple(bodies)
         self.geometry = geometry or {}
         self.terrain_patch=(build_terrain_collision_patch(terrain,bodies) if terrain is not None
@@ -55,12 +79,7 @@ class ChronoCompoundBodies:
         try:
             floor=c.ChBody()
             for column in self.terrain_patch.columns:
-                material=self.contact_materials.get(column.material)
-                if material is None:
-                    material=c.ChContactMaterialNSC()
-                    material.SetFriction(float(get_material(column.material).friction))
-                    self.contact_materials[column.material]=material
-                shape=c.ChCollisionShapeBox(material,*column.size)
+                shape=c.ChCollisionShapeBox(self._material(column.material),*column.size)
                 frame=c.ChFramed(c.ChVector3d(*column.center),
                                 c.ChQuaterniond(1.,0.,0.,0.))
                 floor.AddCollisionShape(shape,frame)
@@ -88,34 +107,40 @@ class ChronoCompoundBodies:
                     cb.SetInertiaXX(c.ChVector3d(*np.diag(inertia).tolist()))
                     cb.SetInertiaXY(c.ChVector3d(float(inertia[0,1]),float(inertia[0,2]),float(inertia[1,2])))
                     for box in boxes:
-                        if box.material not in self.contact_materials:
-                            material = c.ChContactMaterialNSC()
-                            material.SetFriction(float(get_material(box.material).friction))
-                            self.contact_materials[box.material] = material
-                        shape = c.ChCollisionShapeBox(self.contact_materials[box.material], *box.size)
+                        shape = c.ChCollisionShapeBox(self._material(box.material), *box.size)
                         frame = c.ChFramed(c.ChVector3d(*box.center), c.ChQuaterniond(1,0,0,0))
                         cb.AddCollisionShape(shape, frame)
                     cb.EnableCollision(True)
                 except AttributeError as exc:
                     raise MissingBackend('installed PyChrono lacks compound collision box API') from exc
                 self.compound_box_counts[b.id] = len(boxes)
+                stiffest = max({box.material for box in boxes}, key=self._stiffness)
+                # Box contacts use Chrono's default curvature radius in the Hertz force.
+                self._contact_props[b.id] = (float(b.mass), c.ChCollisionInfo.GetDefaultEffectiveCurvatureRadius()
+                                             if hasattr(c, 'ChCollisionInfo') else .1, stiffest)
             else:
                 # Make contact creation explicit rather than relying on the
                 # ChBodyEasySphere default (which differs among API versions).
                 try:
-                    cb=c.ChBodyEasySphere(b.radius,b.mass/b.volume,False,True,self.mat)
+                    cb=c.ChBodyEasySphere(b.radius,b.mass/b.volume,False,True,self._material(b.material))
                 except TypeError as exc:
                     raise MissingBackend('installed PyChrono lacks collision-enabled sphere constructor') from exc
                 if hasattr(cb, 'EnableCollision'):
                     cb.EnableCollision(True)
+                self._contact_props[b.id] = (float(b.mass), float(b.radius), b.material)
             if hasattr(cb,'SetName'):cb.SetName(b.id)
             cb.SetPos(c.ChVector3d(*b.position.tolist()))
             cb.SetPosDt(c.ChVector3d(*b.velocity.tolist()))
             cb.SetFixed(bool(b.static))
             cb.SetRot(c.ChQuaterniond(*b.orientation.tolist()))
             cb.SetAngVelParent(c.ChVector3d(*b.angular_velocity.tolist()))
+            if hasattr(cb,'SetSleepMinLinVel'):
+                # shortcut: static friction is emulated by sleeping (SMC has none): a body below
+                # 1 cm/s and 0.04 rad/s for 0.2 s freezes, so steady sliding slower than 1 cm/s is lost.
+                cb.SetSleepMinLinVel(.01);cb.SetSleepTime(.2)
             self.system.Add(cb)
             self.map[b.id]=cb
+            self._bounding[b.id]=(float(b.radius),bool(b.static))
         self.links=[]
         for joint in joints or ():
             if joint.a not in self.map or joint.b not in self.map:
@@ -145,6 +170,56 @@ class ChronoCompoundBodies:
         self._reporter=create_reporter(c, lambda *values: None) if container is not None else None
         self.contact_reporting_available=(self._reporter is not None
                                           and callable(getattr(container,'ReportAllContacts',None)))
+
+    def _material(self, name):
+        material=self.contact_materials.get(name)
+        if material is None:
+            # shortcut: cross pairs Chrono composes as min(own values); the cited wood-metal,
+            # aluminum-steel and copper-glass rows need an AddContactCallback that can tell shape
+            # materials apart (SWIG material pointers do not match), upgrade when those pairs matter.
+            friction,restitution=own_contact_values(name)
+            props=get_material(name)
+            material=self.c.ChContactMaterialSMC()
+            material.SetYoungModulus(float(props.young))
+            material.SetPoissonRatio(float(props.poisson))
+            material.SetFriction(float(friction))
+            material.SetRestitution(float(restitution))
+            self.contact_materials[name]=material
+        return material
+
+    @staticmethod
+    def _stiffness(name):
+        props=get_material(name)
+        return props.young/(1-props.poisson**2)
+
+    def stable_substep_s(self, dt):
+        """Largest SMC substep over bodies that can touch anything within dt."""
+        ids=list(self.map)
+        if not ids:
+            return dt
+        pos=np.array([[self.map[k].GetPos().x,self.map[k].GetPos().y,self.map[k].GetPos().z] for k in ids])
+        vel=np.array([[self.map[k].GetPosDt().x,self.map[k].GetPosDt().y,self.map[k].GetPosDt().z] for k in ids])
+        radius=np.array([self._bounding[k][0] for k in ids])
+        speed=np.linalg.norm(vel,axis=1)
+        reach=speed*dt+1e-3
+        ground=(np.array([self.terrain.height(x,y) for x,y in pos[:,:2]]) if self.terrain is not None
+                else np.full(len(ids),self.ground_z))
+        near=pos[:,2]-radius-ground<=reach
+        gap=np.linalg.norm(pos[:,None]-pos[None],axis=2)-radius[:,None]-radius[None]
+        np.fill_diagonal(gap,np.inf)
+        near|=(gap<=reach[:,None]+reach[None]).any(axis=1)
+        names=[self._contact_props[k][2] for k in ids]+[c.material for c in self.terrain_patch.columns]
+        partner=get_material(max(names,key=self._stiffness))
+        g=float(np.linalg.norm(self.gravity))
+        h=float(dt)
+        for i in np.flatnonzero(near):
+            if self._bounding[ids[i]][1]:
+                continue
+            mass,eff_radius,name=self._contact_props[ids[i]]
+            props=get_material(name)
+            h=min(h,hertz_substep_s(mass,eff_radius,props.young,props.poisson,partner.young,partner.poisson,
+                                     float(speed[i]+speed.max()),g))
+        return h
 
     def _contact_body_id(self, contactable):
         if contactable is None:
@@ -205,8 +280,16 @@ class ChronoCompoundBodies:
         # before every substep. Chrono API changed in the accumulator rewrite;
         # both signatures are supported, but real versions require PC smoke tests.
         loads=loads or {}
+        substeps=max(int(substeps),math.ceil(dt/self.stable_substep_s(dt)-1e-9))
+        if substeps>1_000_000:
+            raise RuntimeError('SMC contact needs more than 1e6 substeps; use smaller dt or coarser debris')
+        self.last_substeps=substeps
         h=dt/substeps
         observations=[]
+        for key,(force,torque) in loads.items():
+            # A sleeping body ignores accumulated loads; wake anything that is pushed.
+            if (np.any(force) or np.any(torque)) and hasattr(self.map[key],'SetSleeping'):
+                self.map[key].SetSleeping(False)
         for step_index in range(substeps):
             for key,cb in self.map.items():
                 force,torque=loads.get(key,(np.zeros(3),np.zeros(3)))
@@ -221,6 +304,10 @@ class ChronoCompoundBodies:
                     cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
             self.system.DoStepDynamics(h)
             self._report_contacts(h,step_index,observations)
+        for cb in self.map.values():
+            if getattr(cb,'IsSleeping',lambda:False)():
+                # Chrono keeps the last velocity of a frozen body; it is at rest.
+                cb.SetPosDt(self.c.ChVector3d(0.,0.,0.));cb.SetAngVelParent(self.c.ChVector3d(0.,0.,0.))
         self.contact_observations=tuple(observations)
 
     def states(self):

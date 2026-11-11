@@ -43,7 +43,7 @@ class ContactSystem(SystemStub):
 
 def contact_chrono():
     api=fake_chrono()
-    api.ChSystemNSC=ContactSystem
+    api.ChSystemSMC=ContactSystem
     api.ChBodyEasySphere=BodyNamed
     api.ChBodyEasyBox=BodyNamed
     api.ChBody=BodyNamed
