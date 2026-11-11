@@ -75,7 +75,7 @@
 - `world-simulator` 환경에서 Chrono 10.0.0·Cantera 3.2.0·Newton 1.7.0이 로컬로 동작한다. `run_validation.py --profile full` 93개 작업 통과, skipped 0.
 - 전체 pytest 약 130초(실제 Chrono 시험 포함), full 검증 약 3분.
 - pychrono는 버전 메타데이터가 없어 검증 ZIP의 버전이 null이다.
-- 저장소의 `uv.lock`, `.venv/`는 이전 uv 환경의 잔재(미추적). 쓰지 않는다.
+- 이전 uv 환경의 `uv.lock`은 지웠다(2026-11-11 사용자 요청). 빈 `.venv/` 디렉터리만 남아 있다(미추적, 쓰지 않음).
 
 ## 현재 작업
 
