@@ -228,6 +228,10 @@ class ChronoCompoundBodies:
         link.SetRestLength(0.)
         link.RegisterForceFunctor(law)
         self.system.AddLink(link)
+        for key in (grasp.a,grasp.b):
+            # A sleeping body ignores the spring, so a held object would hang frozen in the air.
+            self.map[key].SetSleeping(False)
+            self.map[key].SetSleepingAllowed(False)
         self.grasps[grasp.id]=(link,law)
 
     def _make_floor(self, patch):

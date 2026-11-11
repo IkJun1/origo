@@ -85,13 +85,20 @@ def contact_records(world, sums, start, dt, last_substep, elastic_before, sleepi
         on_b = v[0:3].copy()
         surface_a = v[4:7]/v[14] if weighted else v[15:18]/v[21]
         surface_b = v[23:26]/v[14] if weighted else v[26:29]/v[21]
-        point = .5*(surface_a + surface_b)
         normal = v[7:10] if weighted else v[18:21]
         normal = normal/np.linalg.norm(normal)
         if a is None:              # CPU keeps the body as `a` and the ground normal pointing into it
-            a, b, on_a, surface_a = b, None, on_b, surface_b
+            a, b, on_a, surface_a, surface_b = b, None, on_b, surface_b, surface_a
         else:
             on_a, normal = -on_b, (normal if b is not None else -normal)
+        # CPU records a ground contact on the analytical ground surface; a pair midway between the
+        # surfaces. Bullet's ground point sits ~1e-7 m off the slab (up to the 2 mm mesh error on
+        # terrain), enough to pick the wrong heat-grid cell, so its height is put on the surface.
+        if b is None:
+            point = surface_b.copy()
+            point[2] = world.surface_at(point[0], point[1]).height_m
+        else:
+            point = .5*(surface_a + surface_b)
         toward_b = normal if b is not None else -normal
         u0 = lambda key: np.zeros(3) if key is None else _point_velocity(start[key], point)
         approach = float((u0(b) - u0(a))@toward_b)
