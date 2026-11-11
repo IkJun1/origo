@@ -180,23 +180,26 @@ class Camera:
                     lo=np.where(signed>0,mid,lo)
                     hi=np.where(signed>0,hi,mid)
                 hit_t=(lo+hi)*.5
+                # Newton on the analytic surface: the hit point, normal and material are the
+                # ones collision reads from terrain.sample at the same place.
+                for _ in range(3):
+                    hx=origin[0]+flat_rays[hits,0]*hit_t
+                    hy=origin[1]+flat_rays[hits,1]*hit_t
+                    height,grad_x,grad_y,material=terrain.sample_many(hx,hy)
+                    slope=flat_rays[hits,2]-grad_x*flat_rays[hits,0]-grad_y*flat_rays[hits,1]
+                    above=origin[2]+flat_rays[hits,2]*hit_t-height
+                    step=np.where(slope<-1e-9,above/np.where(slope<-1e-9,slope,1.),0.)
+                    hit_t=np.clip(hit_t-step,lo,hi)
                 hx=origin[0]+flat_rays[hits,0]*hit_t
                 hy=origin[1]+flat_rays[hits,1]*hit_t
-                h=.02
-                grad_x=(terrain.height_many(hx+h,hy)-terrain.height_many(hx-h,hy))/(2*h)
-                grad_y=(terrain.height_many(hx,hy+h)-terrain.height_many(hx,hy-h))/(2*h)
+                _,grad_x,grad_y,material=terrain.sample_many(hx,hy)
                 norm=np.stack((-grad_x,-grad_y,np.ones_like(grad_x)),axis=1)
                 norm/=np.linalg.norm(norm,axis=1,keepdims=True)
                 # Nearer sphere hits are already excluded by active mask.
                 dep[hits]=hit_t
                 normals[hits]=norm
-                image[hits]=np.where(
-                    np.hypot(grad_x,grad_y)[:,None]>.38,
-                    np.array([125,125,135],dtype=np.uint8),
-                    np.array([94,116,73],dtype=np.uint8))
-                if terrain.snowpack is not None:
-                    snow=terrain.snowpack.height_many(hx,hy)>.003
-                    image[hits[snow]]=get_material('snow').rgb
+                for name in np.unique(material):
+                    image[hits[material==name]]=get_material(str(name)).rgb
                 active[hits]=False
             others=ids[~crossing]
             prev_t[others]=t

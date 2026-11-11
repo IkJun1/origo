@@ -97,7 +97,11 @@ class TerrainHeightfield:
         return self.sample(x_m,y_m).height_m
 
     def height_many(self, x_m, y_m):
-        """Vectorized globally consistent heights for camera ray evaluation.
+        """Vectorized globally consistent heights (see sample_many)."""
+        return self.sample_many(x_m, y_m)[0]
+
+    def sample_many(self, x_m, y_m):
+        """Vectorized sample(): (height, d/dx, d/dy, material) with the same rule.
 
         Hash each DISTINCT lattice node once, even for thousands of rays.
         Identical global coordinates always yield the same terrain value
@@ -108,6 +112,8 @@ class TerrainHeightfield:
         if xx.size>1_000_000 or not np.isfinite(xx).all() or not np.isfinite(yy).all():
             raise ValueError('terrain query must be finite and bounded')
         out=np.full(xx.shape,self.base_height_m,dtype=float)
+        gradx=np.zeros(xx.shape)
+        grady=np.zeros(xx.shape)
         weights=(1.,.45,.2)
         scale=self.amplitude_m/sum(weights)
         for octave,weight in enumerate(weights):
@@ -116,7 +122,7 @@ class TerrainHeightfield:
             ix=np.floor(gx).astype(np.int64);iy=np.floor(gy).astype(np.int64)
             tx=gx-ix;ty=gy-iy
             sx=tx*tx*(3.-2.*tx);sy=ty*ty*(3.-2.*ty)
-            xi=ix.ravel();yi=iy.ravel();n=xi.size
+            xi=ix.ravel();yi=iy.ravel()
             positions=np.stack((
                 np.concatenate((xi,xi+1,xi,xi+1)),
                 np.concatenate((yi,yi,yi+1,yi+1))
@@ -128,11 +134,17 @@ class TerrainHeightfield:
             low=a+(b-a)*sx
             high=c+(d-c)*sx
             out+=scale*weight*(low+(high-low)*sy)
+            gradx+=scale*weight*((b-a)*(1.-sy)+(d-c)*sy)*(6.*tx*(1.-tx)/period)
+            grady+=scale*weight*(high-low)*(6.*ty*(1.-ty)/period)
         if self.sediment_layer is not None:
-            out+=self.sediment_layer.height_many(xx,yy)
+            depth,dx,dy=self.sediment_layer.displacement_gradient(xx,yy)
+            out+=depth;gradx+=dx;grady+=dy
+        snow=np.zeros(xx.shape)
         if self.snowpack is not None:
-            out+=self.snowpack.height_many(xx,yy)
-        return out
+            snow,dx,dy=self.snowpack.displacement_gradient(xx,yy)
+            out+=snow;gradx+=dx;grady+=dy
+        material=np.where(snow>.003,'snow',np.where(np.hypot(gradx,grady)>.38,'granite','soil'))
+        return out,gradx,grady,material
 
     def grid(self, origin_xy, shape, dx):
         """Sample the shared terrain at SurfaceWater cell centers.

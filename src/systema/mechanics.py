@@ -701,10 +701,18 @@ class Mechanics:
                         if patch is not None:
                             self._ground_patch(b,patch,h,substep_index)
                     else:
-                        sample=self.terrain_sampler(float(b.position[0]),float(b.position[1]))
-                        up=np.asarray(sample.normal,dtype=float)
-                        origin=v3(b.position[0],b.position[1],sample.height_m)
-                        signed_distance=float(np.dot(b.position-origin,up))
+                        # Walk to the foot point (closest surface point): the tangent plane under
+                        # the centre misplaces the contact by ~curvature*offset^2 on slopes.
+                        foot=b.position
+                        for _ in range(32):
+                            sample=self.terrain_sampler(float(foot[0]),float(foot[1]))
+                            up=np.asarray(sample.normal,dtype=float)
+                            signed_distance=float(np.dot(b.position-v3(foot[0],foot[1],sample.height_m),up))
+                            moved=b.position-up*signed_distance
+                            settled=float(np.abs(moved[:2]-foot[:2]).max())<=1e-12*(1.+b.radius)
+                            foot=moved
+                            if settled:
+                                break
                         depth=b.radius-signed_distance
                         if depth>-TOUCH_M:
                             point=b.position-up*b.radius

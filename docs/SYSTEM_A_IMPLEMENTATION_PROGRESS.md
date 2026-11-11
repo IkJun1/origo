@@ -19,9 +19,9 @@
 
 **W01** · 공통 3D 세계 좌표와 실제 지형 — 선행: 없음
 - [x] 전역 3D 지형 청크 경계의 높이·법선 연속성과 충돌 — `tests/test_terrain_world.py`
-- [ ] 서로 다른 해상도(LOD) 지형 사이 청크 경계 높이·법선 정합
-- [ ] 지형 재료·경사를 충돌·RGB 센서·수문이 같은 상태에서 읽는지 교차 검사 (접촉점 ↔ 광선 교차점 ↔ 재료)
-- [ ] 증거 실험: 경계 높이/법선 연속성, 접촉·RGB 정합, 시드·버전 재현성
+- [ ] 서로 다른 해상도(LOD) 지형 사이 청크 경계 높이·법선 정합 — 지금 모든 소비자가 해석 지형을 점 표본으로 읽어 LOD 표현 자체가 없다. W02 저해상도 솔버·LOD 메시와 함께 이음매 봉합을 만든다
+- [x] 지형 재료·경사를 충돌·RGB 센서·수문이 같은 상태에서 읽는지 교차 검사: 카메라가 해석 기울기·`sample_many` 재료 사용, 구 접촉은 지표 발 위치 수렴 — `tests/test_w01_terrain_consistency.py`
+- [x] 증거 실험: 접촉·RGB·수문 정합, 시드·저장 재현성(NUMERICS 7절 W1-cross, 원시값 `output/terrain_consistency_validation.json`) — `scripts/validate_terrain_consistency.py`. 경계 높이/법선 연속성은 위 첫 줄 시험
 
 **W02** · 활성·배경·휴면 세계와 다중 해상도 — 선행: W01
 - [x] 지연 청크 로딩과 방문 순서 독립 지형 생성 — `tests/test_terrain_world.py`
