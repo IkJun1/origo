@@ -53,6 +53,7 @@
 - Chrono FEA 절점은 생성 위치가 변형 전 기준(X0)이다. 변형된 위치로 만들면 그 모양이 기준이 되어 탄성력이 0이 된다 → 정지 형상으로 만들고 `SetPos`.
 - Chrono HHT의 자체 스텝 제어는 월드 좌표(~64 m)에서 수렴 판정이 깨져 스텝당 Newton 38,000회(260 ms)까지 간다 → `SetStepControl(False)`(우리가 스텝을 나눈다). 원점 근처에서는 문제 없음.
 - HHT는 가속도 이력을 들고 있어 (x, v)만으로 재시작하면 2e-6 m 어긋난다 → `DynamicTetSolid.native_acceleration_m_s2`에 저장(다른 상태 변경 시 버림).
+- Chrono에 직교이방성 3D(사면체) 재료 클래스는 없다(쉘·보만 있음). 대신 `ChContinuumElastic.GetStressStrainMatrix()`가 6×6 행렬의 참조라 직접 써 넣을 수 있고, `ChElementTetraCorot_4`가 그 행렬을 쓴다(2026-11-11 실측: D_zz ×10 → 정적 처짐 1/10.7, 정적만 확인). `SetYoungModulus`/`SetPoissonRatio`가 행렬을 다시 계산하므로 그 뒤에 써 넣는다.
 - FEA 시험은 느리다: 접촉하는 granite FEA 블록은 호출 1 ms당 하위 스텝 225회(4.4e-6 s), `tests/test_k03_chrono_fea.py` 약 50 s.
 - pychrono SWIG 재료 포인터(`int(mat.this)`)는 접촉 콜백 안 형상 재료와 일치하지 않는다 → 재료 id를 SMC 재료의 kn 칸(Hertz에서 안 씀)에 실어 보낸다. 빈 Python 접촉 콜백만으로도 SMC 비용이 2배라 교차 쌍이 있는 장면에서만 등록한다. `UseMaterialProperties(False)`로 바꾸면 kn이 실제 강성이 되므로 이 표지를 먼저 치워야 한다.
 
