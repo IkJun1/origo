@@ -28,7 +28,7 @@ SA-1.0의 12개 분야마다 폴더 하나(이름 앞 글자 = 게이트 글자)
 | `e_electromagnetism/` | E 전자기 | `electromagnetism.py`, `maxwell.py`, `electrostatic_field.py` |
 | `g_ecology/` | G 기후·생태 | `ecology.py`, `ecohydrology.py`, `animal_physics.py`, `biophysics.py`, `grazing.py`, `plant_colliders.py`, `climate_boundary.py` |
 | `i_integration/` | I B/C 경계·관찰·검증 | `interfaces.py`, `agent_boundary.py`, `gripper.py`, `explorer.py`, `server.py`, `observer_page.py`, `observer_scene.py`, `visualize.py`(GLB), `prototype.py`, `prototype_timeline.py`, `physics_audit.py`, `experiments.py`, `scene.py`; 시연은 `demos/` |
-| `connections/` | 분야 연결(I01) | `coupling.py`(CoupledSimulator: 솔버 간 연결·실행 순서·진단·스냅샷), `transaction.py`, `stage_diagnostics.py`, `surface_coupling.py`, `external_coupling.py`(Cantera·preCICE 어댑터) |
+| `connections/` | 분야 연결(I01) | `coupling.py`(CoupledSimulator: `step()` 실행 순서·트랜잭션·단계 진단·스냅샷), 분야별 단계 묶음 `coupling_{terrain_water,ecology,thermal,contacts,chemistry,fields}.py`(CoupledSimulator가 상속; 상태는 모두 시뮬레이터에 있음), `transaction.py`, `stage_diagnostics.py`, `surface_coupling.py`, `external_coupling.py`(Cantera·preCICE 어댑터) |
 
 ## 상태 소유자
 
