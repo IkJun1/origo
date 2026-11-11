@@ -145,8 +145,10 @@ def step_ballistic_spheres(mechanics,dt,max_events=128):
         if kind=='ground':
             point=a.position-np.array([0.,0.,a.radius])
             pair=contact_coefficients(a.material,mechanics.ground_material)
+            # At the exact impact time the current approach speed is the real one.
             impulse,speed,_=Mechanics._shape_impulse(
-                a,None,np.array([0.,0.,-1.]),point,0.,pair.restitution,pair.friction)
+                a,None,np.array([0.,0.,-1.]),point,0.,pair.restitution*max(0.,-float(a.velocity[2])),
+                pair.friction)
             if impulse>0:
                 events.append(Contact(aid,None,impulse,point.copy(),
                                       np.array([0.,0.,1.]),speed,
@@ -158,7 +160,7 @@ def step_ballistic_spheres(mechanics,dt,max_events=128):
             n=delta/dist if dist>1e-12 else np.array([1.,0.,0.])
             rel=float((b.velocity-a.velocity)@n)
             pair=contact_coefficients(a.material,b.material)
-            impulse,_=Mechanics._collision(a,b,n,pair.restitution,pair.friction)
+            impulse,_=Mechanics._collision(a,b,n,pair.restitution*max(0.,-rel),pair.friction)
             if impulse>0:
                 events.append(Contact(aid,bid,impulse,
                     (a.position+n*a.radius).copy(),n.copy(),rel,

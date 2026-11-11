@@ -69,7 +69,7 @@
 - `expected_geometry_revision`과 `deformed_surface=True`로 오래된 표면 토큰을 거부한다. revision은 노드 위치가 바뀔 때만 증가한다(속도만 바뀌면 그대로).
 - `DynamicTetSolid`의 `displacement_m`·`velocity_m_s`는 읽기 전용이다. 변경 경로는 `set_initial_state`(첫 동역학 전), `step`, `apply_surface_impulse`, World의 `_candidate`/`_commit`, `from_dict`뿐이다.
 - `World.deformable_surface(id)`는 revision이 붙은 불변 경계 삼각형(월드 좌표)이다. 카메라(`Camera.render(surfaces=...)`, `BodyPort.observe`, 관찰자 `/api/camera`)는 이것을 렌더한다. 자동 강체–변형체 접촉은 아직 없다(K03 F2). `deformable_world_vertices`는 진단용 좌표다.
-- 자동 접촉 검출, 변형 표면의 충돌/렌더/센서 연결, 파괴는 아직 없다. 활성 변형체가 있으면 native 역학과 ballistic CCD 경로는 거부한다.
+- 강체–변형체 자동 접촉 검출과 파괴는 아직 없다. 활성 변형체가 있으면 native 역학과 ballistic CCD 경로는 거부한다.
 
 ## 실행 순서
 
@@ -90,7 +90,7 @@
 
 **활성 지역 런타임:** 청크 내부 반 스텝 → 경계 전 스텝 → 내부 반 스텝을 한 World 시간으로 커밋한다. 경계 CFL을 넘으면 물·열·기체·강체·시간을 원자적으로 세분화해 다시 실행한다. 모든 소분할이 성공해야 커밋한다.
 
-**World.step_mechanics:** 스텝마다 적분기 하나만 쓴다(CPU 또는 native). 변형체가 있으면 FEM 후보를 먼저 적분한 뒤 강체 스텝을 실행하고, 실패하면 둘 다 원본을 유지한다.
+**World.step_mechanics:** 스텝마다 적분기 하나만 쓴다(CPU 또는 native). CPU 서브스텝은 힘→속도 갱신, 예측 자세에서 접촉 검출·속도 임펄스, `x=x₀+dt·v` 위치 확정 순이다([NUMERICS](NUMERICS.md) 1절). 변형체가 있으면 FEM 후보를 먼저 적분한 뒤 강체 스텝을 실행하고, 실패하면 둘 다 원본을 유지한다.
 
 ## 공간
 
@@ -138,7 +138,7 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 
 ## 외부 엔진 통합 원칙
 
-- 주 역학 후보는 Chrono 10.x(우선), Newton 1.7+. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
+- 주 역학 엔진은 Chrono 10.x로 정했다(K02에서 주 경로로 전환 예정). Newton 1.7+은 독립 실험용이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
 - 분야별 후보: 파괴(MOOSE/XFEM, SOFA, Chrono Peridynamics), FEM/전기장(MFEM), 유체·열(OpenFOAM, Chrono FSI, 필요시 preCICE), 화학(Cantera, RMG-Py), 음향(Steam Audio), 수문(Landlab), 형상(OpenVDB/Trimesh/Manifold). 도입 전 [VALIDATION.md](VALIDATION.md) 5절 기준으로 비교한다.
 - 반드시 피할 결함:
   1. **이중 적분:** 두 엔진이 같은 강체에 중력을 각각 적분

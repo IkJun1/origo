@@ -1,8 +1,9 @@
 """Finite-resolution collision queries for occupancy-based solids.
 
 Each occupied voxel is a real oriented cube, not an encompassing sphere.  This
-is a reference narrow phase: one representative manifold point per body pair,
-not continuous collision detection or a professional iterative contact solver.
+is a reference narrow phase: ground/terrain contacts return a reduced patch of
+penetrating cube corners; body pairs still return one representative point.
+Neither is continuous collision detection.
 Broadphase and interface use bounding spheres, but *never* use the sphere as a
 fallback collision shape for registered voxel solids.
 """
@@ -41,23 +42,51 @@ def world_centers(body, solid):
     return boundary_centers(solid) @ rotation_matrix(body.orientation).T + body.position
 
 
-def ground_contact(body, solid, height):
-    """Return (penetration, world contact point) for cubes against z=height."""
-    centers = boundary_centers(solid)
-    if not len(centers):
+TOUCH_M = 1e-9  # same touching tolerance as mechanics.TOUCH_M
+_CORNER_BITS = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+
+
+def boundary_corners(solid):
+    """Unique lattice corners of exposed cells in local coordinates (cached per revision)."""
+    cache = getattr(solid, '_boundary_corner_cache', None)
+    if cache is None or cache[0] != solid.revision:
+        boundary_centers(solid)
+        cells = solid._boundary_indices_cache[1]
+        lattice = np.unique((cells[:, None, :] + _CORNER_BITS[None]).reshape(-1, 3), axis=0)
+        solid._boundary_corner_cache = (solid.revision, lattice)
+    else:
+        lattice = cache[1]
+    return solid.origin + lattice*solid.pitch
+
+
+def _reduce_patch(points, depths, ups, limit_directions=8):
+    """Keep the deepest point and the in-plane extremes, so the support polygon survives."""
+    deepest = int(np.argmax(depths))
+    if len(points) <= 4:
+        return np.arange(len(points))
+    up = ups[deepest]
+    t1 = np.cross(up, [1., 0., 0.] if abs(up[0]) < .9 else [0., 1., 0.])
+    t1 /= np.linalg.norm(t1)
+    t2 = np.cross(up, t1)
+    angles = np.arange(limit_directions)*(2*np.pi/limit_directions)
+    directions = np.cos(angles)[:, None]*t1 + np.sin(angles)[:, None]*t2
+    # A small turn breaks ties along straight edges toward a corner, not an edge midpoint.
+    skewed = np.cos(angles + 1e-3)[:, None]*t1 + np.sin(angles + 1e-3)[:, None]*t2
+    extremes = np.argmax((points - points[deepest]) @ skewed.T, axis=0)
+    return np.unique(np.append(extremes, deepest))
+
+
+def ground_patch(body, solid, height, material):
+    """Penetrating cube corners against z=height: (depths, points, ups, ground materials) or None."""
+    corners = boundary_corners(solid) @ rotation_matrix(body.orientation).T + body.position
+    depths = height - corners[:, 2]
+    inside = depths > -TOUCH_M
+    if not inside.any():
         return None
-    rot = rotation_matrix(body.orientation)
-    projected = centers @ rot[2] + body.position[2]
-    half = solid.pitch / 2
-    low = projected - half * np.abs(rot[2]).sum()
-    index = int(np.argmin(low))
-    depth = float(height - low[index])
-    if depth <= 0:
-        return None
-    # Axis-aligned contact uses a face centre, avoiding a spurious corner torque.
-    local_corner = -np.sign(rot[2]) * (np.abs(rot[2]) > 1e-9) * half
-    point = body.position + rot @ (centers[index] + local_corner)
-    return depth, point
+    points, depths = corners[inside], depths[inside]
+    ups = np.tile([0., 0., 1.], (len(points), 1))
+    keep = _reduce_patch(points, depths, ups)
+    return depths[keep], points[keep], ups[keep], [material]*len(keep)
 
 
 def voxel_sphere_contact(box_body, solid, sphere_body):
@@ -165,34 +194,30 @@ def voxel_displaced_volume(body, solid, water_level):
     return float(np.sum(fraction)*solid.cell_volume)
 
 
-def terrain_ground_contact(body, solid, sampler):
-    """One CPU reference contact for an oriented voxel solid on smooth terrain.
+def terrain_ground_patch(body, solid, sampler):
+    """Penetrating cube corners of an oriented voxel solid on smooth terrain.
 
-    Test each *boundary* cube against the local tangent plane. This resolves
-    orientation and local height; high curvature within a cube is an explicit
-    resolution limitation, not silently substituted by a bounding sphere.
-    Returns (penetration, point, upward_normal, ground_material), or None.
+    Each corner is tested against the terrain tangent plane at its own XY; curvature
+    within one pitch is an explicit resolution limit. Returns
+    (depths, points, upward normals, ground materials) or None.
     """
-    centers = world_centers(body, solid)
-    if len(centers)>100_000:
+    corners = boundary_corners(solid) @ rotation_matrix(body.orientation).T + body.position
+    if len(corners) > 100_000:
         raise RuntimeError('terrain voxel contact surface budget exceeded')
-    rot=rotation_matrix(body.orientation)
-    half=solid.pitch/2.
-    best=None
-    for center in centers:
-        sample=sampler(float(center[0]),float(center[1]))
-        normal=np.asarray(sample.normal,dtype=float)
-        local_normal=rot.T@normal
-        support=half*np.abs(local_normal).sum()
-        tangent_origin=np.array([center[0],center[1],sample.height_m])
-        depth=float(support-np.dot(center-tangent_origin,normal))
-        if depth<=0:
-            continue
-        corner_local=-half*np.sign(local_normal)
-        point=center+rot@corner_local
-        if best is None or depth>best[0]:
-            best=(depth,point,normal,sample.material)
-    return best
+    found = []
+    for corner in corners:
+        sample = sampler(float(corner[0]), float(corner[1]))
+        normal = np.asarray(sample.normal, dtype=float)
+        depth = float((sample.height_m - corner[2])*normal[2])
+        if depth > -TOUCH_M:
+            found.append((depth, corner, normal, sample.material))
+    if not found:
+        return None
+    depths = np.array([f[0] for f in found])
+    points = np.array([f[1] for f in found])
+    ups = np.array([f[2] for f in found])
+    keep = _reduce_patch(points, depths, ups)
+    return depths[keep], points[keep], ups[keep], [found[i][3] for i in keep]
 
 
 def exposed_voxel_surface_point(solid, local_point, *, tolerance_m=None):

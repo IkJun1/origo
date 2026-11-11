@@ -107,9 +107,10 @@
 - [x] 자유낙하·충격량·마찰·비등방 관성 회전 기준 — `tests/test_gyro_spin.py`
 - [x] 재료쌍별 접촉 계수를 한 조회(`contact_coefficients`)로 통일: 지면·지형·복셀·구·CCD 6개 경로의 하드코딩(반발 0.12, 마찰 0.6, 마찰 기반 반발식) 제거, 문헌 마찰쌍은 출처 표시 — `tests/test_contact_coefficients.py`
 - [ ] 출처 있는 재료쌍 반발계수(속도 의존 포함)와 암석·토양 쌍 마찰
-- [ ] 경사면·두 물체 충돌의 해석해 비교와 dt 수렴
-- [ ] 침투·NaN·비물리 에너지 증가 자동 진단
-- [ ] 증거 실험: 자유낙하·경사면·회전체·두 물체 충돌 해석/수렴
+- [x] 경사면(구름·미끄럼·정지)·두 물체 충돌(정면·비스듬·육면체)의 해석해 비교와 dt 수렴: 예측 자세 접촉 검출, 지면 다중 접점 순차 임펄스, 구–구 접촉 순간 되감기 — `tests/test_k01_rigid_benchmarks.py`
+- [x] 침투·NaN·비물리 에너지 증가 자동 진단(`last_step_diagnostics`, 유한성 검사, 정지 접촉 가짜 열 제거) — `tests/test_k01_rigid_benchmarks.py`
+- [x] 증거 실험: 자유낙하·경사면·회전체·두 물체 충돌 해석/수렴(NUMERICS 7절 K1-*, 원시값 `output/rigid_contact_validation.json`) — `scripts/validate_rigid_contact.py`
+- [ ] 복셀 쌍·복셀–구의 다중 접점(지금은 쌍당 대표점 하나; 상자 위 상자 쌓기는 K03에서 검증)
 
 **K02** · 실제 네이티브 역학 엔진의 단일 주 경로 — 선행: K01, M03
 - [x] 네이티브 권위 적분기 등록/삭제·상태 동기화 계약 — `tests/test_native_runtime.py`

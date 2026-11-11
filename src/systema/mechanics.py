@@ -9,7 +9,17 @@ import numpy as np
 from .vec import v3,normalized,serial
 from .materials import contact_coefficients, get_material
 from .units import G,positive
-from .voxel_contacts import rotation_matrix, ground_contact, terrain_ground_contact, voxel_sphere_contact, voxel_voxel_contact
+from .voxel_contacts import rotation_matrix, ground_patch, terrain_ground_patch, voxel_sphere_contact, voxel_voxel_contact
+
+TOUCH_M=1e-9  # a body placed exactly touching the ground is in contact (no one-step drop)
+
+
+def _rotate(orientation,omega,h):
+    """q + h*0.5*[0,omega]*q, renormalized (unit quaternion wxyz)."""
+    w,x,y,z=orientation;wx,wy,wz=omega
+    q=orientation+.5*np.array([-wx*x-wy*y-wz*z,wx*w+wy*z-wz*y,-wx*z+wy*w+wz*x,wx*y-wy*x+wz*w])*h
+    return q/max(np.linalg.norm(q),1e-12)
+
 
 @dataclass
 class Body:
@@ -169,6 +179,7 @@ class Contact:
     point_b_local:np.ndarray|None=None
     geometry_revision_a:int|None=None
     geometry_revision_b:int|None=None
+    penetration_m:float|None=None  # deepest overlap before position correction
 
 class Mechanics:
     def __init__(self,gravity=None,ground_z=0.,ground_material='soil'):
@@ -192,6 +203,7 @@ class Mechanics:
         self.contact_numerical_gain_j=0.0
         self.contact_thermalized_j=0.0
         self.last_contacts:list[Contact]=[]
+        self.last_step_diagnostics={}
         self.voxel_shapes={} # registered by World; never serialized twice
         self.terrain_sampler=None  # runtime-only global terrain callback, World owns config
     def add(self,b:Body):
@@ -314,15 +326,22 @@ class Mechanics:
                    for b in self.bodies.values() if not b.static)
     def momentum(self):return sum((b.mass*b.velocity for b in self.bodies.values() if not b.static),start=v3())
 
-    @staticmethod
-    def _contact_kinetic(b):
+    def _contact_energy(self,b):
+        """Kinetic energy at the pre-step velocity plus contact changes so far, plus gravity.
+
+        In v-then-x Euler a contact's heat is KE(v0)-KE(v0+dv_contact): measuring from the
+        velocity that already holds this step's g*h would book a resting contact's support
+        as heat. Including gravity charges a correction that lifts a body to the contact.
+        """
         if b is None or b.static:
             return 0.
-        return float(.5*b.mass*(b.velocity@b.velocity)+
-                     .5*b.angular_velocity@b.inertia_world@b.angular_velocity)
+        dv,dw=getattr(self,'_step_increment',{}).get(b.id,(0.,0.))
+        v=b.velocity-dv
+        w=b.angular_velocity-dw
+        return float(.5*b.mass*(v@v)+.5*w@b.inertia_world@w-b.mass*(self.gravity@b.position))
 
     def _audit_contact_energy(self,original,*bodies):
-        change=float(original-sum(self._contact_kinetic(b) for b in bodies))
+        change=float(original-sum(self._contact_energy(b) for b in bodies))
         if not math.isfinite(change):
             raise FloatingPointError('nonfinite contact kinetic energy')
         if change>=0:
@@ -355,6 +374,39 @@ class Mechanics:
     def grasp_potential_energy(self):
         """Stored elastic Joules, excluding motors, damping and thermal heat."""
         return sum(self._grasp_elastic_energy(g) for g in self.grasps)
+    def mechanical_energy_j(self):
+        """Kinetic + gravitational (from positions) + joint/grasp spring energy [J]."""
+        potential=sum(-b.mass*float(self.gravity@b.position) for b in self.bodies.values() if not b.static)
+        springs=sum(.5*j.stiffness*(float(np.linalg.norm(self.bodies[j.b].position-self.bodies[j.a].position))-j.length)**2
+                    for j in self.joints)
+        return self.kinetic_energy()+potential+springs+self.grasp_potential_energy()
+
+    def _bounce(self,restitution,a,b,point,normal):
+        """Target separation speed e*|approach| with normal from a to b.
+
+        The approach uses velocities from before this step's force update, and an approach no
+        faster than twice this step's own force-driven velocity change (~2 g h) is resting
+        contact: bouncing on it would sustain a g*h-scale hop that the position correction pumps.
+        """
+        def point_velocity(body,table):
+            entry=None if body is None else getattr(self,table,{}).get(body.id)
+            if entry is None:
+                return np.zeros(3)
+            return entry[0]+np.cross(entry[1],point-body.position)
+        approach=-float((point_velocity(b,'_step_start')-point_velocity(a,'_step_start'))@normal)
+        kick=float(np.linalg.norm(point_velocity(b,'_step_increment')-point_velocity(a,'_step_increment')))
+        return restitution*approach if approach>2*kick else 0.
+
+    def _accounted_energy_j(self):
+        return (self.mechanical_energy_j()+self.contact_dissipation_j+self.grasp_damping_heat_j
+                +self.grasp_unresolved_release_energy_j-self.external_load_work_j)
+
+    def _check_finite(self,when):
+        for key,b in self.bodies.items():
+            for name in ('position','velocity','angular_velocity','orientation','force','torque'):
+                if not np.isfinite(getattr(b,name)).all():
+                    raise FloatingPointError(f'nonfinite {key}.{name} {when} mechanics step')
+
     def contact_material(self,body,world_point):
         """Query the contacting voxel's material instead of body's fallback tag.
 
@@ -385,17 +437,19 @@ class Mechanics:
                 yield b,a
             active.append(a)
     @staticmethod
-    def _collision(a,b,n,restitution=.12,friction=.6,slop=.001):
-        """n points from a to b. Impulse-based normal+friction correction."""
+    def _collision(a,b,n,bounce,friction):
+        """n points from a to b; bounce is the target separation speed [m/s]."""
         im=a.inv_mass+b.inv_mass
         if im==0:return 0.,np.zeros(3)
         rv=b.velocity-a.velocity
         vn=np.dot(rv,n)
-        jn=-(1+restitution)*min(vn,0.)/im
+        jn=(bounce-vn)/im if vn<0 else 0.
         impulse=jn*n
         applied=-impulse.copy()
         a.velocity-=impulse*a.inv_mass;b.velocity+=impulse*b.inv_mass
-        ra=n*a.radius;rb=-n*b.radius
+        # One shared contact point on the centre line, so the friction pair exerts no net couple.
+        reach=float(np.linalg.norm(b.position-a.position))/(a.radius+b.radius)
+        ra=n*a.radius*reach;rb=-n*b.radius*reach
         rv=(b.velocity+np.cross(b.angular_velocity,rb))-(a.velocity+np.cross(a.angular_velocity,ra))
         tangent=rv-np.dot(rv,n)*n
         vt=np.linalg.norm(tangent)
@@ -410,16 +464,22 @@ class Mechanics:
             b.angular_velocity+=b.inv_inertia*np.cross(rb,impulse_t)
         return float(jn),applied
     @staticmethod
-    def _shape_impulse(a,b,normal,point,penetration,restitution,friction):
-        """One-point impulse with rotational effective mass at the actual voxel contact."""
+    def _shape_impulse(a,b,normal,point,penetration,bounce,friction,h=0.):
+        """One-point impulse with rotational effective mass at the actual voxel contact.
+
+        At the predicted pose, only overlap not made by this step's own approach (h*speed)
+        is projected out; the velocity change removes the rest when positions are set.
+        """
         inv_a=a.inv_mass
         inv_b=0. if b is None else b.inv_mass
         if inv_a+inv_b==0:return 0.,0.,np.zeros(3)
         inverse_a=a.inv_inertia_world
         inverse_b=np.zeros((3,3)) if b is None else b.inv_inertia_world
+        approach=float(((np.zeros(3) if b is None else b.velocity+np.cross(b.angular_velocity,point-b.position))
+                        -(a.velocity+np.cross(a.angular_velocity,point-a.position)))@normal)
         # A->B normal correction. Recompute the moment arms *after* moving
         # centres, so the impulse acts at the same world contact location.
-        correction=max(0.,penetration-1e-5)/(inv_a+inv_b)
+        correction=max(0.,penetration+h*min(approach,0.)-1e-5)/(inv_a+inv_b)
         a.position-=normal*correction*inv_a
         if b is not None:b.position+=normal*correction*inv_b
         ra=point-a.position
@@ -435,7 +495,7 @@ class Mechanics:
         jn=0.
         applied=np.zeros(3)
         if speed < 0:
-            jn=-(1.+restitution)*speed/effective(normal)
+            jn=(bounce-speed)/effective(normal)
             impulse=jn*normal
             applied-=impulse
             a.velocity-=impulse*inv_a
@@ -460,6 +520,84 @@ class Mechanics:
                     b.angular_velocity+=inverse_b @ np.cross(rb,impulse)
         return float(jn),speed,applied
 
+    @staticmethod
+    def _patch_impulse(a,points,ups,depths,bounce,friction,h,iterations=32):
+        """Sequential impulses on a body-vs-static-ground contact patch.
+
+        Each point keeps an accumulated normal impulse >= 0 and a tangential
+        impulse inside its Coulomb disk, so normal load can shift across the
+        patch and balance friction torque as contact pressure does. Returns
+        (total normal impulse, fastest approach speed, impulse on a, per-point normal impulses).
+        """
+        closing=np.einsum('ij,ij->i',a.velocity+np.cross(a.angular_velocity,points-a.position),ups)
+        residual=depths+h*np.minimum(closing,0.)     # overlap this step's own approach did not make
+        worst=int(np.argmax(residual))
+        a.position+=ups[worst]*max(0.,float(residual[worst])-1e-5)
+        inv_m=a.inv_mass
+        inv_i=a.inv_inertia_world
+        # Per-point maps (np.cross on 3-vectors dominates otherwise): R x = arm x x,
+        # point velocity v - R w, impulse p turns w by I^-1 R p, inverse mass along d is d.K.d.
+        skews=[np.array([[0.,-r[2],r[1]],[r[2],0.,-r[0]],[-r[1],r[0],0.]]) for r in points-a.position]
+        turns=[inv_i@k for k in skews]
+        inverse_mass=[inv_m*np.eye(3)-k@inv_i@k for k in skews]
+        def velocity(i):
+            return a.velocity-skews[i]@a.angular_velocity
+        def push(i,impulse):
+            a.velocity+=impulse*inv_m
+            a.angular_velocity+=turns[i]@impulse
+        count=len(points)
+        approach=np.array([float(velocity(i)@ups[i]) for i in range(count)])
+        target=np.where(approach<0,bounce,0.)
+        normal_mass=[1./float(ups[i]@inverse_mass[i]@ups[i]) for i in range(count)]
+        normal=np.zeros(count)
+        tangent=np.zeros((count,3))
+        reach=float(np.abs(points-a.position).max())
+        for _ in range(iterations):
+            before_v=a.velocity.copy()
+            before_w=a.angular_velocity.copy()
+            for i in range(count):
+                new=max(0.,normal[i]+normal_mass[i]*(target[i]-float(velocity(i)@ups[i])))
+                push(i,(new-normal[i])*ups[i])
+                normal[i]=new
+                v=velocity(i)
+                slip=v-float(v@ups[i])*ups[i]
+                speed=float(np.linalg.norm(slip))
+                if speed<=1e-12:
+                    continue
+                direction=slip/speed
+                proposed=tangent[i]-slip/float(direction@inverse_mass[i]@direction)
+                limit=float(friction[i])*normal[i]
+                length=float(np.linalg.norm(proposed))
+                if length>limit:
+                    proposed*=limit/length
+                push(i,proposed-tangent[i])
+                tangent[i]=proposed
+            # Redundant coplanar points leave impulses free to drift in a null space that
+            # does not move the body, so converge on the body's velocity instead.
+            if max(float(np.abs(a.velocity-before_v).max()),
+                   float(np.abs(a.angular_velocity-before_w).max())*reach)<=1e-13:
+                break
+        applied=normal@ups+tangent.sum(axis=0)
+        return float(normal.sum()),float(approach.min()),applied,normal
+
+    def _ground_patch(self,b,patch,h,substep_index):
+        depths,points,ups,ground_materials=patch
+        materials=[self.contact_material(b,point) for point in points]
+        pairs=[contact_coefficients(m,g) for m,g in zip(materials,ground_materials)]
+        before_collision=self._contact_energy(b)
+        impulse,speed,applied,loads=self._patch_impulse(
+            b,points,ups,depths,np.array([self._bounce(pair.restitution,b,None,point,-up)
+                                          for pair,point,up in zip(pairs,points,ups)]),
+            np.array([p.friction for p in pairs]),h)
+        loss=self._audit_contact_energy(before_collision,b)
+        deepest=int(np.argmax(depths))
+        surface=points+ups*depths[:,None]      # lever arms use body corners; record the ground point
+        centre=loads@surface/impulse if impulse>0 else surface[deepest]
+        self._record_contact(Contact(b.id,None,impulse,centre,ups[deepest].copy(),speed,
+                                     materials[deepest],ground_materials[deepest],
+                                     dissipated_energy_j=loss,penetration_m=float(depths[deepest])),
+                             applied,h,substep_index)
+
     def _record_contact(self, contact, impulse_on_a, duration_s, substep_index):
         contact.impulse_on_a=impulse_on_a.copy()
         contact.duration_s=duration_s
@@ -476,12 +614,15 @@ class Mechanics:
     def step_ballistic_ccd(self,dt,*,max_events=128):
         """Analytic event-driven sphere impacts in restricted ballistic worlds."""
         from .continuous_collisions import step_ballistic_spheres
+        self.last_step_diagnostics={}   # CPU-step diagnostics do not describe a CCD step
         return step_ballistic_spheres(self,dt,max_events=max_events)
 
     def step(self,dt,substeps=1):
         positive(dt,'dt')
         if isinstance(substeps, (bool, np.bool_)) or not isinstance(substeps, (int, np.integer)) or substeps < 1:
             raise ValueError('substeps must be a positive integer')
+        self._check_finite('before')
+        energy_before=self._accounted_energy_j()
         self.last_contacts=[]
         self.last_grasp_damping_j={}
         self.grasp_damping_processed=False
@@ -519,13 +660,17 @@ class Mechanics:
                     if link.id in broken_grasps:
                         self.grasp_unresolved_release_energy_j+=self._grasp_elastic_energy(link)
                 self.grasps=[g for g in self.grasps if g.id not in broken_grasps]
+            original_angular_velocities={}
+            poses={}
+            toi_offset={}
+            self._step_start={}
+            self._step_increment={}
             for key,b in self.bodies.items():
                 if b.static:
                     b.force[:]=0;b.torque[:]=0;continue
-                original_position=b.position.copy()
-                original_angular_velocity=b.angular_velocity.copy()
+                original_angular_velocities[key]=b.angular_velocity.copy()
+                self._step_start[key]=(b.velocity.copy(),b.angular_velocity.copy())
                 b.velocity+=(self.gravity+b.force/b.mass)*h
-                b.position+=b.velocity*h
                 # The world-frame Euler equation for a rotated nonspherical
                 # solid is I*omega_dot = torque - omega x (I*omega).
                 # Omitting the gyroscopic term creates angular momentum from
@@ -539,80 +684,59 @@ class Mechanics:
                                        inertia@b.angular_velocity)
                     b.angular_velocity+=np.linalg.solve(
                         inertia,b.torque-gyroscopic)*h
-                # rotation quaternion qdot = 0.5 * [0, omega] * q
-                w,x,y,z=b.orientation;wx,wy,wz=b.angular_velocity
-                dq=.5*np.array([-wx*x-wy*y-wz*z,
-                     wx*w+wy*z-wz*y, -wx*z+wy*w+wz*x, wx*y-wy*x+wz*w])*h
-                b.orientation+=dq
-                b.orientation/=max(np.linalg.norm(b.orientation),1e-12)
-                # Only PRE-STEP externally supplied loads belong in this
-                # work ledger. Springs, joint forces and gravity are separate
-                # internal/conservative owners; collision corrections are
-                # not used to manufacture an external work amount.
-                travel=b.position-original_position
-                self.external_load_work_j+=float(
-                    np.dot(external_forces[key],travel)+
-                    np.dot(external_torques[key],
-                           (original_angular_velocity+b.angular_velocity)*(.5*h)))
-                self.gravity_work_j+=float(b.mass*np.dot(self.gravity,travel))
+                start_v,start_w=self._step_start[key]
+                self._step_increment[key]=(b.velocity-start_v,b.angular_velocity-start_w)
                 b.force[:]=0;b.torque[:]=0
+                # Contacts are found at the predicted pose and solved on velocities; the
+                # final pose is x_n + h*v_(n+1), so friction acts before the body moves.
+                poses[key]=(b.position.copy(),b.orientation.copy(),b.velocity.copy())
+                b.position+=b.velocity*h
+                b.orientation[:]=_rotate(b.orientation,b.angular_velocity,h)
+            for key,b in self.bodies.items():
+                if b.static:
+                    continue
                 if self.terrain_sampler is not None:
                     if b.id in self.voxel_shapes:
-                        hit=terrain_ground_contact(b,self.voxel_shapes[b.id],self.terrain_sampler)
-                        if hit is not None:
-                            depth,point,up,ground_material=hit
-                            material=self.contact_material(b,point)
-                            pair=contact_coefficients(material,ground_material)
-                            before_collision=self._contact_kinetic(b)
-                            impulse,speed,applied=self._shape_impulse(b,None,-up,point,depth,
-                                                                      pair.restitution,pair.friction)
-                            loss=self._audit_contact_energy(before_collision,b)
-                            self._record_contact(Contact(b.id,None,impulse,point,up,
-                                                              speed,material,ground_material,
-                                                              dissipated_energy_j=loss),applied,h,substep_index)
+                        patch=terrain_ground_patch(b,self.voxel_shapes[b.id],self.terrain_sampler)
+                        if patch is not None:
+                            self._ground_patch(b,patch,h,substep_index)
                     else:
                         sample=self.terrain_sampler(float(b.position[0]),float(b.position[1]))
                         up=np.asarray(sample.normal,dtype=float)
                         origin=v3(b.position[0],b.position[1],sample.height_m)
                         signed_distance=float(np.dot(b.position-origin,up))
                         depth=b.radius-signed_distance
-                        if depth>0:
+                        if depth>-TOUCH_M:
                             point=b.position-up*b.radius
+                            surface=b.position-up*signed_distance
                             pair=contact_coefficients(b.material,sample.material)
-                            before_collision=self._contact_kinetic(b)
+                            before_collision=self._contact_energy(b)
                             impulse,speed,applied=self._shape_impulse(b,None,-up,point,depth,
-                                                                      pair.restitution,pair.friction)
+                                                                      self._bounce(pair.restitution,b,None,point,-up),
+                                                                      pair.friction,h)
                             loss=self._audit_contact_energy(before_collision,b)
-                            self._record_contact(Contact(b.id,None,impulse,point,up,
+                            self._record_contact(Contact(b.id,None,impulse,surface,up,
                                                               speed,b.material,sample.material,
-                                                              dissipated_energy_j=loss),applied,h,substep_index)
+                                                              dissipated_energy_j=loss,penetration_m=depth),
+                                                 applied,h,substep_index)
                 elif b.id in self.voxel_shapes:
-                    ground_hit=ground_contact(b,self.voxel_shapes[b.id],self.ground_z)
-                    if ground_hit is not None:
-                        depth, point=ground_hit
-                        # For static ground, use normal pointing from body to ground.
-                        # This is equivalent to a body->world contact with n=-Z.
-                        material=self.contact_material(b,point)
-                        pair=contact_coefficients(material,self.ground_material)
-                        before_collision=self._contact_kinetic(b)
-                        impulse,speed,applied=self._shape_impulse(b,None,-v3(0,0,1),point,depth,
-                                                                  pair.restitution,pair.friction)
-                        loss=self._audit_contact_energy(before_collision,b)
-                        self._record_contact(Contact(b.id,None,impulse,point,v3(0,0,1),speed,material,self.ground_material,
-                                                          dissipated_energy_j=loss),applied,h,substep_index)
+                    patch=ground_patch(b,self.voxel_shapes[b.id],self.ground_z,self.ground_material)
+                    if patch is not None:
+                        self._ground_patch(b,patch,h,substep_index)
                 else:
                     penetration=(self.ground_z+b.radius)-b.position[2]
-                    if penetration>0:
-                        before_collision=self._contact_kinetic(b)
-                        b.position[2]+=penetration
+                    if penetration>-TOUCH_M:
+                        before_collision=self._contact_energy(b)
+                        b.position[2]+=max(0.,penetration+h*min(float(b.velocity[2]),0.))
                         vn=b.velocity[2]
                         impulse=0.
                         applied=np.zeros(3)
                         if vn<0:
                             pair=contact_coefficients(b.material,self.ground_material)
-                            impulse=-(1.+pair.restitution)*vn*b.mass
+                            bounce=self._bounce(pair.restitution,b,None,b.position-v3(0,0,b.radius),v3(0,0,-1))
+                            impulse=(bounce-vn)*b.mass
                             applied[2]=impulse
-                            b.velocity[2]=-pair.restitution*vn
+                            b.velocity[2]=bounce
                             contact_r=v3(0,0,-b.radius)
                             vt=b.velocity+np.cross(b.angular_velocity,contact_r)
                             vt[2]=0
@@ -625,8 +749,9 @@ class Mechanics:
                                 b.velocity+=fi*b.inv_mass
                                 b.angular_velocity+=b.inv_inertia*np.cross(contact_r,fi)
                         loss=self._audit_contact_energy(before_collision,b)
-                        self._record_contact(Contact(b.id,None,impulse,b.position-v3(0,0,b.radius),v3(0,0,1),-vn,
-                                                          dissipated_energy_j=loss),applied,h,substep_index)
+                        self._record_contact(Contact(b.id,None,impulse,v3(b.position[0],b.position[1],self.ground_z),v3(0,0,1),-vn,
+                                                          dissipated_energy_j=loss,penetration_m=float(penetration)),
+                                             applied,h,substep_index)
             for a,b in self.broadphase(self.bodies.values()):
                 shape_a=self.voxel_shapes.get(a.id)
                 shape_b=self.voxel_shapes.get(b.id)
@@ -643,29 +768,76 @@ class Mechanics:
                     material_a=self.contact_material(a,point)
                     material_b=self.contact_material(b,point)
                     pair=contact_coefficients(material_a,material_b)
-                    before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
+                    before_collision=self._contact_energy(a)+self._contact_energy(b)
                     impulse,speed,applied=self._shape_impulse(a,b,n,point,depth,
-                                                              pair.restitution,pair.friction)
+                                                              self._bounce(pair.restitution,a,b,point,n),
+                                                              pair.friction,h)
                     loss=self._audit_contact_energy(before_collision,a,b)
                     self._record_contact(Contact(a.id,b.id,impulse,point,n,speed,material_a,material_b,
-                                                          dissipated_energy_j=loss),applied,h,substep_index)
+                                                          dissipated_energy_j=loss,penetration_m=float(depth)),
+                                         applied,h,substep_index)
                     continue
                 r=b.position-a.position; dist=np.linalg.norm(r)
                 penetration=a.radius+b.radius-dist
                 if penetration<=0:continue
                 n=r/dist if dist>1e-12 else v3(1,0,0)
                 im=a.inv_mass+b.inv_mass
-                if im>0:
-                    move=max(0.,penetration-.0001)/im
+                before_collision=self._contact_energy(a)+self._contact_energy(b)
+                u=b.velocity-a.velocity
+                closing=float(r@u)
+                uu=float(u@u)
+                back=((closing+math.sqrt(closing*closing+uu*penetration*(a.radius+b.radius+dist)))/uu
+                      if closing<0 and im>0 else math.inf)
+                if back<=h:
+                    # Overlap made by this step's move: collide at the touching instant found by
+                    # rewinding along the relative velocity (exact momentum and angular momentum).
+                    a.position+=u*back*a.inv_mass/im
+                    b.position-=u*back*b.inv_mass/im
+                    r=b.position-a.position
+                    n=r/float(np.linalg.norm(r))
+                    velocity_a,velocity_b=a.velocity.copy(),b.velocity.copy()
+                elif im>0:
+                    move=max(0.,penetration+h*min(closing/dist,0.)-.0001)/im
                     a.position-=n*move*a.inv_mass
                     b.position+=n*move*b.inv_mass
                 rel=float(np.dot(b.velocity-a.velocity,n))
                 pair=contact_coefficients(a.material,b.material)
-                before_collision=self._contact_kinetic(a)+self._contact_kinetic(b)
-                imp,applied=self._collision(a,b,n,pair.restitution,pair.friction)
+                imp,applied=self._collision(a,b,n,self._bounce(pair.restitution,a,b,a.position+n*a.radius,n),
+                                            pair.friction)
+                if back<=h:
+                    # Undo the rewind; the final pose then moves the pair only for the time after impact.
+                    a.position-=u*back*a.inv_mass/im
+                    b.position+=u*back*b.inv_mass/im
+                    for body,old in ((a,velocity_a),(b,velocity_b)):
+                        if not body.static:
+                            toi_offset[body.id]=toi_offset.get(body.id,0.)+(back-h)*(body.velocity-old)
                 loss=self._audit_contact_energy(before_collision,a,b)
                 self._record_contact(Contact(a.id,b.id,imp,a.position+n*a.radius,n,rel,
-                                                  dissipated_energy_j=loss),applied,h,substep_index)
+                                                  dissipated_energy_j=loss,penetration_m=float(penetration)),
+                                     applied,h,substep_index)
+            for key,b in self.bodies.items():
+                if b.static:
+                    continue
+                _,start_q,predicted_v=poses[key]
+                offset=toi_offset.get(key,0.)
+                b.position+=h*(b.velocity-predicted_v)+offset
+                b.orientation[:]=_rotate(start_q,b.angular_velocity,h)
+                # Only PRE-STEP externally supplied loads belong in this
+                # work ledger. Springs, joint forces and gravity are separate
+                # internal/conservative owners; collision corrections are
+                # not used to manufacture an external work amount.
+                travel=h*b.velocity+offset        # integrated motion; projections are charged to contacts
+                self.external_load_work_j+=float(
+                    np.dot(external_forces[key],travel)+
+                    np.dot(external_torques[key],
+                           (original_angular_velocities[key]+b.angular_velocity)*(.5*h)))
+                self.gravity_work_j+=float(b.mass*np.dot(self.gravity,travel))
+        self._check_finite('after')
+        # Mechanical energy plus booked heat may change only by external work; a positive
+        # residual is energy the integrator or a contact created, reported rather than hidden.
+        self.last_step_diagnostics=dict(
+            max_penetration_m=max((c.penetration_m for c in self.last_contacts),default=0.),
+            energy_gain_j=self._accounted_energy_j()-energy_before)
         return self.last_contacts
     def to_dict(self):return dict(ground_z=self.ground_z,ground_material=self.ground_material,gravity=serial(self.gravity),bodies=[b.as_dict() for b in self.bodies.values()],joints=[vars(j) for j in self.joints],grasps=[g.to_dict() for g in self.grasps],grasp_damping_heat_j=self.grasp_damping_heat_j,grasp_unresolved_release_energy_j=self.grasp_unresolved_release_energy_j,grasp_thermalized_j=self.grasp_thermalized_j,
             external_load_work_j=self.external_load_work_j,
