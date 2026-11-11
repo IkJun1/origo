@@ -135,6 +135,17 @@ class World:
         from .native_runtime import NativeMechanicsRuntime
         self._native_runtime=NativeMechanicsRuntime(self, factory=factory)
 
+    def adopt_native_runtime(self, runtime):
+        """Share another World's default Chrono runtime with this clone (transactions).
+
+        The runtime rebuilds whenever the World it steps differs from its last state, so a
+        clone with identical state continues the engine (sleeping, contact history) and the
+        original rebuilds if it is stepped again.
+        """
+        if not getattr(runtime,'_default_chrono',False):
+            raise RuntimeError('only the default Chrono runtime can be shared')
+        self._native_runtime=runtime
+
     def enable_terrain(self, *, cell_m=32., amplitude_m=4., base_height_m=0.):
         """Opt into one continuous terrain for mechanics, water, and regions."""
         if self._native_runtime is not None:

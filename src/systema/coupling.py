@@ -212,18 +212,15 @@ class CoupledSimulator:
         if n>max_steps:
             raise ValueError(f'batch requires {n} steps, over max_steps={max_steps}')
         native=self.world._native_runtime
-        if native is not None:
-            if not getattr(native,'_default_chrono',False):
-                raise RuntimeError('custom native runtime cannot be cloned for batch')
-            if native_contact_mode!='observe_only':
-                raise RuntimeError('native transaction requires observe_only mode')
+        if native is not None and not getattr(native,'_default_chrono',False):
+            raise RuntimeError('custom native runtime cannot be cloned for batch')
         baseline=self.to_dict()
         candidate=type(self).from_dict(baseline)
         candidate.enable_stage_trace(max_entries=trace_entries,capture_replay=False)
         h=total/n
         try:
             if native is not None:
-                candidate.world.use_native_mechanics('chrono')
+                candidate.world.adopt_native_runtime(native)
             original_budgets=closed_budgets(candidate)
             for _ in range(n):
                 candidate.step(h,mechanics_substeps=mechanics_substeps,
@@ -248,16 +245,14 @@ class CoupledSimulator:
         restoration. The original simulator is unchanged if a solver stage
         raises, a numeric value is invalid or an explicit closed inventory
         changes. This costs a complete snapshot and must be benchmarked for
-        large 3D grids. The default PyChrono solver is RECREATED from
-        authoritative World body state; its warm-start/contact-cache state is
-        not cloned. Custom native factories and backends are rejected.
+        large 3D grids. The default Chrono runtime is SHARED with the candidate:
+        its fingerprint matches the identical clone, so the engine (sleeping,
+        contact history) continues; stepping the original again later rebuilds
+        it from the original World state. Custom native factories are rejected.
         """
         original_native=self.world._native_runtime
-        if original_native is not None:
-            if not getattr(original_native,'_default_chrono',False):
-                raise RuntimeError('custom native runtime cannot be safely cloned')
-            if native_contact_mode!='observe_only':
-                raise RuntimeError('native transactional step requires observe_only contact mode')
+        if original_native is not None and not getattr(original_native,'_default_chrono',False):
+            raise RuntimeError('custom native runtime cannot be safely cloned')
         if (isinstance(trace_entries,bool) or not isinstance(trace_entries,int)
             or trace_entries<1):
             raise ValueError('trace_entries must be a positive integer')
@@ -267,9 +262,7 @@ class CoupledSimulator:
                                      capture_replay=False)
         try:
             if original_native is not None:
-                # Actual solver and terrain are reconstructed in the isolated
-                # candidate; the original native instance remains untouched.
-                candidate.world.use_native_mechanics('chrono')
+                candidate.world.adopt_native_runtime(original_native)
             initial=closed_budgets(candidate)
             candidate.step(dt, mechanics_substeps=mechanics_substeps,
                            native_contact_mode=native_contact_mode,

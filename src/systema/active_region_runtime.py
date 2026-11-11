@@ -37,8 +37,8 @@ class ActiveRegionFieldWorld:
                  radiative_links: tuple[RadiativePatchLink,...] | None = None):
         if not isinstance(world, World):
             raise ValueError('expected World as authoritative clock/physics owner')
-        if world._native_runtime is not None:
-            raise ValueError('native mechanics state is not snapshot-capable in this runtime')
+        if world._native_runtime is not None and not getattr(world._native_runtime,'_default_chrono',False):
+            raise ValueError('custom native mechanics state is not snapshot-capable in this runtime')
         if world._topology_guards or world._geometry_edit_guards:
             raise ValueError('World contains live external ownership guards that cannot be snapshotted')
         if (not isinstance(surface_tiles, Mapping) or
@@ -105,8 +105,9 @@ class ActiveRegionFieldWorld:
         Navier-Stokes solver; no failed state is ever committed.
         """
         import math
-        if self.world._native_runtime is not None:
-            raise RuntimeError('native engine internals cannot be cloned atomically')
+        native=self.world._native_runtime
+        if native is not None and not getattr(native,'_default_chrono',False):
+            raise RuntimeError('custom native engine internals cannot be cloned atomically')
         if self.world._topology_guards or self.world._geometry_edit_guards:
             raise RuntimeError('live external ownership guards cannot be cloned atomically')
         if (type(local_transport) is not bool or
@@ -290,6 +291,8 @@ class ActiveRegionFieldWorld:
             attempts+=1
             # Reset even if a later subdivision in a prior trial failed.
             candidate=type(self).from_dict(self.to_dict())
+            if native is not None:
+                candidate.world.adopt_native_runtime(native)   # the engine continues on the clone
             boundaries=[]
             last_locals=(None,None)
             try:

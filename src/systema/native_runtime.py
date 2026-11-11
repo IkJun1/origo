@@ -173,6 +173,7 @@ class NativeMechanicsRuntime:
         self.last_contact_observations = ()
         self._elastic = {}
         self._grasp_heat = {}
+        self._world = None
         self.synchronize(world)
 
     def _check_capabilities(self, world, backend):
@@ -208,6 +209,7 @@ class NativeMechanicsRuntime:
         changes = self.sync.prepare(world)
         if self.backend is not None and not changes and not changed_pose and not changed_environment and not patch_expired:
             self.sync.acknowledge(world)
+            self._world = world
             return False
         try:
             candidate = self.factory(world)
@@ -217,7 +219,12 @@ class NativeMechanicsRuntime:
         except Exception:
             self.sync.cancel()
             raise
+        if world is not self._world:
+            # Contact and grasp memories describe the World last stepped; a rebuilt engine for
+            # another World (a discarded transaction candidate) must not inherit them.
+            self._elastic, self._grasp_heat = {}, {}
         self.backend = candidate
+        self._world = world
         self.last_contact_observations = ()
         self.last_pose = _pose_fingerprint(world)
         self.last_environment = environment
