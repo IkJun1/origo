@@ -802,11 +802,9 @@ class CoupledSimulator:
         """Attach a rooted, collidable biomass geometry to an individual plant.
 
         The same plant carbon inventory determines body mass. All collider
-        updates are CPU-only and go through this coordinator, never through
-        untracked World.engrave operations.
+        updates go through this coordinator, never through untracked
+        World.engrave operations; a native engine re-registers changed shapes.
         """
-        if self.world._native_runtime is not None:
-            raise RuntimeError('dynamic plant collider updates require CPU mechanics')
         if self.local_plants is None or plant_id not in self.local_plants.plants:
             raise ValueError('register individual plant carbon before its collider')
         if plant_id in self.plant_colliders:
@@ -827,8 +825,6 @@ class CoupledSimulator:
     def _sync_plant_colliders(self):
         if not self.plant_colliders:
             return
-        if self.world._native_runtime is not None:
-            raise RuntimeError('dynamic plant colliders require CPU mechanics')
         for key,link in list(self.plant_colliders.items()):
             if self.local_plants is None or key not in self.local_plants.plants:
                 raise RuntimeError('plant collider lost its authoritative carbon owner')
@@ -2507,8 +2503,6 @@ class CoupledSimulator:
         # Contact records: CPU mechanics or a native backend with per-substep records (K2-rec).
         consumers=native is None
         if native is not None:
-            if self.plant_colliders:
-                raise RuntimeError('plant collider growth and carbon sync require CPU mechanics')
             if self.physical_animals:
                 raise RuntimeError('physical animal controller needs CPU mechanics')
             self._run_stage('native_preflight',native.synchronize,self.world)

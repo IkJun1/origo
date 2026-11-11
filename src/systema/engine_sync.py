@@ -17,12 +17,18 @@ def _collision_shape_state(world):
         shape=world.geometry.get(key)
         # The collision state fingerprint excludes the continually changing
         # rigid transform. A backend will receive transforms through step I/O.
-        payload=dict(body_id=key,static=body.static,material=body.material,
-                     radius=body.radius,mass=body.mass,geometry_revision=body.geometry_revision,
-                     inertia_local=None if body.inertia_local is None else body.inertia_local.tolist(),
-                     solid=None if shape is None else shape.to_dict())
+        solid=None if shape is None else shape.to_dict()
+        payload=dict(body_id=key,static=body.static,material=body.material,radius=body.radius,solid=solid)
+        if body.static:
+            # A fixed body's mass and inertia do not enter the engine: a mass-only edit (a growing
+            # plant) must not rebuild it, which would also reset every body's sleep timer.
+            if solid is not None:
+                solid.pop('revision'); solid.pop('effective_mass_kg')
+        else:
+            payload.update(mass=body.mass,geometry_revision=body.geometry_revision,
+                           inertia_local=None if body.inertia_local is None else body.inertia_local.tolist())
         digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-        records[key]=(digest,payload)
+        records[key]=(digest,dict(payload,geometry_revision=body.geometry_revision))   # revision reported, not hashed
     return records
 
 
