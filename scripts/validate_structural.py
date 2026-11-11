@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from systema.fem import TetModel
+from systema.s_solids.fem import TetModel
 
 
 def end_loads(model, bending):

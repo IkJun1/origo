@@ -5,9 +5,9 @@ import random
 import numpy as np
 import pytest
 
-from systema.chemistry import SPECIES
-from systema.gas_boundary_transport import exchange_gas_region_boundaries as exchange
-from systema.gas_transport import GasSpeciesField3D
+from systema.c_chemistry.chemistry import SPECIES
+from systema.w_world.gas_boundary_transport import exchange_gas_region_boundaries as exchange
+from systema.f_fluids.gas_transport import GasSpeciesField3D
 
 
 def gas(species=None, *, diffusion=.1, shape=(2,2,2), dx=1.):

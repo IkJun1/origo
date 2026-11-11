@@ -2,11 +2,12 @@
 import copy
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.gas_transport import GasSpeciesField3D
-from systema.field_solvers import IncompressibleMAC3D, HeatField3D
-from systema.mixture_thermal import MOLAR_CV_J_MOL_K, MixtureThermalLink, mixture_capacity_density, transport_mixture_heat
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.t_thermal.heat_field import HeatField3D
+from systema.t_thermal.mixture_thermal import MOLAR_CV_J_MOL_K, MixtureThermalLink, mixture_capacity_density, transport_mixture_heat
 
 
 def make_sim(diffusion=2e-3):
@@ -129,10 +130,10 @@ def test_diffusion_zero_flow_still_conserves_molar_heat():
 
 
 def test_mixture_thermal_with_live_surface_chemistry_preserves_elements():
-    from systema.mechanics import Body
-    from systema.geometry import VoxelSolid
-    from systema.chemistry import Mixture
-    from systema.reactive_objects import ReactiveObject
+    from systema.k_mechanics.mechanics import Body
+    from systema.m_matter.geometry import VoxelSolid
+    from systema.c_chemistry.chemistry import Mixture
+    from systema.c_chemistry.reactive_objects import ReactiveObject
     world=World(415)
     world.mechanics.gravity[:]=0.
     world.mechanics.ground_z=-100.

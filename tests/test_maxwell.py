@@ -1,9 +1,9 @@
 """Periodic vacuum Maxwell curl dynamics, energy, divergence and CFL."""
 import numpy as np
 import pytest
-from systema.maxwell import PeriodicMaxwell3D, LIGHT_SPEED
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.e_electromagnetism.maxwell import PeriodicMaxwell3D, LIGHT_SPEED
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 
 def wave():

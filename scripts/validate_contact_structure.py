@@ -4,11 +4,11 @@ from pathlib import Path
 
 import numpy as np
 
-from systema.coupling import CoupledSimulator
-from systema.fem import TetModel
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.s_solids.fem import TetModel
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 
 
 def run():

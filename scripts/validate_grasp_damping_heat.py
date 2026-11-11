@@ -1,8 +1,8 @@
 """Independent reference: actual spring damping heat is not counted twice."""
 import json
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 
 
 def main():

@@ -1,10 +1,10 @@
 """Body-anchored rule animal motion, finite energy, collision, and replay."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body,Contact
-from systema.animal_physics import PhysicalAnimalState
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body,Contact
+from systema.g_ecology.animal_physics import PhysicalAnimalState
 
 
 def make_sim():

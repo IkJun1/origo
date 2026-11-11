@@ -1,12 +1,12 @@
 """3D DDA reference agrees with exhaustive surface-box intersections."""
 import numpy as np
 import pytest
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.voxel_vision import cast_voxel_rays
-from systema.voxel_raymarch import cast_grid_dda
-from systema.materials import get_material
-from systema.optics import Camera
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.voxel_vision import cast_voxel_rays
+from systema.o_optics.voxel_raymarch import cast_grid_dda
+from systema.m_matter.materials import get_material
+from systema.o_optics.optics import Camera
 
 
 def example():

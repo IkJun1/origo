@@ -4,10 +4,10 @@ import sys
 import math
 import numpy as np
 import pytest
-from systema.native_contacts import NativeContactObservation,decode_contact,create_reporter
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
+from systema.k_mechanics.native_contacts import NativeContactObservation,decode_contact,create_reporter
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
 from test_chrono_world_contract import fake_chrono, SystemStub, BodyStub, Vec
 
 

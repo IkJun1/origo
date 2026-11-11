@@ -6,11 +6,11 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.geometry import VoxelSolid
-from systema.materials import contact_coefficients
-from systema.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import contact_coefficients
+from systema.k_mechanics.mechanics import Body
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 THETA = math.radians(35)
 
@@ -54,7 +54,7 @@ def test_scene_without_cited_cross_pairs_registers_no_callback():
 
 
 def test_material_tag_does_not_change_contact_physics():
-    from systema import engines
+    from systema.k_mechanics import engines
 
     def first_rebound(tagged):
         original = engines.ChronoCompoundBodies._material

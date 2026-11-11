@@ -3,9 +3,9 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.coupling import CoupledSimulator
-from systema.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.g_ecology.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
+from systema.w_world.world import World
 
 
 def test_growing_plant_keeps_carbon_mass_and_rebuilds_only_for_shape_changes():

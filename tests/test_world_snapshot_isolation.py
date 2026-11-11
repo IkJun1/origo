@@ -1,6 +1,6 @@
 """World checkpoint metadata must be snapshot-isolated across failed trials."""
 import copy
-from systema.world import World
+from systema.w_world.world import World
 
 
 def seeded_world():

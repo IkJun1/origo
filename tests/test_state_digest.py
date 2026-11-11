@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from systema.mechanics import Body
-from systema.world import World
-from systema.state_digest import canonical_world_state_digest
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
+from systema.w_world.state_digest import canonical_world_state_digest
 
 
 def make(order):

@@ -5,8 +5,8 @@ import random
 import numpy as np
 import pytest
 
-from systema.field_solvers import HeatField3D
-from systema.heat_boundary_transport import exchange_heat_region_boundaries as exchange
+from systema.t_thermal.heat_field import HeatField3D
+from systema.w_world.heat_boundary_transport import exchange_heat_region_boundaries as exchange
 
 
 def heat(temp, *, density=1., cp=1., k=1., dx=1., shape=(1,1,1)):

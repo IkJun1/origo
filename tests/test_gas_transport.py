@@ -2,14 +2,14 @@
 import numpy as np
 import pytest
 
-from systema.chemistry import Mixture
-from systema.coupling import CoupledSimulator
-from systema.field_solvers import IncompressibleMAC3D
-from systema.gas_transport import GasSpeciesField3D
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.reactive_objects import ReactiveObject
-from systema.world import World
+from systema.c_chemistry.chemistry import Mixture
+from systema.connections.coupling import CoupledSimulator
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.w_world.world import World
 
 
 def create_simulator():

@@ -8,14 +8,15 @@ import copy
 import numpy as np
 import pytest
 
-from systema.chemistry import Mixture
-from systema.coupling import CoupledSimulator
-from systema.field_solvers import HeatField3D, IncompressibleMAC3D
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.reactive_objects import ReactiveObject
-from systema.surface_coupling import exposed_face_area_by_cell, release_fraction
-from systema.world import World
+from systema.c_chemistry.chemistry import Mixture
+from systema.connections.coupling import CoupledSimulator
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.connections.surface_coupling import exposed_face_area_by_cell, release_fraction
+from systema.w_world.world import World
 
 
 def make_surface_sim(*, hot=True, oxygen=.3, flux=5., emission=None, heat_fraction=.3):

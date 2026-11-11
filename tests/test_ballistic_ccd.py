@@ -3,11 +3,11 @@
 import copy
 import numpy as np
 import pytest
-from systema.mechanics import Mechanics,Body
-from systema.continuous_collisions import sphere_pair_toi,flat_ground_toi
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import TransactionFailure
+from systema.k_mechanics.mechanics import Mechanics,Body
+from systema.k_mechanics.continuous_collisions import sphere_pair_toi,flat_ground_toi
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import TransactionFailure
 
 
 def moving_pair():

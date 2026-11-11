@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Multi-step copy-on-write world survives shared finite carbon, snow, soil."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import closed_budgets
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import closed_budgets
 
 w=World(55);w.enable_terrain(amplitude_m=.2)
 sim=CoupledSimulator(w)

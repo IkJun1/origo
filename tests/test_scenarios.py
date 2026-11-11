@@ -1,5 +1,5 @@
 import pytest
-from systema.experiments import run_all
+from systema.i_integration.experiments import run_all
 
 def test_all_ten_scenarios():
     r=run_all()

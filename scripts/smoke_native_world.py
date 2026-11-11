@@ -2,8 +2,8 @@
 """Run actual PyChrono as the authoritative World stepper (no mocks)."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 from systema.vec import v3
 
 

@@ -2,10 +2,10 @@
 import copy
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body,Contact
-from systema.materials import get_material
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body,Contact
+from systema.m_matter.materials import get_material
 
 
 def make():

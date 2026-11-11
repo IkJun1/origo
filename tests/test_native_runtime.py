@@ -1,12 +1,12 @@
 """Authoritative clock/topology contract tests (no claim of native Chrono fidelity)."""
 import numpy as np
 import pytest
-from systema.mechanics import Body, DistanceJoint
-from systema.world import World
+from systema.k_mechanics.mechanics import Body, DistanceJoint
+from systema.w_world.world import World
 from systema.vec import v3
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
-from systema.engines import MissingBackend
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.engines import MissingBackend
 
 
 class ContractBackend:

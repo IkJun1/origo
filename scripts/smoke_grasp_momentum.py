@@ -2,8 +2,8 @@
 """3D torque audit for a genuinely central two-body spring-dashpot."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 w=World(8);w.mechanics.gravity[:]=0;w.mechanics.ground_z=-100
 a=w.add_body(Body('a',(64,64,3),radius=.2,mass=10.))

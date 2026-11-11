@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Real CPU force-driven animal-body and organism state coupling."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 world=World(87);world.enable_terrain(amplitude_m=.2)
 sim=CoupledSimulator(world)

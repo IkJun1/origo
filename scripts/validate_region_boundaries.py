@@ -13,14 +13,14 @@ from pathlib import Path
 
 import numpy as np
 
-from systema.active_region_fields import exchange_active_region_fields
-from systema.ecohydrology import SoilWaterGrid
-from systema.field_solvers import HeatField3D
-from systema.gas_transport import GasSpeciesField3D
-from systema.gas_boundary_transport import exchange_gas_region_boundaries
-from systema.fluids import SurfaceWater
-from systema.heat_boundary_transport import exchange_heat_region_boundaries
-from systema.soil_boundary_transport import exchange_soil_region_boundaries
+from systema.w_world.active_region_fields import exchange_active_region_fields
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.w_world.gas_boundary_transport import exchange_gas_region_boundaries
+from systema.f_fluids.fluids import SurfaceWater
+from systema.w_world.heat_boundary_transport import exchange_heat_region_boundaries
+from systema.w_world.soil_boundary_transport import exchange_soil_region_boundaries
 
 
 def heat(temp: float, shape=(1,1,1), k=1.) -> HeatField3D:

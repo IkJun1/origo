@@ -2,9 +2,9 @@
 """Large occupied voxel solid uses 3D grid traversal without fake sphere."""
 import json
 import numpy as np
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.voxel_vision import cast_voxel_rays
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.voxel_vision import cast_voxel_rays
 
 solid=VoxelSolid.block((15,15,.1),.1,'wood')
 body=Body('large',(0,0,1),material='wood',radius=20.)

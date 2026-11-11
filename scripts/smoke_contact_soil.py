@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A real falling rigid body impacts real soft ground and moves finite soil."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
 
 w=World(7);w.enable_terrain(amplitude_m=0.)
 sim=CoupledSimulator(w)

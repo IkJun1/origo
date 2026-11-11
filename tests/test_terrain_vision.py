@@ -1,11 +1,11 @@
 """Camera uses exactly the authoritative World terrain, never an invented flat sensor floor."""
 import numpy as np
 import pytest
-from systema.terrain import TerrainHeightfield
-from systema.optics import Camera
-from systema.world import World
-from systema.mechanics import Body
-from systema.interfaces import BodyPort
+from systema.w_world.terrain import TerrainHeightfield
+from systema.o_optics.optics import Camera
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.i_integration.interfaces import BodyPort
 
 
 def test_batch_terrain_queries_match_scalar_global_lattice():

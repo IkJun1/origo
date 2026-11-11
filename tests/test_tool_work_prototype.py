@@ -1,10 +1,10 @@
 """World tool interaction changes actual geometry, mass, RGB and audio."""
 import pytest
 import numpy as np
-from systema.prototype import create_living_prototype
-from systema.tool_work_prototype import workpiece_face_point,run_tool_work
-from systema.voxel_contacts import exposed_voxel_surface_point
-from systema.coupling import CoupledSimulator
+from systema.i_integration.prototype import create_living_prototype
+from systema.i_integration.demos.tool_work_prototype import workpiece_face_point,run_tool_work
+from systema.k_mechanics.voxel_contacts import exposed_voxel_surface_point
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_tool_point_is_on_actual_exposed_workpiece_face():

@@ -2,8 +2,8 @@
 import math
 import pytest
 
-from systema.regional_flux import RegionalFluxLedger
-from systema.region_transport import schedule_passive_diffusion
+from systema.w_world.regional_flux import RegionalFluxLedger
+from systema.w_world.region_transport import schedule_passive_diffusion
 
 
 def test_two_compartments_fick_flux_and_committed_conservation():

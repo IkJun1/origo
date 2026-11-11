@@ -2,9 +2,9 @@
 import copy
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import closed_budgets
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import closed_budgets
 
 
 def make():

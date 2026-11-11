@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fast sphere cannot cross a thin fixed sphere without a TOI collision."""
 import json
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
 
 w=World(78,mechanics='cpu');w.mechanics.gravity[:]=0.   # ballistic CCD is a CPU-only path
 w.mechanics.ground_z=-100.

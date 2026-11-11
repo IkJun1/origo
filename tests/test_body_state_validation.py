@@ -1,8 +1,8 @@
 """K01: corrupt dynamic state must fail before entering a solver or snapshot restore."""
 import math
 import pytest
-from systema.mechanics import Body
-from systema.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 
 @pytest.mark.parametrize("field,value", [
     ("position",(0.,math.nan,0.)),

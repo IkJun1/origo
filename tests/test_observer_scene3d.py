@@ -7,10 +7,10 @@ from http.client import HTTPConnection
 import numpy as np
 import pytest
 
-from systema.observer_scene import observer_scene
-from systema.observer_page import PAGE
-from systema.prototype import create_living_prototype
-from systema.server import ObserverServer
+from systema.i_integration.observer_scene import observer_scene
+from systema.i_integration.observer_page import PAGE
+from systema.i_integration.prototype import create_living_prototype
+from systema.i_integration.server import ObserverServer
 
 
 def call(port, method, path, payload=None):
@@ -68,7 +68,7 @@ def test_true_voxel_geometry_and_material_colors_are_in_scene():
 
 
 def test_removed_voxels_update_scene_even_without_time_step():
-    from systema.tool_work_prototype import workpiece_face_point
+    from systema.i_integration.demos.tool_work_prototype import workpiece_face_point
     sim=create_living_prototype(22)
     initial=next(x for x in observer_scene(sim)['bodies'] if x['id']=='log')
     removed=sim.world.engrave('log',workpiece_face_point(sim.world.geometry['log']),

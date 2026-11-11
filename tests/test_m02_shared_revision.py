@@ -2,15 +2,15 @@
 import numpy as np
 import pytest
 
-from systema.coupling import CoupledSimulator
-from systema.dynamic_fem import DynamicTetSolid
-from systema.fem import TetModel
-from systema.geometry import VoxelSolid
-from systema.interfaces import BodyPort
-from systema.mechanics import Body
-from systema.observer_scene import observer_scene
-from systema.optics import Camera
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.s_solids.dynamic_fem import DynamicTetSolid
+from systema.s_solids.fem import TetModel
+from systema.m_matter.geometry import VoxelSolid
+from systema.i_integration.interfaces import BodyPort
+from systema.k_mechanics.mechanics import Body
+from systema.i_integration.observer_scene import observer_scene
+from systema.o_optics.optics import Camera
+from systema.w_world.world import World
 
 
 def plank_world():

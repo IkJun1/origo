@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Real 3D opaque collider blocks direct sunlight, reduces plant carbon uptake."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
 
 w=World(94);w.enable_terrain(amplitude_m=0.)
 sim=CoupledSimulator(w)

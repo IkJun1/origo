@@ -7,11 +7,11 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema import chrono_accumulator
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
+from systema.k_mechanics import chrono_accumulator
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 DT = 1e-3
 

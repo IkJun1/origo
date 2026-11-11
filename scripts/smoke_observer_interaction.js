@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-const py = fs.readFileSync("src/systema/observer_page.py", "utf8");
+const py = fs.readFileSync("src/systema/i_integration/observer_page.py", "utf8");
 const html = py.split("PAGE = r'''")[1]?.split("'''")[0];
 assert.ok(html && html.includes("<script>"), "observer HTML not found");
 const source = html.split("<script>")[1].split("</script>")[0];

@@ -1,7 +1,7 @@
 """A single scene exercises the actual connected 3D world and carbon owners."""
 import importlib.util
 from pathlib import Path
-from systema.coupling import CoupledSimulator
+from systema.connections.coupling import CoupledSimulator
 
 
 def get_benchmark():
@@ -27,7 +27,7 @@ def test_living_world_has_no_second_hidden_biomass_inventory():
     sim=get_benchmark().make_world()
     stock=sim.local_plants.plants['grain'].carbon_kg
     body=sim.world.mechanics.bodies['plant:grain']
-    from systema.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
+    from systema.g_ecology.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
     assert body.mass*DRY_BIOMASS_CARBON_FRACTION==stock
     # If we counted this static collider as a second independent biological
     # inventory, world carbon would double count the same one individual.

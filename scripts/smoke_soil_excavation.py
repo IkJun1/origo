@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tool work cuts actual finite terrain, whose material reappears as debris."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 w=World(7);w.enable_terrain(amplitude_m=.3)
 sim=CoupledSimulator(w)

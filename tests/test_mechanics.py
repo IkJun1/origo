@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from systema.mechanics import Body,Mechanics,DistanceJoint
+from systema.k_mechanics.mechanics import Body,Mechanics,DistanceJoint
 from systema.vec import v3
 from systema.units import G
 

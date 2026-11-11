@@ -1,11 +1,11 @@
 from __future__ import annotations
 import argparse,json,time,platform
 from pathlib import Path
-from .scene import create_demo
-from .world import World,DAY
-from .optics import Camera
-from .mechanics import Body
-from .vec import v3
+from systema.i_integration.scene import create_demo
+from systema.w_world.world import World,DAY
+from systema.o_optics.optics import Camera
+from systema.k_mechanics.mechanics import Body
+from systema.vec import v3
 
 def main(argv=None):
     ap=argparse.ArgumentParser(description='Human Simulation / System A runnable reference')
@@ -97,27 +97,27 @@ def main(argv=None):
         (folder/'report.json').write_text(json.dumps(rep,indent=2),encoding='utf-8')
         print(json.dumps(rep,ensure_ascii=False,indent=2))
     elif args.cmd=='export-glb':
-        from .visualize import export_glb
+        from systema.i_integration.visualize import export_glb
         sim=create_demo();print(export_glb(sim.world,args.out))
     elif args.cmd=='serve':
-        from .server import ObserverServer
+        from systema.i_integration.server import ObserverServer
         ObserverServer(port=args.port,scene=args.scene).serve()
     elif args.cmd=='living-demo':
-        from .prototype import run_prototype_experiment
+        from systema.i_integration.prototype import run_prototype_experiment
         report=run_prototype_experiment(args.out,seed=args.seed,steps=args.steps,
                                         dt=args.dt,export_mesh=args.export_glb)
         print(json.dumps({k:report[k] for k in ('kind','seed','steps','dt_s',
                            'water_error_m3','carbon_error_kg','files')},indent=2))
     elif args.cmd=='living-agent-demo':
-        from .living_agent_demo import run_agent_probe
+        from systema.i_integration.demos.living_agent_demo import run_agent_probe
         print(json.dumps(run_agent_probe(args.out,steps=args.steps,dt=args.dt,
                                          agent_script=args.agent_script),indent=2))
     elif args.cmd=='tool-demo':
-        from .tool_work_prototype import run_tool_work
+        from systema.i_integration.demos.tool_work_prototype import run_tool_work
         print(json.dumps(run_tool_work(args.out,steps=args.steps,
                                        work_j=args.work_j),indent=2))
     elif args.cmd=='timeline-demo':
-        from .prototype_timeline import PrototypeTimeline
+        from systema.i_integration.prototype_timeline import PrototypeTimeline
         timeline=PrototypeTimeline()
         timeline.apply('goal',{'animal_id':'deer_1','target_xy':[66.,65.]})
         timeline.apply('force',{'id':'stone','force':[0.,50.,30.]})
@@ -132,15 +132,15 @@ def main(argv=None):
                                    indent=2,allow_nan=False),encoding='utf-8')
         print(json.dumps(verified,indent=2))
     elif args.cmd=='living-gripper-demo':
-        from .living_gripper_demo import run_living_gripper
+        from systema.i_integration.demos.living_gripper_demo import run_living_gripper
         print(json.dumps(run_living_gripper(args.out,steps=args.steps,dt=args.dt),
                          indent=2))
     elif args.cmd=='cooperative-grip-demo':
-        from .cooperative_gripper import run_cooperative_grip
+        from systema.i_integration.demos.cooperative_gripper import run_cooperative_grip
         print(json.dumps(run_cooperative_grip(steps=args.steps,dt=args.dt),
                          indent=2))
     elif args.cmd=='physics-audit':
-        from .physics_audit import run_physics_audit
+        from systema.i_integration.physics_audit import run_physics_audit
         report=run_physics_audit(args.out,seed=args.seed,include_subprocess=not args.no_agent)
         print(json.dumps(report,indent=2))
     elif args.cmd=='benchmark':
@@ -159,44 +159,44 @@ def main(argv=None):
         f.write_text(json.dumps(rep,indent=2),encoding='utf-8')
         print(json.dumps(rep,indent=2))
     elif args.cmd=='scenarios':
-        from .experiments import run_all
+        from systema.i_integration.experiments import run_all
         rep=run_all();p=Path(args.out);p.parent.mkdir(parents=True,exist_ok=True)
         p.write_text(json.dumps(rep,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(rep,ensure_ascii=False,indent=2))
     elif args.cmd=='advanced-demo':
-        from .advanced_demo import run
+        from systema.i_integration.demos.advanced_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='shape-demo':
-        from .shape_demo import run
+        from systema.i_integration.demos.shape_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='surface-demo':
-        from .surface_demo import run
+        from systema.i_integration.demos.surface_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='mixture-demo':
-        from .mixture_demo import run
+        from systema.i_integration.demos.mixture_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='reactive-energy-demo':
-        from .reactive_energy_demo import run
+        from systema.i_integration.demos.reactive_energy_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='thermochemical-demo':
-        from .thermochemical_demo import run
+        from systema.i_integration.demos.thermochemical_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='retirement-demo':
-        from .retirement_demo import run
+        from systema.i_integration.demos.retirement_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='retired-gas-demo':
-        from .retired_gas_demo import run
+        from systema.i_integration.demos.retired_gas_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='composite-demo':
-        from .composite_demo import run
+        from systema.i_integration.demos.composite_demo import run
         print(json.dumps(run(args.out),ensure_ascii=False,indent=2))
     elif args.cmd=='export-engine':
-        from .mesh_interchange import export_engine_scene
+        from systema.m_matter.mesh_interchange import export_engine_scene
         print(export_engine_scene(create_demo().world,args.out))
     elif args.cmd=='agent-demo':
         import sys
-        from .agent_boundary import AgentProcess, observe_and_act
-        from .interfaces import BodyPort
+        from systema.i_integration.agent_boundary import AgentProcess, observe_and_act
+        from systema.i_integration.interfaces import BodyPort
         if not 1<=args.steps<=100000:raise ValueError('steps must be 1..100000')
         w=World(seed=17)
         w.add_body(Body('agent_body',v3(64,64,2),radius=.25,mass=70.,material='flesh'))

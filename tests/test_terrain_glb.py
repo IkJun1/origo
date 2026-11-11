@@ -1,16 +1,16 @@
 """GLB visualization of the actual sampled World ground and occupied materials."""
 import numpy as np
 import pytest
-from systema.terrain import TerrainHeightfield
-from systema.world import World
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
-from systema.materials import get_material
+from systema.w_world.terrain import TerrainHeightfield
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import get_material
 
 
 def test_terrain_mesh_vertices_sample_exact_world_height():
     pytest.importorskip('trimesh')
-    from systema.visualize import build_terrain_visual_mesh
+    from systema.i_integration.visualize import build_terrain_visual_mesh
     t=TerrainHeightfield(15,cell_m=16,amplitude_m=3)
     mesh=build_terrain_visual_mesh(t,(64.,64.),8.,resolution_m=2.)
     assert mesh.vertices.shape==(81,3)
@@ -22,7 +22,7 @@ def test_terrain_mesh_vertices_sample_exact_world_height():
 
 def test_terrain_export_uses_ground_mesh_not_flat_box(tmp_path):
     trimesh=pytest.importorskip('trimesh')
-    from systema.visualize import export_glb
+    from systema.i_integration.visualize import export_glb
     w=World(18)
     w.enable_terrain(cell_m=10.,amplitude_m=3.)
     out=tmp_path/'terrain.glb'
@@ -40,7 +40,7 @@ def test_terrain_export_uses_ground_mesh_not_flat_box(tmp_path):
 
 def test_heterogeneous_voxel_materials_keep_distinct_glb_face_colors(tmp_path):
     trimesh=pytest.importorskip('trimesh')
-    from systema.visualize import export_glb
+    from systema.i_integration.visualize import export_glb
     g=np.empty((2,1,1),dtype=object)
     g[0,0,0]='wood'
     g[1,0,0]='granite'
@@ -60,7 +60,7 @@ def test_heterogeneous_voxel_materials_keep_distinct_glb_face_colors(tmp_path):
 
 def test_glb_terrain_rejects_unbounded_visual_grid():
     pytest.importorskip('trimesh')
-    from systema.visualize import build_terrain_visual_mesh
+    from systema.i_integration.visualize import build_terrain_visual_mesh
     t=TerrainHeightfield(3)
     with pytest.raises(ValueError,match='exceeds'):
         build_terrain_visual_mesh(t,(0,0),200,resolution_m=.1)

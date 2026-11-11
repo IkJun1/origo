@@ -5,11 +5,11 @@ This is not a native collision/soil erosion/vegetation growth validation.
 import math
 import numpy as np
 import pytest
-from systema.terrain import TerrainHeightfield
-from systema.world import World, REGION_SIZE
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
+from systema.w_world.terrain import TerrainHeightfield
+from systema.w_world.world import World, REGION_SIZE
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_global_lattice_has_continuous_height_and_normal_at_region_boundaries():
@@ -89,7 +89,7 @@ def test_ground_legacy_default_unchanged_and_native_terrain_fails_closed():
     assert w.surface_at(1.,2.).height_m==0.
     assert w.mechanics.terrain_sampler is None
     w.enable_terrain()
-    from systema.engines import MissingBackend
+    from systema.k_mechanics.engines import MissingBackend
     with pytest.raises(MissingBackend,match='does not implement terrain'):
         w.use_native_mechanics('chrono',factory=lambda world:object())
     assert w.mechanics_backend=='cpu'

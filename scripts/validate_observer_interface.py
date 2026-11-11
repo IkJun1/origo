@@ -9,10 +9,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from systema.explorer import ensure_explorer,AVATAR_ID
-from systema.nature_showcase import create_nature_showcase
-from systema.observer_scene import observer_scene
-from systema.prototype_timeline import PrototypeTimeline
+from systema.i_integration.explorer import ensure_explorer,AVATAR_ID
+from systema.i_integration.demos.nature_showcase import create_nature_showcase
+from systema.i_integration.observer_scene import observer_scene
+from systema.i_integration.prototype_timeline import PrototypeTimeline
 
 
 def main():

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Cross-batch conservative terrain water -> soil -> individual plants."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 world=World(74)
 world.enable_terrain(cell_m=32.,amplitude_m=1.5)

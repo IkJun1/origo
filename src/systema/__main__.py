@@ -1,2 +1,2 @@
-from .cli import main
+from systema.cli import main
 main()

@@ -1,12 +1,12 @@
 """Physical surface actuation on actual material voxels through BodyPort."""
 import numpy as np
 import pytest
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.world import World
-from systema.interfaces import BodyPort
-from systema.voxel_contacts import exposed_voxel_surface_point
-from systema.agent_boundary import apply_action
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
+from systema.i_integration.interfaces import BodyPort
+from systema.k_mechanics.voxel_contacts import exposed_voxel_surface_point
+from systema.i_integration.agent_boundary import apply_action
 
 
 def make():

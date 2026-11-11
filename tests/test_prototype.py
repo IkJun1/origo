@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from systema.prototype import (create_living_prototype, prototype_camera,
+from systema.i_integration.prototype import (create_living_prototype, prototype_camera,
                                 prototype_state,run_prototype_experiment)
-from systema.transaction import closed_budgets
-from systema.coupling import CoupledSimulator
+from systema.connections.transaction import closed_budgets
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_default_prototype_has_one_physically_consistent_living_world():

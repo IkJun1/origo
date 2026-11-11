@@ -1,5 +1,5 @@
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 def test_world_load_previous_version_without_new_fields():
     w=World(100)

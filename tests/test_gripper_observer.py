@@ -3,7 +3,7 @@ import json
 import threading
 from http.client import HTTPConnection
 import pytest
-from systema.server import ObserverServer
+from systema.i_integration.server import ObserverServer
 
 
 def call(port,method,path,payload=None):

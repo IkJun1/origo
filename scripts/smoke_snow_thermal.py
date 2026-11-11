@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Measured body sensible heat pays for finite snowmelt and actual runoff."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.transaction import closed_budgets
-from systema.snow_thermal import MELT_J_PER_M3
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.connections.transaction import closed_budgets
+from systema.t_thermal.snow_thermal import MELT_J_PER_M3
 
 w=World(64);w.enable_terrain(amplitude_m=0.)
 sim=CoupledSimulator(w)

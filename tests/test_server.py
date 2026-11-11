@@ -1,6 +1,6 @@
 from urllib.request import urlopen,Request
 import json,threading
-from systema.server import ObserverServer
+from systema.i_integration.server import ObserverServer
 
 def test_local_observer_http_smoke():
     s=ObserverServer(port=0)

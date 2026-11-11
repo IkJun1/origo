@@ -6,8 +6,8 @@ import math
 
 import numpy as np
 
-from systema.field_solvers import HeatField3D
-from systema.radiative_heat import (
+from systema.t_thermal.heat_field import HeatField3D
+from systema.t_thermal.radiative_heat import (
     RadiativePatchLink,STEFAN_BOLTZMANN_W_M2_K4,
     exchange_radiative_patch_heat)
 

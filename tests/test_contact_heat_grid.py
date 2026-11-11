@@ -4,11 +4,11 @@ import math
 import numpy as np
 import pytest
 
-from systema.coupling import CoupledSimulator
-from systema.field_solvers import HeatField3D
-from systema.mechanics import Body
-from systema.transaction import TransactionFailure
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.t_thermal.heat_field import HeatField3D
+from systema.k_mechanics.mechanics import Body
+from systema.connections.transaction import TransactionFailure
+from systema.w_world.world import World
 
 
 def scene(*,body_share=None,grid_share=.5,origin=(63.,63.,-1.)):

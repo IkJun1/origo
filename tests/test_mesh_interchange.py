@@ -1,9 +1,9 @@
 import json,hashlib
 import pytest
-from systema.world import World
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.mesh_interchange import export_engine_scene
+from systema.w_world.world import World
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.mesh_interchange import export_engine_scene
 
 
 def test_external_collision_mesh_export_and_manifest(tmp_path):

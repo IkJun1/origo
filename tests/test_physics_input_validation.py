@@ -5,9 +5,9 @@ import math
 import numpy as np
 import pytest
 
-from systema.chemistry import Mixture, Reactor
-from systema.fluids import SurfaceWater
-from systema.scene import create_demo
+from systema.c_chemistry.chemistry import Mixture, Reactor
+from systema.f_fluids.fluids import SurfaceWater
+from systema.i_integration.scene import create_demo
 
 
 @pytest.mark.parametrize('dt', [math.nan, math.inf, -math.inf, -1., 0., True, np.bool_(False)])

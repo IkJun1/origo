@@ -1,12 +1,12 @@
 """Mounted first-person RGB does not expose body/world truth to System C."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.interfaces import BodyPort
-from systema.body_sensors import mounted_camera
-from systema.agent_boundary import encode_frame
-from systema.living_agent_demo import create_agent_prototype,run_agent_probe
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.i_integration.interfaces import BodyPort
+from systema.o_optics.body_sensors import mounted_camera
+from systema.i_integration.agent_boundary import encode_frame
+from systema.i_integration.demos.living_agent_demo import create_agent_prototype,run_agent_probe
 
 
 def test_mounted_camera_is_relative_to_body_rotation_and_motion():

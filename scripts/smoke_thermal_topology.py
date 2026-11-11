@@ -2,11 +2,11 @@
 """Mechanical shape split and independent thermal/mixture owner bookkeeping."""
 import json
 import numpy as np
-from systema.world import World
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
-from systema.chemistry import Mixture
+from systema.w_world.world import World
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
+from systema.c_chemistry.chemistry import Mixture
 
 world=World(7)
 world.mechanics.ground_z=-100.

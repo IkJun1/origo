@@ -12,13 +12,13 @@ from pathlib import Path
 
 import numpy as np
 
-from systema.active_region_runtime import ActiveRegionFieldWorld
-from systema.ecohydrology import SoilWaterGrid
-from systema.field_solvers import HeatField3D
-from systema.fluids import SurfaceWater
-from systema.gas_transport import GasSpeciesField3D
-from systema.mechanics import Body
-from systema.world import World, REGION_SIZE
+from systema.w_world.active_region_runtime import ActiveRegionFieldWorld
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.fluids import SurfaceWater
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World, REGION_SIZE
 
 
 def demo(output: Path, *, local_transport: bool = False) -> dict:

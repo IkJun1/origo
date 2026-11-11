@@ -3,8 +3,8 @@
 import json,sys,traceback
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from systema.engines import backend_status,ChronoSpheres,NewtonSpheres
-from systema.mechanics import Body
+from systema.k_mechanics.engines import backend_status,ChronoSpheres,NewtonSpheres
+from systema.k_mechanics.mechanics import Body
 from systema.vec import v3
 status=backend_status();results={'installed':status,'smoke':{}}
 for key,cls in [('chrono',ChronoSpheres),('newton',NewtonSpheres)]:

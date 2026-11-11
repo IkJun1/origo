@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Actual World.emit mapped to a 3D pressure impulse and source energy."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.acoustic_wave import AcousticWaveField3D
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.a_acoustics.acoustic_wave import AcousticWaveField3D
 
 world=World()
 sim=CoupledSimulator(world)

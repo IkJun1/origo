@@ -1,9 +1,9 @@
 """3D reflective acoustic finite volume, energy, CFL, snapshots and coupling."""
 import numpy as np
 import pytest
-from systema.acoustic_wave import AcousticWaveField3D
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.a_acoustics.acoustic_wave import AcousticWaveField3D
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 
 def pulse():

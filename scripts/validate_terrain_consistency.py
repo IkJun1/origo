@@ -10,11 +10,11 @@ import math
 from pathlib import Path
 
 import numpy as np
-from systema.coupling import CoupledSimulator
-from systema.materials import get_material
-from systema.mechanics import Body
-from systema.optics import Camera
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.m_matter.materials import get_material
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.optics import Camera
+from systema.w_world.world import World
 
 
 def check(name, value, limit, **extra):

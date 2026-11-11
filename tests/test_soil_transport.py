@@ -2,9 +2,9 @@
 import copy
 import numpy as np
 import pytest
-from systema.ecohydrology import SoilWaterGrid
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_point_source_spreads_without_water_or_capacity_loss():

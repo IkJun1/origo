@@ -1,6 +1,6 @@
 import pytest
-from systema.regional_flux import RegionalFluxLedger
-from systema.world import World
+from systema.w_world.regional_flux import RegionalFluxLedger
+from systema.w_world.world import World
 
 def test_conservative_regional_water_and_carbon():
     q=RegionalFluxLedger()

@@ -2,10 +2,10 @@
 import json
 import math
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.fluids import SurfaceWater
-from systema.stage_diagnostics import CouplingStageError, capture_stage_metrics
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.f_fluids.fluids import SurfaceWater
+from systema.connections.stage_diagnostics import CouplingStageError, capture_stage_metrics
 
 
 def test_trace_has_named_stages_and_finite_distinct_owners():
@@ -87,7 +87,7 @@ def test_trace_rejects_invalid_ring_limit():
 
 
 def test_rigid_state_nonfinite_detected_before_commit():
-    from systema.mechanics import Body
+    from systema.k_mechanics.mechanics import Body
     sim=CoupledSimulator(World())
     b=sim.world.add_body(Body('b',[2,2,2]))
     b.velocity[0]=float('nan')

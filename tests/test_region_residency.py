@@ -5,13 +5,13 @@ import math
 import numpy as np
 import pytest
 
-from systema.active_region_runtime import ActiveRegionFieldWorld
-from systema.ecohydrology import SoilWaterGrid
-from systema.field_solvers import HeatField3D
-from systema.fluids import SurfaceWater
-from systema.gas_transport import GasSpeciesField3D
-from systema.region_residency import PagedRegionFieldWorld
-from systema.world import World
+from systema.w_world.active_region_runtime import ActiveRegionFieldWorld
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.fluids import SurfaceWater
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.w_world.region_residency import PagedRegionFieldWorld
+from systema.w_world.world import World
 
 
 def make_runtime(*, gas=True, size=(3,2)):
@@ -340,7 +340,7 @@ def test_zero_flux_culling_checkpoint_replay_and_50_ticks(tmp_path):
 
 
 def test_focus_policy_uses_real_128m_world_coordinates_and_preserves_owner_bytes():
-    from systema.world import REGION_SIZE
+    from systema.w_world.world import REGION_SIZE
     original=make_runtime(size=(4,3))
     pager=PagedRegionFieldWorld(
         ActiveRegionFieldWorld.from_dict(original.to_dict()))
@@ -368,8 +368,8 @@ def test_focus_policy_uses_real_128m_world_coordinates_and_preserves_owner_bytes
 
 
 def test_physical_body_position_protects_occupied_region_from_unload():
-    from systema.mechanics import Body
-    from systema.world import REGION_SIZE
+    from systema.k_mechanics.mechanics import Body
+    from systema.w_world.world import REGION_SIZE
     runtime=make_runtime(size=(3,2))
     runtime.world.add_body(
         Body('free-body',(2*REGION_SIZE+1.,1*REGION_SIZE+1.,4.)))
@@ -386,7 +386,7 @@ def test_physical_body_position_protects_occupied_region_from_unload():
 
 
 def test_focus_change_across_time_preserves_reference_physics_and_replay():
-    from systema.world import REGION_SIZE
+    from systema.w_world.world import REGION_SIZE
     reference=make_runtime(size=(4,3))
     pager=PagedRegionFieldWorld(
         ActiveRegionFieldWorld.from_dict(reference.to_dict()))
@@ -422,8 +422,8 @@ def test_invalid_focus_or_radius_does_not_create_region_or_move_clock():
 
 
 def test_manual_unload_of_region_with_live_physics_body_is_rejected():
-    from systema.mechanics import Body
-    from systema.world import REGION_SIZE
+    from systema.k_mechanics.mechanics import Body
+    from systema.w_world.world import REGION_SIZE
     runtime=make_runtime(size=(2,1))
     runtime.world.add_body(
         Body('region-actor',(REGION_SIZE+1.,2.,10.)))
@@ -437,8 +437,8 @@ def test_manual_unload_of_region_with_live_physics_body_is_rejected():
 
 
 def test_moving_body_crosses_into_archived_region_and_promotes_it_to_active():
-    from systema.mechanics import Body
-    from systema.world import REGION_SIZE
+    from systema.k_mechanics.mechanics import Body
+    from systema.w_world.world import REGION_SIZE
     runtime=make_runtime(size=(2,1))
     runtime.world.add_body(
         Body('moving-probe',(REGION_SIZE-.3,1.,10.),
@@ -458,8 +458,8 @@ def test_moving_body_crosses_into_archived_region_and_promotes_it_to_active():
 
 
 def test_body_in_legacy_archived_tile_must_be_awakened_before_culling():
-    from systema.mechanics import Body
-    from systema.world import REGION_SIZE
+    from systema.k_mechanics.mechanics import Body
+    from systema.w_world.world import REGION_SIZE
     reference=uniform_reference(size=(2,1))
     pager=PagedRegionFieldWorld(
         ActiveRegionFieldWorld.from_dict(reference.to_dict()))

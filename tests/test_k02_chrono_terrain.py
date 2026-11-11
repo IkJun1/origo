@@ -7,10 +7,10 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.mechanics import Body
-from systema.native_terrain import build_terrain_mesh_patch
+from systema.k_mechanics.mechanics import Body
+from systema.k_mechanics.native_terrain import build_terrain_mesh_patch
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 sys_path = __import__('sys').path
 sys_path.insert(0, 'scripts')

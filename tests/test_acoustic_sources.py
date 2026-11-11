@@ -1,9 +1,9 @@
 """World emission -> finite-domain acoustic pressure source exactly once."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.acoustic_wave import AcousticWaveField3D
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.a_acoustics.acoustic_wave import AcousticWaveField3D
 
 
 def make():

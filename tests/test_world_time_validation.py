@@ -3,8 +3,8 @@ import math
 
 import pytest
 
-from systema.world import World
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 
 @pytest.mark.parametrize('method, kwargs', [

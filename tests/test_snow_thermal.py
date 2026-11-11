@@ -1,11 +1,11 @@
 """Actual hot body transfers paid Joules into finite local snowmelt."""
 import copy
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.transaction import closed_budgets
-from systema.snow_thermal import MELT_J_PER_M3
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.connections.transaction import closed_budgets
+from systema.t_thermal.snow_thermal import MELT_J_PER_M3
 
 def scene():
     w=World(51);w.enable_terrain(amplitude_m=0.)
@@ -90,5 +90,5 @@ def test_old_snapshot_without_heat_journal_still_restores():
     sim,snow,node=scene()
     old=snow.to_dict()
     del old['linked_thermal_melt_j']
-    from systema.snowpack import Snowpack2D
+    from systema.f_fluids.snowpack import Snowpack2D
     assert Snowpack2D.from_dict(old).linked_thermal_melt_j==0.

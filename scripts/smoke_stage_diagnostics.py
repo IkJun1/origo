@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Operator-level diagnostic trace under an injected, reproducible failure."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.stage_diagnostics import CouplingStageError
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.stage_diagnostics import CouplingStageError
 
 sim=CoupledSimulator(World())
 sim.enable_stage_trace(max_entries=32,capture_replay=True)

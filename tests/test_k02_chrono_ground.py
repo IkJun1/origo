@@ -6,12 +6,12 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.engines import ChronoCompoundBodies
-from systema.geometry import VoxelSolid
-from systema.materials import get_material
-from systema.mechanics import Body
+from systema.k_mechanics.engines import ChronoCompoundBodies
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import get_material
+from systema.k_mechanics.mechanics import Body
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 
 def hertz_static_overlap(mass, radius, ball, ground):

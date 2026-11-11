@@ -1,9 +1,9 @@
 """External agent body-to-stone manipulation in one running 3D living world."""
 import pytest
-from systema.living_gripper_demo import make_living_gripper_world,run_living_gripper
-from systema.gripper import closest_graspable_surface
-from systema.transaction import closed_budgets
-from systema.coupling import CoupledSimulator
+from systema.i_integration.demos.living_gripper_demo import make_living_gripper_world,run_living_gripper
+from systema.i_integration.gripper import closest_graspable_surface
+from systema.connections.transaction import closed_budgets
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_actor_starts_with_very_near_real_rock_contact_not_target_id():
@@ -32,7 +32,7 @@ def test_ecological_world_gripper_moves_rock_and_preserves_all_known_budgets(tmp
 
 
 def test_original_living_world_is_unchanged_by_optional_gripper_setup():
-    from systema.prototype import create_living_prototype
+    from systema.i_integration.prototype import create_living_prototype
     original=create_living_prototype(9)
     augmented=make_living_gripper_world(9)
     assert original.world.mechanics.bodies.keys()<=augmented.world.mechanics.bodies.keys()

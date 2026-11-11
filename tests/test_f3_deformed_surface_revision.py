@@ -1,10 +1,10 @@
 import numpy as np
 # CPU baseline file: CPU deformable surface and paired impulse; Chrono counterparts are the tests/test_k0*_chrono_*.py files.
 import pytest
-from systema.dynamic_fem import DynamicTetSolid
-from systema.fem import TetModel
-from systema.world import World
-from systema.mechanics import Body
+from systema.s_solids.dynamic_fem import DynamicTetSolid
+from systema.s_solids.fem import TetModel
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 
 def test_deformed_surface_impulse_momentum_and_rejection():
@@ -38,9 +38,9 @@ def test_world_rejects_stale_deformable_surface_revision():
     assert world.to_dict()==before
 
 
-from systema.dynamic_fem import DeformedSurface
-from systema.interfaces import BodyPort
-from systema.optics import Camera, cast_triangle_rays
+from systema.s_solids.dynamic_fem import DeformedSurface
+from systema.i_integration.interfaces import BodyPort
+from systema.o_optics.optics import Camera, cast_triangle_rays
 
 
 def free_cube():

@@ -1,10 +1,10 @@
 """Explicit positive grasp dissipation and unresolved release energy owners."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
-from systema.stage_diagnostics import capture_stage_metrics
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.stage_diagnostics import capture_stage_metrics
 
 
 def pair(damping=15.):
@@ -88,6 +88,6 @@ def test_energy_reservoir_rejects_invalid_saved_data():
     w=pair()
     data=w.mechanics.to_dict()
     data['grasp_damping_heat_j']=-1
-    from systema.mechanics import Mechanics
+    from systema.k_mechanics.mechanics import Mechanics
     with pytest.raises(ValueError,match='energy'):
         Mechanics.from_dict(data)

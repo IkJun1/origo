@@ -4,9 +4,9 @@ import pytest
 
 import math
 
-from systema.materials import (CATALOG, DEFAULT_RESTITUTION, FRICTION_PAIRS, RESTITUTION_PAIRS,
+from systema.m_matter.materials import (CATALOG, DEFAULT_RESTITUTION, FRICTION_PAIRS, RESTITUTION_PAIRS,
                                TILT_FRICTION_SOURCE, contact_coefficients, own_contact_values)
-from systema.mechanics import Body, Mechanics
+from systema.k_mechanics.mechanics import Body, Mechanics
 
 
 def test_pair_lookup_is_symmetric_and_marks_provenance():

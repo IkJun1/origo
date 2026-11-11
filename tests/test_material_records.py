@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from systema.materials import (ANISOTROPIC, CATALOG, MOISTURE_SENSITIVE, RECORDS, STATUSES,
+from systema.m_matter.materials import (ANISOTROPIC, CATALOG, MOISTURE_SENSITIVE, RECORDS, STATUSES,
                                UNITS, MaterialRangeError, material_property)
 
 # Plausible magnitude bounds per property in SI; a value outside means a unit slip
@@ -89,7 +89,7 @@ def test_invalid_queries_are_rejected(call):
 
 
 def test_reference_records_agree_with_cited_literature_within_fixed_bands():
-    from systema.materials import REFERENCE_BAND, REFERENCE_SOURCES, REFERENCE_VALUES
+    from systema.m_matter.materials import REFERENCE_BAND, REFERENCE_SOURCES, REFERENCE_VALUES
     assert set(REFERENCE_BAND) == set(REFERENCE_SOURCES)
     count = 0
     for material, values in REFERENCE_VALUES.items():
@@ -105,7 +105,7 @@ def test_reference_records_agree_with_cited_literature_within_fixed_bands():
 
 
 def test_catalog_value_outside_its_reference_band_cannot_be_marked_reference(monkeypatch):
-    from systema import materials
+    from systema.m_matter import materials
     monkeypatch.setitem(materials.REFERENCE_VALUES, 'granite', {'density': 3500.})
     with pytest.raises(ValueError, match='disagrees'):
         materials._catalog_records()

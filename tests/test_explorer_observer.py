@@ -10,12 +10,12 @@ from http.client import HTTPConnection
 import numpy as np
 import pytest
 
-from systema.explorer import AVATAR_ID,ensure_explorer
-from systema.observer_page import PAGE
-from systema.observer_scene import observer_scene
-from systema.prototype import create_living_prototype
-from systema.prototype_timeline import PrototypeTimeline
-from systema.server import ObserverServer
+from systema.i_integration.explorer import AVATAR_ID,ensure_explorer
+from systema.i_integration.observer_page import PAGE
+from systema.i_integration.observer_scene import observer_scene
+from systema.i_integration.prototype import create_living_prototype
+from systema.i_integration.prototype_timeline import PrototypeTimeline
+from systema.i_integration.server import ObserverServer
 
 
 def test_explorer_has_real_mass_and_single_authoritative_body():

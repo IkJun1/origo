@@ -5,8 +5,8 @@ import math
 import numpy as np
 import pytest
 from scipy.linalg import eigh
-from systema.dynamic_fem import DynamicTetSolid
-from systema.fem import TetModel
+from systema.s_solids.dynamic_fem import DynamicTetSolid
+from systema.s_solids.fem import TetModel
 
 
 def cube(*, fixed=False):

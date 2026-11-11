@@ -5,8 +5,8 @@ import random
 import numpy as np
 import pytest
 
-from systema.ecohydrology import SoilWaterGrid
-from systema.soil_boundary_transport import exchange_soil_region_boundaries as exchange
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.w_world.soil_boundary_transport import exchange_soil_region_boundaries as exchange
 
 
 def soil(water, cap=1., diffusivity=.1):

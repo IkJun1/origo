@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """One physical ecosystem with multiple actual plants, animals and objects."""
 import json
-from systema.nature_showcase import create_nature_showcase
-from systema.observer_scene import observer_scene
-from systema.transaction import closed_budgets,check_closed_budgets
+from systema.i_integration.demos.nature_showcase import create_nature_showcase
+from systema.i_integration.observer_scene import observer_scene
+from systema.connections.transaction import closed_budgets,check_closed_budgets
 sim=create_nature_showcase(42)
 before=closed_budgets(sim)
 frame=observer_scene(sim)

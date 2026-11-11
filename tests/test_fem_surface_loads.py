@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from systema.fem import TetModel
+from systema.s_solids.fem import TetModel
 
 
 def test_linear_face_weights_preserve_multiple_forces_and_moments():

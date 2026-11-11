@@ -1,12 +1,12 @@
 """Thermal/geometry topology lifecycle: no orphaned energy or identity."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.chemistry import Mixture
-from systema.thermal import PhaseWater
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.c_chemistry.chemistry import Mixture
+from systema.t_thermal.thermal import PhaseWater
 from systema.vec import v3
 
 

@@ -1,9 +1,9 @@
 """Denser 3D nature scene has real finite carbon and physical object owners."""
 import pytest
-from systema.nature_showcase import PLANTS,create_nature_showcase
-from systema.prototype import create_living_prototype
-from systema.observer_scene import observer_scene
-from systema.transaction import closed_budgets
+from systema.i_integration.demos.nature_showcase import PLANTS,create_nature_showcase
+from systema.i_integration.prototype import create_living_prototype
+from systema.i_integration.observer_scene import observer_scene
+from systema.connections.transaction import closed_budgets
 
 def test_nature_showcase_contains_authoritative_individuals_and_materials():
     sim=create_nature_showcase(31)

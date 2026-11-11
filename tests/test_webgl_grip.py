@@ -3,12 +3,12 @@ import json
 import threading
 from http.client import HTTPConnection
 import numpy as np
-from systema.server import ObserverServer
-from systema.observer_page import PAGE
-from systema.observer_scene import observer_scene
-from systema.living_gripper_demo import make_living_gripper_world
-from systema.interfaces import BodyPort
-from systema.voxel_contacts import rotation_matrix
+from systema.i_integration.server import ObserverServer
+from systema.i_integration.observer_page import PAGE
+from systema.i_integration.observer_scene import observer_scene
+from systema.i_integration.demos.living_gripper_demo import make_living_gripper_world
+from systema.i_integration.interfaces import BodyPort
+from systema.k_mechanics.voxel_contacts import rotation_matrix
 
 
 def test_real_grip_is_reported_as_actual_world_surface_points():

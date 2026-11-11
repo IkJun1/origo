@@ -1,6 +1,6 @@
 """World-level closed passive-region transport and deterministic persistence."""
 import pytest
-from systema.world import World
+from systema.w_world.world import World
 
 
 PARAMS = dict(

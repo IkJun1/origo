@@ -1,9 +1,9 @@
 """Finite plant->animal dietary carbon->atmosphere food-chain budget."""
 import copy
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.animal_physics import DIET_ENERGY_J_PER_KG_C
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.g_ecology.animal_physics import DIET_ENERGY_J_PER_KG_C
 
 
 def make():

@@ -4,15 +4,16 @@ import math
 import numpy as np
 import pytest
 
-from systema.chemistry import Mixture
-from systema.coupling import CoupledSimulator
-from systema.field_solvers import HeatField3D, IncompressibleMAC3D
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.mixture_thermal import mixture_capacity_density
-from systema.reactive_objects import ReactiveObject
-from systema.thermal import PhaseWater
-from systema.world import World
+from systema.c_chemistry.chemistry import Mixture
+from systema.connections.coupling import CoupledSimulator
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.t_thermal.mixture_thermal import mixture_capacity_density
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.t_thermal.thermal import PhaseWater
+from systema.w_world.world import World
 
 
 def retired_sim():

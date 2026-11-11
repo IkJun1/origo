@@ -9,12 +9,12 @@ import argparse
 import json
 import time
 import numpy as np
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.optics import Camera
-from systema.interfaces import BodyPort
-from systema.stage_diagnostics import capture_stage_metrics
-from systema.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.o_optics.optics import Camera
+from systema.i_integration.interfaces import BodyPort
+from systema.connections.stage_diagnostics import capture_stage_metrics
+from systema.g_ecology.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
 
 
 def make_world(seed=49):

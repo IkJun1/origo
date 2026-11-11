@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Run ONLY on a machine where optional engines are installed; nonzero on absence."""
 import argparse,json
-from systema.mechanics import Body
+from systema.k_mechanics.mechanics import Body
 from systema.vec import v3
-from systema.engines import ChronoSpheres,NewtonSpheres
-from systema.external_coupling import CanteraClosedGas
+from systema.k_mechanics.engines import ChronoSpheres,NewtonSpheres
+from systema.connections.external_coupling import CanteraClosedGas
 
 def main():
     ap=argparse.ArgumentParser()

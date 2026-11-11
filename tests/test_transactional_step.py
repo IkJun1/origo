@@ -1,9 +1,9 @@
 """Copy-on-write cross-domain stage simulation with explicit commit ownership."""
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import TransactionFailure
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import TransactionFailure
+from systema.k_mechanics.mechanics import Body
 
 
 def make_system():

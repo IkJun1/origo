@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 import numpy as np
 
-from systema.world import World
-from systema.fem import TetModel
-from systema.dynamic_fem import DynamicTetSolid
+from systema.w_world.world import World
+from systema.s_solids.fem import TetModel
+from systema.s_solids.dynamic_fem import DynamicTetSolid
 
 
 def run():

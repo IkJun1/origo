@@ -1,9 +1,9 @@
 """Complete erosion must not silently orphan coupled material/energy state."""
 import pytest
-from systema.world import World
-from systema.mechanics import Body,Contact
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body,Contact
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
 
 
 def setup(with_thermal=False):

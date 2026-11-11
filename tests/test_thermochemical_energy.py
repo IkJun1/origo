@@ -6,17 +6,18 @@ import math
 import numpy as np
 import pytest
 
-from systema.chemistry import Reaction, Reactor, Mixture
-from systema.energy_reference import (CHEMICAL_POTENTIAL_J_MOL,chemical_energy_moles,
+from systema.c_chemistry.chemistry import Reaction, Reactor, Mixture
+from systema.c_chemistry.energy_reference import (CHEMICAL_POTENTIAL_J_MOL,chemical_energy_moles,
     chemical_energy_gas_field,chemical_energy_parcel,validate_reference_reactions)
-from systema.phase_exchange import exchange_phase_water
-from systema.thermal import ThermalNode, PhaseWater
-from systema.world import World
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
-from systema.reactive_objects import ReactiveObject
-from systema.field_solvers import IncompressibleMAC3D,HeatField3D
+from systema.t_thermal.phase_exchange import exchange_phase_water
+from systema.t_thermal.thermal import ThermalNode, PhaseWater
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.t_thermal.heat_field import HeatField3D
 
 
 def build_chemistry_system(hot=True):
@@ -191,7 +192,7 @@ def test_reactive_object_snapshot_mole_dictionaries_are_independent():
 
 
 def test_thermochemical_demo_reports_closed_energy_and_phase_change(tmp_path):
-    from systema.thermochemical_demo import run
+    from systema.i_integration.demos.thermochemical_demo import run
     report=run(tmp_path/'thermochemical')
     assert abs(report['closed_subsystem_energy_error_j'])<1e-7
     assert abs(report['conversion_error_j'])<1e-7

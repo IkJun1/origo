@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """One opaque voxel stem blocks acoustic rays only where occupied."""
 import json
-from systema.acoustics import Acoustics
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
+from systema.a_acoustics.acoustics import Acoustics
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
 
 a=Acoustics()
 b=Body('stem',(.35,0,1),radius=.8,material='wood')

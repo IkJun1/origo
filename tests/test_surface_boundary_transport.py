@@ -4,8 +4,8 @@ import math
 import numpy as np
 import pytest
 
-from systema.fluids import SurfaceWater
-from systema.surface_boundary_transport import exchange_surface_region_boundaries as exchange
+from systema.f_fluids.fluids import SurfaceWater
+from systema.w_world.surface_boundary_transport import exchange_surface_region_boundaries as exchange
 from systema.units import G
 
 

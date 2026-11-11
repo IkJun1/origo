@@ -2,11 +2,11 @@
 from pathlib import Path
 import numpy as np
 import pytest
-from systema.agent_boundary import validate_action,apply_action,AgentProtocolError
-from systema.interfaces import BodyPort
-from systema.mechanics import Body
-from systema.world import World
-from systema.living_agent_demo import run_agent_probe
+from systema.i_integration.agent_boundary import validate_action,apply_action,AgentProtocolError
+from systema.i_integration.interfaces import BodyPort
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
+from systema.i_integration.demos.living_agent_demo import run_agent_probe
 
 
 def sample_action(**updates):

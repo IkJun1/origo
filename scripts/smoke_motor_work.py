@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """External physical actuation has independently measured energy input."""
 import json
-from systema.world import World
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 w=World(7)
 w.mechanics.ground_z=-100

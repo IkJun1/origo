@@ -1,12 +1,12 @@
 import numpy as np
 import pytest
-from systema.geometry import VoxelSolid
-from systema.reactive_objects import ReactiveObject
-from systema.chemistry import Mixture
-from systema.world import World,DAY
-from systema.disturbances import Disturbance,radial_events
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
+from systema.m_matter.geometry import VoxelSolid
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.c_chemistry.chemistry import Mixture
+from systema.w_world.world import World,DAY
+from systema.w_world.disturbances import Disturbance,radial_events
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_reactive_object_mass_elements_and_geometry():

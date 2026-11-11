@@ -2,7 +2,7 @@
 """Separate process changes body-local motor based on physical spring tension."""
 import json
 from pathlib import Path
-from systema.gripper_demo import run_gripper_demo
+from systema.i_integration.demos.gripper_demo import run_gripper_demo
 
 script=Path('examples/agent_grip_feedback.py')
 result=run_gripper_demo(steps=35,dt=.01,agent_script=script)

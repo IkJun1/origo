@@ -1,9 +1,9 @@
 """Deterministic seasonal weather is connected to finite local owners."""
 import copy
 import pytest
-from systema.world import World,DAY,Region
-from systema.coupling import CoupledSimulator
-from systema.climate_boundary import RegionalClimateBoundary
+from systema.w_world.world import World,DAY,Region
+from systema.connections.coupling import CoupledSimulator
+from systema.g_ecology.climate_boundary import RegionalClimateBoundary
 
 
 def build(seed=23):

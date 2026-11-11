@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from systema.field_solvers import IncompressibleMAC3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
 
 
 def test_passive_transport_closed_mass_and_positive():

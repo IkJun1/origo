@@ -2,9 +2,9 @@
 """3D reflection and propagation of finite-volume sound pressure."""
 import json
 import numpy as np
-from systema.acoustic_wave import AcousticWaveField3D
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.a_acoustics.acoustic_wave import AcousticWaveField3D
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 field=AcousticWaveField3D.still((16,16,16),.5)
 field.add_pressure_pulse((8,8,8),2.)

@@ -2,10 +2,10 @@
 # CPU baseline file: CPU rigid integrator exactness; Chrono counterparts are the tests/test_k0*_chrono_*.py files.
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
 
 
 def free_asymmetric():

@@ -3,9 +3,9 @@ import math
 
 import pytest
 
-from systema.mechanics import Body
-from systema.region_path import trace_region_chord
-from systema.world import REGION_SIZE, World
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.region_path import trace_region_chord
+from systema.w_world.world import REGION_SIZE, World
 
 
 def one_body(seed=701):

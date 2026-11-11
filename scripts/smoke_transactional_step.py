@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A candidate integration step must not corrupt an original simulation."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import TransactionFailure
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import TransactionFailure
 
 world=World(5);world.enable_terrain(amplitude_m=0.3)
 sim=CoupledSimulator(world)

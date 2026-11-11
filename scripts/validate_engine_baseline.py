@@ -10,11 +10,11 @@ import time
 from pathlib import Path
 
 import numpy as np
-from systema.geometry import VoxelSolid
-from systema.materials import contact_coefficients
-from systema.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import contact_coefficients
+from systema.k_mechanics.mechanics import Body
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 DT = 1e-3
 
@@ -116,7 +116,7 @@ def pushed(engine):
 
 
 def spring(engine):
-    from systema.mechanics import DistanceJoint
+    from systema.k_mechanics.mechanics import DistanceJoint
     w = world(engine)
     w.mechanics.gravity[:] = 0.
     w.mechanics.ground_z = -100.

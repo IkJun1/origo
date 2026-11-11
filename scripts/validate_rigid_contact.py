@@ -10,12 +10,12 @@ import math
 from pathlib import Path
 
 import numpy as np
-from systema.geometry import VoxelSolid
-from systema.materials import contact_coefficients
-from systema.mechanics import Body
-from systema.terrain import TerrainSample
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import contact_coefficients
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.terrain import TerrainSample
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 
 def check(name, value, limit, **extra):

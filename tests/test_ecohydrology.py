@@ -1,10 +1,10 @@
 """Closed-bookkeeping soil/vegetation tests, no field calibration claims."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.fluids import SurfaceWater
-from systema.ecohydrology import SoilWaterGrid,IndividualPlant,PlantPopulation
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.f_fluids.fluids import SurfaceWater
+from systema.g_ecology.ecohydrology import SoilWaterGrid,IndividualPlant,PlantPopulation
 
 
 def make_system():

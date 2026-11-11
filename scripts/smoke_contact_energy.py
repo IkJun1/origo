@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Isolated rigid contact pre/post kinetic loss measurement."""
 import json
-from systema.world import World
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 w=World(3)
 w.mechanics.gravity[:]=0

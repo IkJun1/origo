@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Winter snowfall and spring thaw use finite water ownership and real terrain."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import closed_budgets
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import closed_budgets
 
 w=World(26);w.enable_terrain(amplitude_m=.3)
 sim=CoupledSimulator(w)

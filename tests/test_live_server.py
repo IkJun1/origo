@@ -7,7 +7,7 @@ import json
 import threading
 import pytest
 
-from systema.server import ObserverServer
+from systema.i_integration.server import ObserverServer
 
 
 def request(port,method,path,body=None):

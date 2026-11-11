@@ -1,10 +1,10 @@
 """Impulse-only kinetic losses are distinct from numerical energy creation."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body,Mechanics
-from systema.coupling import CoupledSimulator
-from systema.stage_diagnostics import capture_stage_metrics
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body,Mechanics
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.stage_diagnostics import capture_stage_metrics
 
 
 def world_for_ground():

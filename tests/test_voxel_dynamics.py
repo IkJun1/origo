@@ -1,14 +1,14 @@
 """v0.7 geometry-aware contact, mass/inertia updates and legacy fallback."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body, Mechanics
-from systema.geometry import VoxelSolid
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body, Mechanics
+from systema.m_matter.geometry import VoxelSolid
 from systema.vec import v3
-from systema.voxel_contacts import world_centers
-from systema.coupling import CoupledSimulator
-from systema.reactive_objects import ReactiveObject
-from systema.chemistry import Mixture
+from systema.k_mechanics.voxel_contacts import world_centers
+from systema.connections.coupling import CoupledSimulator
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.c_chemistry.chemistry import Mixture
 
 
 def test_voxel_ground_uses_real_floor_not_bounding_sphere():
@@ -136,7 +136,7 @@ def test_fracture_detaches_joints_and_keeps_shape_registered():
     w=World()
     w.add_body(Body('block',v3(2,2,2),material='wood'),VoxelSolid.block([.2,.2,.2],.1,'wood'))
     w.add_body(Body('fixed',v3(3,2,2),static=True))
-    from systema.mechanics import DistanceJoint
+    from systema.k_mechanics.mechanics import DistanceJoint
     w.mechanics.joint(DistanceJoint('block','fixed',1.))
     children=w.fracture('block',(0,0,0),(1,0,0),1e12)
     assert len(children)==2
@@ -174,7 +174,7 @@ def test_rotated_long_voxel_ground_uses_orientation():
 
 
 def test_voxel_buoyancy_displaces_real_volume_not_bounding_sphere():
-    from systema.fluids import SurfaceWater
+    from systema.f_fluids.fluids import SurfaceWater
     from systema.units import G
     w=World()
     w.mechanics.gravity=v3()
@@ -223,7 +223,7 @@ def test_voxel_pair_response_angular_momentum_about_origin():
 
 
 def test_shape_demo_exports_physical_mesh_and_diagnostics(tmp_path):
-    from systema.shape_demo import run
+    from systema.i_integration.demos.shape_demo import run
     from pathlib import Path
     rep=run(tmp_path)
     assert rep['mass_balance_error_kg']<1e-9

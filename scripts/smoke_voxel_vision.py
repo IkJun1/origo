@@ -2,10 +2,10 @@
 """Real RGB ray hits reflect material-bearing voxel occupancy and rotation."""
 import json
 import numpy as np
-from systema.world import World
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.optics import Camera
+from systema.w_world.world import World
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.optics import Camera
 
 w=World(17)
 w.mechanics.ground_z=-100.

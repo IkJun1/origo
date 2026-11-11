@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
-from systema.fluids import SurfaceWater
-from systema.electromagnetism import DCCircuit,electric_force,induced_emf,dipole_field
+from systema.f_fluids.fluids import SurfaceWater
+from systema.e_electromagnetism.electromagnetism import DCCircuit,electric_force,induced_emf,dipole_field
 
 def test_water_mass_and_positivity():
     w=SurfaceWater.flat(8,8,.25)

@@ -2,12 +2,12 @@ from pathlib import Path
 import json
 import numpy as np
 import pytest
-from systema.world import World,DAY
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.ecology import Animal
+from systema.w_world.world import World,DAY
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.g_ecology.ecology import Animal
 from systema.vec import v3
-from systema.scene import create_demo
+from systema.i_integration.scene import create_demo
 from systema.cli import main
 
 def test_lazy_world_time_advances_visited_chunk():
@@ -63,7 +63,7 @@ def test_integrated_demo_and_outputs(tmp_path):
     assert json.loads((tmp_path/'demo'/'report.json').read_text())['integrator_steps']==12
 
 def test_coupled_snapshot_restores_all_physics(tmp_path):
-    from systema.coupling import CoupledSimulator
+    from systema.connections.coupling import CoupledSimulator
     sim=create_demo()
     sim.water_origin_xy=(64.,64.)
     sim.circuit_heat_map={0:'wood'}

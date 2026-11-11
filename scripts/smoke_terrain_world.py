@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Cross-batch CPU terrain, material voxel contact and hydrology smoke."""
 import json
-from systema.world import World
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
 
 w=World(seed=42)
 t=w.enable_terrain(cell_m=32.,amplitude_m=2.)

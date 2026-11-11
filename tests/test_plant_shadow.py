@@ -2,11 +2,11 @@
 import copy
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
-from systema.sunlight import light_factors
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
+from systema.o_optics.sunlight import light_factors
 
 
 def garden():

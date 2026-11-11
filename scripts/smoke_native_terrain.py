@@ -2,8 +2,8 @@
 """Real PyChrono 10.x static terrain mesh collider and World stepping."""
 import json
 import math
-from systema.world import World
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 
 def main():

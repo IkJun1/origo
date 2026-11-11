@@ -12,6 +12,7 @@
 - **엔진은 분야 개발을 시작할 때 후보 중에서 정한다, 라이선스는 허용·약한 카피레프트 기본** (2026-11-11 사용자 결정, 절차·방침은 ARCHITECTURE '엔진 선정 절차'). 이유: 분야들이 맞물려 있어 결합 조건이 보일 때 고르는 편이 정확하고, Chrono에서 문서에 없던 결함 6개가 연결 실험에서만 드러났다. 저장소는 비공개·우리 코드는 MIT라 GPL 의무는 배포 시에만 생기지만 처음부터 피한다. 허용 대안이 약한 분야는 식물 모델(WOFOST=EUPL, L-Py=CeCILL/GPL).
 - **변형체 엔진은 Chrono FEA로 간다** (2026-11-11 사용자 결정). 이유: 검증된 엔진을 직접 만들지 않는다. 강체–FEA 자동 접촉, 암시적 HHT(같은 정확도에서 28배 빠름). `DynamicTetSolid`은 World의 상태 소유자(스냅샷·revision 표면·카메라)로 남고 Chrono가 적분한다(강체와 같은 구조), CPU 적분은 검증 기준선. 비교 실측: 같은 사면체 메쉬 실측(2026-11-11): ① 정적 끝단 처짐 비율 1.0000(같은 선형 사면체), 1 m 외팔보 주기 25.37 ms로 일치 ② Chrono HHT는 주기당 50스텝(dt 5.1e-4 s)으로 진폭 유지 0.779(우리 0.766), 계산 1.1 s 대 우리 30.8 s(28배). Chrono 기본 암시적 Euler는 진동을 크게 감쇠(0.10)하니 HHT 필수 ③ Chrono는 강체–FEA 접촉이 자동(`ChContactSurfaceMesh`): granite 블록(사면체 192개)에 철구가 튀고(반발 0.947, 목표 0.83 — 보정 필요) 절점이 1.4e-6 m 변형. 다만 dt 1e-5 s에서 모의 1 s당 약 775 s(매 스텝 희소 LU) ④ 우리 명시적 풀이는 granite에서 안정 dt 4.5e-6 s이고 접촉이 없다(직접 만들어야 함). 반면 World 소유권·스냅샷·revision 표면·장부 연결은 이미 있다.
 - **Chrono 접촉은 SMC(Hertz)로 간다** (2026-11-11 사용자 결정). 이유: NSC는 미끄럼 접촉이 μ×미끄럼 속도로 뜨고 재료 강성을 쓰지 않는다. SMC는 미끄럼·반발·접촉 시간이 맞고 10 cm급 물체에서 더 빠르다. 정지 마찰이 없어 sleeping으로 막고, dt는 Hertz 접촉 시간으로 자동 선택한다.
+- **코드는 SA-1.0 분야별 폴더** (2026-11-11 사용자 결정): `w_world/`…`i_integration/` 12개 + 분야 연결 `connections/`, 루트에는 `units.py`·`vec.py`·`cli.py`만. 구조는 [ARCHITECTURE](ARCHITECTURE.md) '코드 구조'. `field_solvers.py`는 `t_thermal/heat_field.py`·`e_electromagnetism/electrostatic_field.py`·`f_fluids/mac_fluid.py`로 나눴다.
 - **기본 엔진 선택은 환경 변수** (2026-11-11 사용자 결정): 기본 `chrono`, Chrono 없는 이미지·CI는 `SYSTEMA_MECHANICS=cpu`를 명시, 둘 다 아니면 오류(조용한 CPU 대체 없음).
 - **Chrono 접촉 기록은 C++ 누적기로 만든다** (2026-11-11). 이유: 하위 스텝×접촉마다 Python을 부르면 54개 쌓기에서 6.6배(기존 해석)·1.9배(최소 가산)였고, C++ 누적기는 1.11배. 대가: C++17 컴파일러가 의존성(`cxx-compiler`), 처음 쓸 때 약 2 s 빌드. SWIG `system.this`는 `shared_ptr<ChSystemSMC>*`.
 - **주 역학 엔진은 Chrono로 확정** (2026-11-11 사용자 결정). 이유: 검증된 엔진이 있으면 직접 구현하지 않는다. 강체 운동·접촉·관절은 Chrono가 권위 있게 적분하고, CPU 역학은 기준선·원장·롤백용으로 남긴다. 변형체(`DynamicTetSolid` vs Chrono FEA)는 K03 전에 비교 실험 후 결정. Newton은 독립 구형 실험, Cantera는 독립 반응기, preCICE는 모의 계약 수준. 한 강체를 두 엔진이 동시에 적분하지 않는다.
@@ -94,5 +95,5 @@ SA-1.0 선행 관계(K03←K02, S02←K03)와 Chrono 결정에 따라 바닥 게
 ## 열린 질문 (사용자 결정 필요)
 
 
-- `coupling.py` 분리 리팩터 여부와 시점.
+- `connections/coupling.py`(2,836줄) 분리 여부와 시점(폴더 정리 뒤에도 한 파일).
 - 루트 `MANIFEST_SHA256.json`은 v0.3 이후 갱신되지 않음 → 삭제하거나 릴리스 때만 생성.

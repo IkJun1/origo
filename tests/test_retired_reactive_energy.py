@@ -3,14 +3,15 @@ import copy
 import numpy as np
 import pytest
 
-from systema.chemistry import Mixture
-from systema.coupling import CoupledSimulator
-from systema.field_solvers import HeatField3D, IncompressibleMAC3D
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.reactive_objects import ReactiveObject
-from systema.thermal import PhaseWater
-from systema.world import World
+from systema.c_chemistry.chemistry import Mixture
+from systema.connections.coupling import CoupledSimulator
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.t_thermal.thermal import PhaseWater
+from systema.w_world.world import World
 
 
 def make_depleting_sim():
@@ -131,7 +132,7 @@ def test_auditable_energy_breakdown_after_retirement():
 def test_exactly_exhausted_parcel_dumps_unowned_heat_into_surface_grid():
     # A long, isolated chemistry step drives all the toy WOOD to products.
     # With instantaneous product emission the parcel has zero remaining cv.
-    from systema.chemistry import Mixture
+    from systema.c_chemistry.chemistry import Mixture
     sim = make_depleting_sim()
     sim.reactive_objects['fuel'].condensed = Mixture({'WOOD': .0001})
     sim.reactive_objects['fuel'].gas = Mixture()
@@ -140,7 +141,7 @@ def test_exactly_exhausted_parcel_dumps_unowned_heat_into_surface_grid():
     for cell in np.ndindex(gas.shape):
         gas.deposit('O2', cell, .01)
     # Sync the composition-dependent heat capacity after initialization.
-    from systema.mixture_thermal import mixture_capacity_density
+    from systema.t_thermal.mixture_thermal import mixture_capacity_density
     mixture = sim.mixture_thermal_links[0]
     heat = sim.heat_fields['heat']
     heat.temperature[:] = 830.

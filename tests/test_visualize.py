@@ -1,11 +1,11 @@
 from pathlib import Path
 import math
 import pytest
-from systema.scene import create_demo
+from systema.i_integration.scene import create_demo
 
 def test_glb_export(tmp_path):
     trimesh=pytest.importorskip('trimesh')
-    from systema.visualize import export_glb
+    from systema.i_integration.visualize import export_glb
     sim=create_demo()
     sim.world.mechanics.bodies['wood'].orientation[:]=[math.cos(math.pi/8),0,0,math.sin(math.pi/8)]
     path=tmp_path/'demo.glb'

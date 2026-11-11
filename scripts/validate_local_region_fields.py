@@ -14,11 +14,11 @@ from pathlib import Path
 
 import numpy as np
 
-from systema.ecohydrology import SoilWaterGrid
-from systema.field_solvers import HeatField3D
-from systema.fluids import SurfaceWater
-from systema.gas_transport import GasSpeciesField3D
-from systema.local_region_fields import integrate_local_region_fields
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.fluids import SurfaceWater
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.w_world.local_region_fields import integrate_local_region_fields
 
 
 def two_slab(nsteps):

@@ -1,11 +1,11 @@
 from __future__ import annotations
 import hashlib,json
 import pytest
-from systema.engine_sync import GeometrySync
-from systema.world import World
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.mesh_interchange import export_engine_scene
+from systema.k_mechanics.engine_sync import GeometrySync
+from systema.w_world.world import World
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.mesh_interchange import export_engine_scene
 
 
 def make_world():
@@ -45,8 +45,8 @@ def test_native_transaction_cannot_ack_stale_geometry():
 
 
 def test_materialized_engine_scene_has_face_materials(tmp_path):
-    from systema.materials import get_material
-    from systema.geometry import VoxelSolid
+    from systema.m_matter.materials import get_material
+    from systema.m_matter.geometry import VoxelSolid
     grid=[[['wood']],[['iron']]]
     w=World();w.add_body(Body('hybrid',[2,2,2],material='wood'),VoxelSolid.from_material_grid(grid,.1))
     path=export_engine_scene(w,tmp_path)

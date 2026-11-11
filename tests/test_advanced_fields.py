@@ -1,9 +1,11 @@
 import numpy as np
 import pytest
-from systema.field_solvers import HeatField3D,ElectrostaticField3D,IncompressibleMAC3D
-from systema.coupling import CoupledSimulator
-from systema.world import World
-from systema.mechanics import Body
+from systema.t_thermal.heat_field import HeatField3D
+from systema.e_electromagnetism.electrostatic_field import ElectrostaticField3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.connections.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 
 
 def heat(nx=4):

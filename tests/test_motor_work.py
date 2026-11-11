@@ -1,10 +1,10 @@
 """External mechanical work is explicit, not confused with spring or gravity."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
-from systema.stage_diagnostics import capture_stage_metrics
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.stage_diagnostics import capture_stage_metrics
 
 
 def make():
@@ -71,7 +71,7 @@ def test_motor_work_journal_remains_exact_on_restart_and_rollbacks():
 
 @pytest.mark.parametrize('field',('external_load_work_j','gravity_work_j'))
 def test_nonfinite_saved_work_rejected(field):
-    from systema.mechanics import Mechanics
+    from systema.k_mechanics.mechanics import Mechanics
     data=make().mechanics.to_dict()
     data[field]=float('nan')
     with pytest.raises(ValueError,match='work'):

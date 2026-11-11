@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.world import World
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 
 
 @pytest.mark.parametrize('voxel,terrain', [(False,False),(True,False),(False,True),(True,True)])

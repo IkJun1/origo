@@ -4,9 +4,9 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.mechanics import Body
-from systema.snowpack import Snowpack2D
-from systema.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.f_fluids.snowpack import Snowpack2D
+from systema.w_world.world import World
 
 
 def snowy_ball():

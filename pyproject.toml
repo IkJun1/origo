@@ -22,7 +22,7 @@ system-a = "systema.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-systema = ["*.cpp"]
+"systema.k_mechanics" = ["*.cpp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

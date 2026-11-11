@@ -10,9 +10,9 @@ import json
 import math
 import time
 import numpy as np
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.stage_diagnostics import capture_stage_metrics
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.stage_diagnostics import capture_stage_metrics
 
 
 def build(seed=46):

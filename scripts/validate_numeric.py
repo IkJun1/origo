@@ -4,17 +4,17 @@ import sys,json,time,platform,math
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 import numpy as np
-from systema.mechanics import Mechanics,Body
-from systema.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Mechanics,Body
+from systema.m_matter.geometry import VoxelSolid
 from systema.vec import v3
-from systema.fem import TetModel
-from systema.fluids import SurfaceWater
-from systema.thermal import ThermalNode,conduct
-from systema.chemistry import Mixture,Reactor
-from systema.world import World
-from systema.electromagnetism import DCCircuit,electric_force
-from systema.acoustics import Acoustics,Sound
-from systema.engines import backend_status
+from systema.s_solids.fem import TetModel
+from systema.f_fluids.fluids import SurfaceWater
+from systema.t_thermal.thermal import ThermalNode,conduct
+from systema.c_chemistry.chemistry import Mixture,Reactor
+from systema.w_world.world import World
+from systema.e_electromagnetism.electromagnetism import DCCircuit,electric_force
+from systema.a_acoustics.acoustics import Acoustics,Sound
+from systema.k_mechanics.engines import backend_status
 
 result={'platform':platform.platform(),'python':platform.python_version(),'components':{},'backends':backend_status()}
 

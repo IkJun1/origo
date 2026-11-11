@@ -2,10 +2,10 @@
 import copy
 import math
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
-from systema.transaction import TransactionFailure
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import TransactionFailure
 
 
 def pair(*,damping=15.,shares=(.3,.6)):

@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from systema.fem import TetModel
-from systema.fracture_fem import DamageableTetMesh
+from systema.s_solids.fem import TetModel
+from systema.s_solids.fracture_fem import DamageableTetMesh
 
 
 @pytest.mark.parametrize('damaged', [False,True])

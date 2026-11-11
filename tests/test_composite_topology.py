@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import numpy as np
 import pytest
-from systema.geometry import VoxelSolid
-from systema.materials import get_material
-from systema.mechanics import Body,DistanceJoint
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import get_material
+from systema.k_mechanics.mechanics import Body,DistanceJoint
 from systema.vec import v3
-from systema.world import World
-from systema.voxel_contacts import rotation_matrix
+from systema.w_world.world import World
+from systema.k_mechanics.voxel_contacts import rotation_matrix
 
 
 def composite():
@@ -147,7 +147,7 @@ def test_legacy_unlabelled_solid_and_new_composite_share_snapshot_format():
 
 
 def test_composite_integration_demo_and_native_mesh_contract(tmp_path):
-    from systema.composite_demo import run
+    from systema.i_integration.demos.composite_demo import run
     rep=run(tmp_path)
     assert rep['total_mass_residual_kg']<1e-9
     assert rep['total_linear_momentum_residual_kg_m_s']<1e-9
@@ -157,7 +157,7 @@ def test_composite_integration_demo_and_native_mesh_contract(tmp_path):
 
 
 def test_coupled_material_owner_blocks_destruction_before_mutation():
-    from systema.coupling import CoupledSimulator
+    from systema.connections.coupling import CoupledSimulator
     grid=np.empty((5,1,1),dtype=object);grid[:]='wood'
     solid=VoxelSolid.from_material_grid(grid,.1)
     w=World();w.add_body(Body('fuel',[3,3,3],material='wood'),solid)

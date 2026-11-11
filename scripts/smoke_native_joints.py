@@ -2,8 +2,8 @@
 """REAL PyChrono ChLinkTSDA / World spring-damper joint smoke."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body,DistanceJoint
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body,DistanceJoint
 from systema.vec import v3
 
 

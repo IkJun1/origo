@@ -3,11 +3,11 @@ import json
 from pathlib import Path
 import numpy as np
 import pytest
-from systema.gripper_demo import create_gripper_scene,run_gripper_demo
-from systema.interfaces import BodyPort,SensoryFrame
-from systema.body_sensors import mounted_camera
-from systema.agent_boundary import encode_frame
-from systema.coupling import CoupledSimulator
+from systema.i_integration.demos.gripper_demo import create_gripper_scene,run_gripper_demo
+from systema.i_integration.interfaces import BodyPort,SensoryFrame
+from systema.o_optics.body_sensors import mounted_camera
+from systema.i_integration.agent_boundary import encode_frame
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_tactile_sensor_is_optional_host_computed_scalar_with_no_target_id():

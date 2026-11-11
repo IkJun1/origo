@@ -7,9 +7,9 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.engines import MissingBackend
-from systema.mechanics import Body
-from systema.world import World
+from systema.k_mechanics.engines import MissingBackend
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 
 
 def test_default_is_chrono_and_the_environment_or_argument_selects_the_cpu(monkeypatch):

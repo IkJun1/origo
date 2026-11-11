@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 
-from systema.active_region_water import exchange_active_region_water as exchange
-from systema.ecohydrology import SoilWaterGrid
-from systema.fluids import SurfaceWater
+from systema.w_world.active_region_water import exchange_active_region_water as exchange
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.f_fluids.fluids import SurfaceWater
 
 
 def pair(soil_left=.9, soil_right=.1, surface_left=1., surface_right=0.,

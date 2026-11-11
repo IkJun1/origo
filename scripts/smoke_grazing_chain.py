@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """One carbon-conserving food chain across physical animal + individual plants."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 w=World(50);w.enable_terrain(amplitude_m=.15)
 sim=CoupledSimulator(w)

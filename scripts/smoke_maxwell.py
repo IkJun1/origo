@@ -2,9 +2,9 @@
 """Vacuum plane wave with a real physical lightspeed and discrete invariants."""
 import json
 import numpy as np
-from systema.maxwell import PeriodicMaxwell3D,LIGHT_SPEED
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.e_electromagnetism.maxwell import PeriodicMaxwell3D,LIGHT_SPEED
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 f=PeriodicMaxwell3D.vacuum((32,8,8),dx_m=.5)
 x=np.arange(32)*f.dx

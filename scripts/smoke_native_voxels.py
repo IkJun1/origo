@@ -2,9 +2,9 @@
 """Real PyChrono voxel-compound contact / native topology smoke (no mock)."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body
-from systema.geometry import VoxelSolid
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.m_matter.geometry import VoxelSolid
 from systema.vec import v3
 
 

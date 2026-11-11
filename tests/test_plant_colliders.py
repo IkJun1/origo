@@ -2,12 +2,12 @@
 import copy
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.interfaces import BodyPort
-from systema.optics import Camera
-from systema.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.i_integration.interfaces import BodyPort
+from systema.o_optics.optics import Camera
+from systema.g_ecology.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
 
 
 def build():
@@ -91,7 +91,7 @@ def test_snapshot_and_transaction_preserve_plant_carbon_mapped_to_same_physics()
 
 
 def test_collision_with_rooted_plant_has_actual_voxel_narrowphase():
-    from systema.voxel_contacts import voxel_sphere_contact
+    from systema.k_mechanics.voxel_contacts import voxel_sphere_contact
     sim=build();sim.bind_plant_collider('tree',pitch_m=.1)
     static=sim.world.mechanics.bodies['plant:tree']
     plantshape=sim.world.geometry['plant:tree']
@@ -100,7 +100,7 @@ def test_collision_with_rooted_plant_has_actual_voxel_narrowphase():
 
 
 def test_plant_dynamic_impact_preserves_carbon_and_does_not_halt_simulator():
-    from systema.mechanics import Contact
+    from systema.k_mechanics.mechanics import Contact
     sim=build();link=sim.bind_plant_collider('tree',pitch_m=.1)
     body=sim.world.mechanics.bodies[link.body_id]
     before=sim.local_plants.total_carbon_kg

@@ -1,11 +1,11 @@
 """Identity-free short-raygrip selection and subprocess sensor/action contract."""
 import numpy as np
 import pytest
-from systema.gripper_demo import create_gripper_scene,run_gripper_demo
-from systema.gripper import command_gripper,closest_graspable_surface
-from systema.interfaces import BodyPort
-from systema.agent_boundary import validate_action,apply_action,AgentProtocolError
-from systema.coupling import CoupledSimulator
+from systema.i_integration.demos.gripper_demo import create_gripper_scene,run_gripper_demo
+from systema.i_integration.gripper import command_gripper,closest_graspable_surface
+from systema.i_integration.interfaces import BodyPort
+from systema.i_integration.agent_boundary import validate_action,apply_action,AgentProtocolError
+from systema.connections.coupling import CoupledSimulator
 
 
 def action(grip='close', force=None):

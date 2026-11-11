@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Conserved finite precipitation/infiltration/evaporation/transpiration demo."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 w=World(42);w.enable_terrain(amplitude_m=.5)
 sim=CoupledSimulator(w)

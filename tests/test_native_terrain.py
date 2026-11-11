@@ -1,9 +1,9 @@
 """Finite native terrain mesh patch tests; Chrono contact accuracy is K2-terrain."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.native_terrain import build_terrain_mesh_patch
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.k_mechanics.native_terrain import build_terrain_mesh_patch
 
 
 def test_native_patch_bounded_deterministic_and_tracks_material():
@@ -36,7 +36,7 @@ def test_large_or_invalid_terrain_patch_fails_before_native_allocation():
 
 
 def test_native_terrain_requires_declared_capability_and_keeps_cpu_on_failure():
-    from systema.engines import MissingBackend
+    from systema.k_mechanics.engines import MissingBackend
     w=World(9,mechanics='cpu');w.enable_terrain()
     w.add_body(Body('ball',[4,4,3]))
     class Incomplete:

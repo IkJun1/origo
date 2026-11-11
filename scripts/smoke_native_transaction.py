@@ -2,9 +2,9 @@
 """Actual PyChrono copy-on-write coupled steps on terrain; candidates continue the shared engine."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
 
 world=World(29)
 terrain=world.enable_terrain(cell_m=32.,amplitude_m=.4)

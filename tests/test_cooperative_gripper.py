@@ -1,10 +1,10 @@
 """Two independent agents grasp one body; no ghost momentum or object IDs."""
 import numpy as np
 import pytest
-from systema.cooperative_gripper import create_cooperative_world,run_cooperative_grip
-from systema.gripper import closest_graspable_surface
-from systema.interfaces import BodyPort
-from systema.coupling import CoupledSimulator
+from systema.i_integration.demos.cooperative_gripper import create_cooperative_world,run_cooperative_grip
+from systema.i_integration.gripper import closest_graspable_surface
+from systema.i_integration.interfaces import BodyPort
+from systema.connections.coupling import CoupledSimulator
 
 
 def test_two_body_relative_sensors_see_shared_surface_from_opposite_sides():
@@ -69,7 +69,7 @@ def test_world_original_is_unchanged_by_clone_with_two_grippers():
 
 
 def test_rotated_agent_hits_exact_voxel_minimum_face_with_roundoff():
-    from systema.voxel_contacts import exposed_voxel_surface_point
+    from systema.k_mechanics.voxel_contacts import exposed_voxel_surface_point
     sim=create_cooperative_world()
     solid=sim.world.geometry['shared_tool']
     # The regression was caused by float subtraction of two ~64 m world

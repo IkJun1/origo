@@ -2,9 +2,9 @@
 """Actual near-contact anchored spring in force-pair CPU physics."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
 
 w=World(8)
 w.mechanics.gravity[:]=0

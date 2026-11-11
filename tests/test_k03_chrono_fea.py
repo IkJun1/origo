@@ -6,11 +6,11 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.dynamic_fem import DynamicTetSolid
-from systema.fem import TetModel
-from systema.mechanics import Body
+from systema.s_solids.dynamic_fem import DynamicTetSolid
+from systema.s_solids.fem import TetModel
+from systema.k_mechanics.mechanics import Body
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 DT = 1e-3
 

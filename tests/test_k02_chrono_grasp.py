@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.mechanics import Body, GraspConstraint
-from systema.world import World
+from systema.k_mechanics.mechanics import Body, GraspConstraint
+from systema.w_world.world import World
 
 DT = 1e-3
 # Fixed after the first run: with anchors at the centres the zero-length spring pulls the spheres into

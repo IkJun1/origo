@@ -1,7 +1,7 @@
 """Physical interaction action journal replay and fail-safe ownership."""
 import pytest
-from systema.prototype_timeline import PrototypeTimeline, fingerprint
-from systema.prototype import create_living_prototype
+from systema.i_integration.prototype_timeline import PrototypeTimeline, fingerprint
+from systema.i_integration.prototype import create_living_prototype
 
 
 def test_action_journal_replays_identical_bounded_living_world():

@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
-from systema.surface import SurfaceWearField
-from systema.world import World
-from systema.mechanics import Body
+from systema.m_matter.surface import SurfaceWearField
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 from systema.vec import v3
 
 def test_local_millimeter_surface_precision_and_mass():

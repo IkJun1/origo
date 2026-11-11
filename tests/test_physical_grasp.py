@@ -1,11 +1,11 @@
 """A finite compliant grasp exchanges actual force/torque and conserves momentum."""
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body,GraspConstraint
-from systema.geometry import VoxelSolid
-from systema.coupling import CoupledSimulator
-from systema.voxel_contacts import rotation_matrix
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body,GraspConstraint
+from systema.m_matter.geometry import VoxelSolid
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.voxel_contacts import rotation_matrix
 
 
 def setup_pair():

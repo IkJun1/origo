@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A live plant's explicit carbon inventory drives its fixed 3D collision voxels."""
 import json
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.g_ecology.plant_colliders import DRY_BIOMASS_CARBON_FRACTION
 
 w=World(25);w.enable_terrain(amplitude_m=.2)
 sim=CoupledSimulator(w)

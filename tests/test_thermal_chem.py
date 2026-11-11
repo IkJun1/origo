@@ -1,7 +1,7 @@
 import pytest
 import numpy as np
-from systema.thermal import ThermalNode,conduct,PhaseWater,convection
-from systema.chemistry import Mixture,Reaction,Reactor,REACTIONS
+from systema.t_thermal.thermal import ThermalNode,conduct,PhaseWater,convection
+from systema.c_chemistry.chemistry import Mixture,Reaction,Reactor,REACTIONS
 
 def test_heat_conservation():
     a=ThermalNode('a',2.,3000.,800.)

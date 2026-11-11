@@ -5,8 +5,8 @@ import math
 import numpy as np
 import pytest
 
-from systema.geometry import VoxelSolid
-from systema.materials import get_material
+from systema.m_matter.geometry import VoxelSolid
+from systema.m_matter.materials import get_material
 
 AXES = np.array([.12, .08, .05])
 CENTRE = np.array([.013, -.007, .004])

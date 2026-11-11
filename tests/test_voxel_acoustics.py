@@ -1,12 +1,12 @@
 """Finite-speed acoustic visibility must respect occupied voxel shape."""
 import numpy as np
 import pytest
-from systema.acoustics import Acoustics,Sound
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.world import World
-from systema.interfaces import BodyPort
-from systema.optics import Camera
+from systema.a_acoustics.acoustics import Acoustics,Sound
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
+from systema.i_integration.interfaces import BodyPort
+from systema.o_optics.optics import Camera
 
 
 def setup():

@@ -7,12 +7,12 @@ import pytest
 
 pytest.importorskip('pychrono')
 
-from systema.coupling import CoupledSimulator
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.transaction import TransactionFailure
+from systema.connections.coupling import CoupledSimulator
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.connections.transaction import TransactionFailure
 from systema.units import G
-from systema.world import World
+from systema.w_world.world import World
 
 
 def slope():

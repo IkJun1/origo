@@ -3,10 +3,10 @@ import copy
 import math
 import numpy as np
 import pytest
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.transaction import TransactionFailure
-from systema.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.connections.transaction import TransactionFailure
+from systema.w_world.world import World
 
 
 def ground(share=None):

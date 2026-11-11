@@ -2,9 +2,9 @@
 import sys
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body,DistanceJoint
-from systema.engines import MissingBackend
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body,DistanceJoint
+from systema.k_mechanics.engines import MissingBackend
 from systema.vec import v3
 from test_chrono_world_contract import fake_chrono, SystemStub
 

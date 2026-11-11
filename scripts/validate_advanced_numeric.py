@@ -3,20 +3,22 @@
 from __future__ import annotations
 import json,math
 import numpy as np
-from systema.field_solvers import HeatField3D,ElectrostaticField3D,IncompressibleMAC3D
-from systema.reactive_objects import ReactiveObject
-from systema.chemistry import Mixture
-from systema.fem import TetModel
-from systema.fracture_fem import DamageableTetMesh
-from systema.regional_flux import RegionalFluxLedger
-from systema.gas_transport import GasSpeciesField3D
-from systema.world import World
-from systema.mechanics import Body
-from systema.coupling import CoupledSimulator
-from systema.geometry import VoxelSolid
+from systema.t_thermal.heat_field import HeatField3D
+from systema.e_electromagnetism.electrostatic_field import ElectrostaticField3D
+from systema.f_fluids.mac_fluid import IncompressibleMAC3D
+from systema.c_chemistry.reactive_objects import ReactiveObject
+from systema.c_chemistry.chemistry import Mixture
+from systema.s_solids.fem import TetModel
+from systema.s_solids.fracture_fem import DamageableTetMesh
+from systema.w_world.regional_flux import RegionalFluxLedger
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.connections.coupling import CoupledSimulator
+from systema.m_matter.geometry import VoxelSolid
 from systema.vec import v3
-from systema.voxel_contacts import world_centers, voxel_displaced_volume
-from systema.surface_coupling import exposed_face_area_by_cell, release_fraction
+from systema.k_mechanics.voxel_contacts import world_centers, voxel_displaced_volume
+from systema.connections.surface_coupling import exposed_face_area_by_cell, release_fraction
 
 checks={}
 
@@ -219,9 +221,9 @@ bv=bf.apply_boussinesq_buoyancy(bt,.1,300.)
 assert bv>0
 verify('boussinesq_buoyancy_post_projection_divergence',bf.max_divergence,1e-10)
 
-from systema.chemistry import SPECIES
+from systema.c_chemistry.chemistry import SPECIES
 # v0.10: composition-dependent sensible energy in a closed gas box.
-from systema.mixture_thermal import mixture_capacity_density
+from systema.t_thermal.mixture_thermal import mixture_capacity_density
 mix_flow=IncompressibleMAC3D((4,4,4),.1,density=1.2)
 mix_psi=np.zeros((5,5,4));mix_psi[2,2,1]=.01
 mix_flow.u[1:-1]=(mix_psi[1:-1,1:]-mix_psi[1:-1,:-1])/.1
@@ -250,7 +252,7 @@ verify('mixture_source_sensible_enthalpy_accounting_error_j',
     abs(mt.diagnostics.species_exchange_sensible_enthalpy_j-.003*25.2*tc),1e-8)
 
 # v0.11: paired reactive body/mixture field sensible-energy transfer.
-from systema.reactive_energy_demo import run as reactive_energy_demo
+from systema.i_integration.demos.reactive_energy_demo import run as reactive_energy_demo
 transfer_report=reactive_energy_demo('output/validation_reactive_energy_numeric')
 verify('reactive_sensible_total_energy_residual_j',abs(transfer_report['energy_residual_j']),1e-7)
 verify('reactive_sensible_incremental_energy_residual_j',abs(transfer_report['reported_incremental_residual_j']),1e-7)
@@ -260,7 +262,7 @@ assert transfer_report['co2_released_mol']>0 and transfer_report['chemical_sourc
 
 # v0.12: reaction potential is converted, not an external heat source;
 # fusion enthalpy carries exchanged heat across the ice/water plateau.
-from systema.thermochemical_demo import run as thermochemical_demo
+from systema.i_integration.demos.thermochemical_demo import run as thermochemical_demo
 tr=thermochemical_demo('output/validation_thermochemical_numeric')
 verify('thermochemical_closed_energy_error_j',abs(tr['closed_subsystem_energy_error_j']),1e-7)
 verify('thermochemical_reference_conversion_error_j',abs(tr['conversion_error_j']),1e-7)
@@ -269,7 +271,7 @@ verify('thermochemical_max_element_error_mol',tr['max_element_error_mol'],1e-10)
 assert tr['sensible_heat_generated_j']>0 and 0<tr['water_ice_fraction']<1
 
 # v0.13: topology retirement is not destruction of thermal/chemical owners.
-from systema.retirement_demo import run as retirement_demo
+from systema.i_integration.demos.retirement_demo import run as retirement_demo
 retire=retirement_demo('output/validation_retirement_numeric')
 verify('retired_reactive_energy_conservation_error_j',abs(retire['retirement_energy_residual_j']),1e-7)
 verify('retired_reactive_mass_conservation_error_kg',abs(retire['mass_balance_error_kg']),1e-10)
@@ -278,7 +280,7 @@ verify('retired_reactive_snapshot_restart_error_j',abs(retire['restart_energy_er
 assert retire['retired_body_ids']==['fuel'] and retire['retained_fusion_ids']==['ice']
 
 # v0.14: retiring a solid no longer strands transferable gas or its energy.
-from systema.retired_gas_demo import run as retired_gas_demo
+from systema.i_integration.demos.retired_gas_demo import run as retired_gas_demo
 release=retired_gas_demo('output/validation_retired_gas_numeric')
 verify('retired_spatial_gas_mass_error_kg',abs(release['mass_error_kg']),1e-10)
 verify('retired_spatial_gas_max_element_error_mol',release['max_element_error_mol'],1e-10)
@@ -287,7 +289,7 @@ verify('retired_spatial_gas_snapshot_restart_error_j',abs(release['restart_energ
 assert release['total_moles_released']>.27
 
 # v0.15: heterogeneous materials share inertia, contact and topology ownership.
-from systema.composite_demo import run as composite_demo
+from systema.i_integration.demos.composite_demo import run as composite_demo
 comp=composite_demo('output/validation_composite_numeric')
 verify('composite_mass_conservation_error_kg',comp['total_mass_residual_kg'],1e-9)
 verify('composite_linear_momentum_conservation_error_kg_m_s',

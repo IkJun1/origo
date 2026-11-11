@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Region/day weather drives individual plant and finite hydrology owners."""
 import json
-from systema.world import World,DAY
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World,DAY
+from systema.connections.coupling import CoupledSimulator
 
 world=World(21);world.enable_terrain(amplitude_m=.5)
 sim=CoupledSimulator(world)

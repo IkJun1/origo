@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from systema.agent_boundary import (AgentProcess, AgentProtocolError, apply_action,
+from systema.i_integration.agent_boundary import (AgentProcess, AgentProtocolError, apply_action,
                                     encode_frame, observe_and_act, validate_action)
-from systema.interfaces import BodyPort, SensoryFrame
-from systema.mechanics import Body
-from systema.optics import Camera
+from systema.i_integration.interfaces import BodyPort, SensoryFrame
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.optics import Camera
 from systema.vec import v3
-from systema.world import World
+from systema.w_world.world import World
 
 
 def _action(force=(0, 0, 0), sound=None):

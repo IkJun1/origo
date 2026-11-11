@@ -2,8 +2,8 @@
 """Actual 2D conservative soil saturation transport with closed water owners."""
 import json
 import numpy as np
-from systema.world import World
-from systema.coupling import CoupledSimulator
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
 
 w=World(15);w.enable_terrain(amplitude_m=.2)
 sim=CoupledSimulator(w)

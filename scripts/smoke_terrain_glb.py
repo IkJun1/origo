@@ -5,8 +5,8 @@ import tempfile
 import json
 import numpy as np
 import trimesh
-from systema.world import World
-from systema.visualize import export_glb
+from systema.w_world.world import World
+from systema.i_integration.visualize import export_glb
 
 w=World(28)
 w.enable_terrain(cell_m=14.,amplitude_m=1.5)

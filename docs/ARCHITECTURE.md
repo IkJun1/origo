@@ -12,20 +12,23 @@
 
 ## 코드 구조 (`src/systema/`)
 
-| 영역 | 모듈 |
-|---|---|
-| 세계·시간 | `world.py`(World, 지역, 사건, 저장), `terrain.py`(C1 연속 높이장), `vec.py`/`units.py`(좌표·SI), `state_digest.py`, `transaction.py`(copy-on-write 단계 검증), `prototype_timeline.py`(조작 이력) |
-| 청크 소유·수송 | `active_region_runtime.py`, `active_region_fields.py`, `active_region_water.py`, `local_region_fields.py`, `region_residency.py`, `disk_region_store.py`, `region_transport.py`, `regional_flux.py`, `region_path.py`, `{surface,soil,heat,gas}_boundary_transport.py`, `inter_region_wind.py`, `inter_region_wind_heat.py`, `climate_boundary.py`, `disturbances.py` |
-| 역학 | `mechanics.py`(CPU 강체·접촉·관절·그리퍼), `voxel_contacts.py`, `continuous_collisions.py`(구 전용 CCD), `gripper.py`, `explorer.py` |
-| 형상·고체 | `geometry.py`(VoxelSolid), `surface.py`(mm 마모장), `fem.py`, `fracture_fem.py`, `dynamic_fem.py`(DynamicTetSolid), `mesh_interchange.py`, `engine_sync.py` |
-| 네이티브 엔진 | `engines.py`, `native_runtime.py`, `native_collision.py`, `native_contacts.py`, `native_terrain.py`, `external_coupling.py` |
-| 유체·수문 | `fluids.py`(2D 지표수), `field_solvers.py`(3D MAC·열장 등), `gas_transport.py`, `surface_coupling.py`, `sediment.py`, `snowpack.py`, `water_cycle.py`, `ecohydrology.py` |
-| 열·화학 | `thermal.py`, `phase_exchange.py`, `snow_thermal.py`, `radiative_heat.py`, `surface_vapor_phase.py`, `mixture_thermal.py`, `chemistry.py`, `reactive_objects.py`, `reactive_sensible.py`, `energy_reference.py`, `materials.py`, `material_processes.py` |
-| 광학·음향·전자기 | `optics.py`, `voxel_vision.py`, `voxel_raymarch.py`, `sunlight.py`, `body_sensors.py`, `acoustics.py`, `acoustic_wave.py`, `acoustic_sources.py`, `electromagnetism.py`, `maxwell.py` |
-| 생태 | `ecology.py`, `animal_physics.py`, `biophysics.py`, `grazing.py`, `plant_colliders.py` |
-| 결합 | `coupling.py`(CoupledSimulator: 솔버 간 연결·실행 순서·진단·스냅샷), `stage_diagnostics.py`, `physics_audit.py` |
-| B/C 경계 | `interfaces.py`, `agent_boundary.py` |
-| 관찰·실행 | `server.py`, `observer_page.py`, `observer_scene.py`, `visualize.py`(GLB), `cli.py`, `prototype.py`, `scene.py`, `experiments.py`, `*_demo.py`, `nature_showcase.py`, `cooperative_gripper.py`, `tool_work_prototype.py` |
+SA-1.0의 12개 분야마다 폴더 하나(이름 앞 글자 = 게이트 글자), 분야 사이를 잇는 코드는 `connections/`에 둔다. 루트에는 `units.py`(SI 상수·수치 검사), `vec.py`(좌표 규약), `cli.py`만 둔다. import는 전체 경로로 쓴다(`from systema.w_world.world import World`).
+
+| 폴더 | 분야 | 모듈 |
+|---|---|---|
+| `w_world/` | W 세계·공간·시간·청크 | `world.py`(World, 지역, 사건, 저장), `terrain.py`(C1 연속 높이장), `state_digest.py`, `region_residency.py`, `disk_region_store.py`, `region_path.py`, `regional_flux.py`, `disturbances.py`, `active_region_{runtime,fields,water}.py`, `local_region_fields.py`, `region_transport.py`, `{surface,soil,heat,gas}_boundary_transport.py`, `inter_region_wind{,_heat}.py` |
+| `m_matter/` | M 물질·형상·소유권 | `materials.py`, `geometry.py`(VoxelSolid), `surface.py`(mm 마모장), `material_processes.py`, `mesh_interchange.py` |
+| `k_mechanics/` | K 고전역학·접촉·구속 | Chrono 경로: `engines.py`, `native_runtime.py`, `native_collision.py`, `native_contacts.py`, `native_terrain.py`, `engine_sync.py`, `chrono_accumulator.{py,cpp}`. CPU 기준선: `mechanics.py`, `voxel_contacts.py`, `continuous_collisions.py`(구 전용 CCD) |
+| `s_solids/` | S 고체·변형·파괴 | `fem.py`, `dynamic_fem.py`(DynamicTetSolid), `fracture_fem.py` |
+| `f_fluids/` | F 유체·수문·토양 | `fluids.py`(2D 지표수), `mac_fluid.py`(3D MAC), `gas_transport.py`, `sediment.py`, `snowpack.py`, `water_cycle.py` |
+| `t_thermal/` | T 열·상변화 | `thermal.py`, `heat_field.py`(3D 열장), `phase_exchange.py`, `snow_thermal.py`, `radiative_heat.py`, `surface_vapor_phase.py`, `mixture_thermal.py` |
+| `c_chemistry/` | C 화학 | `chemistry.py`, `reactive_objects.py`, `reactive_sensible.py`, `energy_reference.py` |
+| `o_optics/` | O 광학·시각 센서 | `optics.py`, `voxel_raymarch.py`, `voxel_vision.py`, `sunlight.py`, `body_sensors.py` |
+| `a_acoustics/` | A 음향 | `acoustics.py`, `acoustic_wave.py`, `acoustic_sources.py` |
+| `e_electromagnetism/` | E 전자기 | `electromagnetism.py`, `maxwell.py`, `electrostatic_field.py` |
+| `g_ecology/` | G 기후·생태 | `ecology.py`, `ecohydrology.py`, `animal_physics.py`, `biophysics.py`, `grazing.py`, `plant_colliders.py`, `climate_boundary.py` |
+| `i_integration/` | I B/C 경계·관찰·검증 | `interfaces.py`, `agent_boundary.py`, `gripper.py`, `explorer.py`, `server.py`, `observer_page.py`, `observer_scene.py`, `visualize.py`(GLB), `prototype.py`, `prototype_timeline.py`, `physics_audit.py`, `experiments.py`, `scene.py`; 시연은 `demos/` |
+| `connections/` | 분야 연결(I01) | `coupling.py`(CoupledSimulator: 솔버 간 연결·실행 순서·진단·스냅샷), `transaction.py`, `stage_diagnostics.py`, `surface_coupling.py`, `external_coupling.py`(Cantera·preCICE 어댑터) |
 
 ## 상태 소유자
 

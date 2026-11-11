@@ -2,9 +2,9 @@
 """Closed sediment material transfer changes actual visual/mechanical terrain."""
 import json
 import numpy as np
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.transaction import closed_budgets
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.connections.transaction import closed_budgets
 
 w=World(11);w.enable_terrain(amplitude_m=.2)
 sim=CoupledSimulator(w)

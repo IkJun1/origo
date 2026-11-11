@@ -2,9 +2,9 @@
 """Verify torque-free asymmetric 3D body conserves angular momentum."""
 import json
 import numpy as np
-from systema.world import World
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
+from systema.w_world.world import World
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
 
 w=World(88);w.mechanics.gravity[:]=0;w.mechanics.ground_z=-100
 b=w.add_body(Body('spin',(64,64,5.),material='wood'),

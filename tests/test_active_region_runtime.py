@@ -4,13 +4,13 @@ import math
 import numpy as np
 import pytest
 
-from systema.active_region_runtime import ActiveRegionFieldWorld
-from systema.ecohydrology import SoilWaterGrid
-from systema.field_solvers import HeatField3D
-from systema.fluids import SurfaceWater
-from systema.gas_transport import GasSpeciesField3D
-from systema.mechanics import Body
-from systema.world import World
+from systema.w_world.active_region_runtime import ActiveRegionFieldWorld
+from systema.g_ecology.ecohydrology import SoilWaterGrid
+from systema.t_thermal.heat_field import HeatField3D
+from systema.f_fluids.fluids import SurfaceWater
+from systema.f_fluids.gas_transport import GasSpeciesField3D
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 
 
 def make(seed=80, add_body=False):

@@ -1,7 +1,7 @@
 """Measured independent physics acceptance artifacts have SI bounds."""
 import json
 import pytest
-from systema.physics_audit import run_physics_audit
+from systema.i_integration.physics_audit import run_physics_audit
 
 
 def test_independent_consistency_report_includes_real_residuals(tmp_path):

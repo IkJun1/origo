@@ -2,11 +2,11 @@
 """Actually apply off-center force and serialize body-relative sensory signals."""
 import json
 import numpy as np
-from systema.world import World
-from systema.mechanics import Body
-from systema.optics import Camera
-from systema.interfaces import BodyPort
-from systema.agent_boundary import encode_frame, apply_action
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.optics import Camera
+from systema.i_integration.interfaces import BodyPort
+from systema.i_integration.agent_boundary import encode_frame, apply_action
 
 w=World(9);w.mechanics.ground_z=-100.
 body=w.add_body(Body('embodied',(64.,64.,3.),radius=.4))

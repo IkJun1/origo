@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
-from systema.materials import CATALOG,get_material
-from systema.geometry import VoxelSolid
-from systema.world import World
-from systema.mechanics import Body
+from systema.m_matter.materials import CATALOG,get_material
+from systema.m_matter.geometry import VoxelSolid
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
 from systema.vec import v3
 
 def test_materials_valid():
@@ -50,7 +50,7 @@ def test_voxel_roundtrip():
     assert (a.cells==b.cells).all()
 
 def test_fracture_updates_local_origin_and_parcel_mass():
-    from systema.chemistry import Mixture
+    from systema.c_chemistry.chemistry import Mixture
     w=World();solid=VoxelSolid.block((.20,.20,.20),.02,'wood')
     w.add_body(Body('log',v3(30,30,1)),solid=solid,mixture=Mixture({'WOOD':2.0}))
     oldpos=w.mechanics.bodies['log'].position.copy()

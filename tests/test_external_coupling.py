@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from systema.external_coupling import CouplingMesh,PreciceCoupler,CanteraClosedGas
+from systema.connections.external_coupling import CouplingMesh,PreciceCoupler,CanteraClosedGas
 
 class MockParticipant:
     def __init__(self,once_reject=False):

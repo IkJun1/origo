@@ -1,11 +1,11 @@
 import numpy as np
 import pytest
-from systema.optics import Camera,refract,fresnel_schlick
-from systema.acoustics import Acoustics,Sound
-from systema.mechanics import Body
-from systema.ecology import Ecology,Animal,AnimalController
-from systema.world import World
-from systema.interfaces import BodyPort
+from systema.o_optics.optics import Camera,refract,fresnel_schlick
+from systema.a_acoustics.acoustics import Acoustics,Sound
+from systema.k_mechanics.mechanics import Body
+from systema.g_ecology.ecology import Ecology,Animal,AnimalController
+from systema.w_world.world import World
+from systema.i_integration.interfaces import BodyPort
 from systema.vec import v3
 
 def test_camera_rgb_and_occlusion():

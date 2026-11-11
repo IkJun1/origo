@@ -1,13 +1,13 @@
 """RGB sensing must follow material-bearing occupied voxel geometry."""
 import numpy as np
 import pytest
-from systema.optics import Camera
-from systema.voxel_vision import cast_voxel_rays
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.world import World
-from systema.interfaces import BodyPort
-from systema.materials import get_material
+from systema.o_optics.optics import Camera
+from systema.o_optics.voxel_vision import cast_voxel_rays
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
+from systema.i_integration.interfaces import BodyPort
+from systema.m_matter.materials import get_material
 
 
 def test_no_spherical_rgb_fallback_for_empty_space_inside_bounding_radius():

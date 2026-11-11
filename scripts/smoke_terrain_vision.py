@@ -2,10 +2,10 @@
 """Same continuous World terrain is used by physics, hydrology and RGB camera."""
 import json
 import numpy as np
-from systema.world import World
-from systema.optics import Camera
-from systema.mechanics import Body
-from systema.interfaces import BodyPort
+from systema.w_world.world import World
+from systema.o_optics.optics import Camera
+from systema.k_mechanics.mechanics import Body
+from systema.i_integration.interfaces import BodyPort
 
 world=World(18)
 terrain=world.enable_terrain(cell_m=24.,amplitude_m=2.)

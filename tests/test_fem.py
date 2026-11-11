@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from systema.fem import TetModel
+from systema.s_solids.fem import TetModel
 
 def test_cube_has_positive_volume_and_symmetric_stiffness():
     m=TetModel.cube(2,2,2,.1)

@@ -2,12 +2,12 @@
 import json
 import numpy as np
 import pytest
-from systema.world import World
-from systema.mechanics import Body
-from systema.optics import Camera
-from systema.interfaces import BodyPort
-from systema.agent_boundary import AgentProtocolError,apply_action,validate_action,encode_frame
-from systema.geometry import VoxelSolid
+from systema.w_world.world import World
+from systema.k_mechanics.mechanics import Body
+from systema.o_optics.optics import Camera
+from systema.i_integration.interfaces import BodyPort
+from systema.i_integration.agent_boundary import AgentProtocolError,apply_action,validate_action,encode_frame
+from systema.m_matter.geometry import VoxelSolid
 
 
 def setup():

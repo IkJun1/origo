@@ -2,11 +2,11 @@
 import copy
 import numpy as np
 import pytest
-from systema.world import World
-from systema.coupling import CoupledSimulator
-from systema.mechanics import Body
-from systema.transaction import closed_budgets,TransactionFailure
-from systema.maxwell import PeriodicMaxwell3D
+from systema.w_world.world import World
+from systema.connections.coupling import CoupledSimulator
+from systema.k_mechanics.mechanics import Body
+from systema.connections.transaction import closed_budgets,TransactionFailure
+from systema.e_electromagnetism.maxwell import PeriodicMaxwell3D
 
 
 def scene():
@@ -38,7 +38,7 @@ def test_batch_candidate_matches_manual_sequential_world_without_mutation():
 
 def test_sediment_erosion_debris_and_compound_soil_voxels_are_one_ledger():
     sim=scene()
-    from systema.geometry import VoxelSolid
+    from systema.m_matter.geometry import VoxelSolid
     rock=VoxelSolid.block((.2,.2,.2),.1,'soil')
     sim.world.add_body(Body('erodible',(68,68,3),material='soil'),rock)
     initial=closed_budgets(sim)['sediment_kg']

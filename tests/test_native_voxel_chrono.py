@@ -2,12 +2,12 @@
 import sys
 import numpy as np
 import pytest
-from systema.native_collision import voxel_collision_boxes
-from systema.geometry import VoxelSolid
-from systema.mechanics import Body
-from systema.world import World
+from systema.k_mechanics.native_collision import voxel_collision_boxes
+from systema.m_matter.geometry import VoxelSolid
+from systema.k_mechanics.mechanics import Body
+from systema.w_world.world import World
 from systema.vec import v3
-from systema.engines import MissingBackend
+from systema.k_mechanics.engines import MissingBackend
 from test_chrono_world_contract import fake_chrono
 
 
@@ -69,8 +69,8 @@ def test_default_native_backend_uses_real_compound_shapes_not_sphere(monkeypatch
     assert np.allclose(cb.inertiaXX,np.diag(b.inertia_local))
     assert np.allclose(cb.inertiaXY,[b.inertia_local[0,1],b.inertia_local[0,2],b.inertia_local[1,2]])
     assert cb.collision_enabled
-    from systema.materials import get_material
-    from systema.materials import own_contact_values
+    from systema.m_matter.materials import get_material
+    from systema.m_matter.materials import own_contact_values
     assert {shape.material.friction for shape,frame in cb.shapes} == {own_contact_values('wood')[0], own_contact_values('iron')[0]}
     assert {shape.material.young for shape,frame in cb.shapes} == {get_material('wood').young, get_material('iron').young}
     w.step_mechanics(.005)
