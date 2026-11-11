@@ -106,7 +106,8 @@
 **K01** · 강체 6자유도 운동·관성·접촉 — 선행: M02
 - [x] 자유낙하·충격량·마찰·비등방 관성 회전 기준 — `tests/test_gyro_spin.py`
 - [x] 재료쌍별 접촉 계수를 한 조회(`contact_coefficients`)로 통일: 지면·지형·복셀·구·CCD 6개 경로의 하드코딩(반발 0.12, 마찰 0.6, 마찰 기반 반발식) 제거, 문헌 마찰쌍은 출처 표시 — `tests/test_contact_coefficients.py`
-- [ ] 출처 있는 재료쌍 반발계수(속도 의존 포함)와 암석·토양 쌍 마찰
+- [x] 같은 암석끼리 마찰(granite·basalt·sandstone·limestone, 틸트 시험 문헌 범위)과 granite–granite 측정 반발계수 0.83±0.06, 쌍마다 출처 기록 — `tests/test_contact_coefficients.py`
+- [ ] 나머지 쌍의 반발계수(지금 0.12 unsourced)와 속도 의존, 암석–토양·서로 다른 암석 쌍 마찰
 - [x] 경사면(구름·미끄럼·정지)·두 물체 충돌(정면·비스듬·육면체)의 해석해 비교와 dt 수렴: 예측 자세 접촉 검출, 지면 다중 접점 순차 임펄스, 구–구 접촉 순간 되감기 — `tests/test_k01_rigid_benchmarks.py`
 - [x] 침투·NaN·비물리 에너지 증가 자동 진단(`last_step_diagnostics`, 유한성 검사, 정지 접촉 가짜 열 제거) — `tests/test_k01_rigid_benchmarks.py`
 - [x] 증거 실험: 자유낙하·경사면·회전체·두 물체 충돌 해석/수렴(NUMERICS 7절 K1-*, 원시값 `output/rigid_contact_validation.json`) — `scripts/validate_rigid_contact.py`

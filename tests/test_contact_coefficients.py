@@ -2,8 +2,10 @@
 import numpy as np
 import pytest
 
-from systema.materials import (CATALOG, DEFAULT_RESTITUTION, FRICTION_PAIRS, FRICTION_SOURCE,
-                               contact_coefficients)
+import math
+
+from systema.materials import (CATALOG, DEFAULT_RESTITUTION, FRICTION_PAIRS, RESTITUTION_PAIRS,
+                               TILT_FRICTION_SOURCE, contact_coefficients)
 from systema.mechanics import Body, Mechanics
 
 
@@ -12,17 +14,38 @@ def test_pair_lookup_is_symmetric_and_marks_provenance():
         for b in CATALOG:
             ab, ba = contact_coefficients(a, b), contact_coefficients(b, a)
             assert ab == ba and 0 < ab.friction <= 2 and 0 <= ab.restitution < 1
-            if frozenset((a, b)) in FRICTION_PAIRS:
-                assert ab.friction_status == 'reference' and ab.friction_source == FRICTION_SOURCE
-                assert ab.friction_relative_uncertainty == .2
+            pair = frozenset((a, b))
+            if pair in FRICTION_PAIRS:
+                mu, band, source = FRICTION_PAIRS[pair]
+                assert ab.friction_status == 'reference' and ab.friction_source == source and source
+                assert ab.friction == mu and ab.friction_relative_uncertainty == band
             else:
                 assert ab.friction_status == 'unsourced' and ab.friction_source is None
                 assert ab.friction == min(CATALOG[a].friction, CATALOG[b].friction)
-            assert ab.restitution == DEFAULT_RESTITUTION and ab.restitution_status == 'unsourced'
+            if pair in RESTITUTION_PAIRS:
+                e, band, source = RESTITUTION_PAIRS[pair]
+                assert (ab.restitution, ab.restitution_relative_uncertainty, ab.restitution_source,
+                        ab.restitution_status) == (e, band, source, 'reference')
+            else:
+                assert ab.restitution == DEFAULT_RESTITUTION and ab.restitution_status == 'unsourced'
+                assert ab.restitution_source is None
     assert contact_coefficients('oak', 'iron').friction == .49
     assert contact_coefficients('steel', 'steel').friction == .52
     with pytest.raises(ValueError):
         contact_coefficients('granite', 'unobtainium')
+
+
+def test_rock_pairs_use_cited_tilt_angles_and_measured_granite_restitution():
+    granite = contact_coefficients('granite', 'granite')
+    low, high = math.tan(math.radians(22.5)), math.tan(math.radians(36.1))   # Rabat et al. 2022, Table 1
+    assert granite.friction == pytest.approx((low + high)/2, rel=1e-12)
+    assert granite.friction_source == TILT_FRICTION_SOURCE
+    # every cited dry angle lies inside the stated band
+    for degrees in (22.5, 31., 35., 28., 36.1, 30.):
+        assert abs(math.tan(math.radians(degrees))/granite.friction - 1) <= granite.friction_relative_uncertainty + 1e-12
+    assert (granite.restitution, granite.restitution_status) == (.83, 'reference')   # Durda et al. 2011
+    assert contact_coefficients('granite', 'soil').restitution_status == 'unsourced'
+    assert contact_coefficients('granite', 'basalt').friction_status == 'unsourced'   # no cross-rock data
 
 
 def sliding_sphere_on_ground(ground_material, vz=1., vx=5.):

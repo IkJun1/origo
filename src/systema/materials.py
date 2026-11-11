@@ -257,6 +257,11 @@ def material_property(material, name, *, temperature_k=None, pressure_pa=None,
 FRICTION_SOURCE = ("Wikipedia 'Friction' coefficient table, dry & clean kinetic column, citing "
                    "'Friction Factors', Barrett (1990) and The Engineering Toolbox; checked "
                    "2026-11-11. Band = half-width of the quoted range or an assigned 20 %.")
+TILT_FRICTION_SOURCE = ("Rabat et al. (2022) Bull. Eng. Geol. Environ. 81:223, Table 1: tilt-test basic "
+                        "friction angle of dry saw-cut same-rock surfaces at low normal stress (Patton 1966, "
+                        "Coulson 1972, Ulusay & Karakul 2016, Zhang et al. 2018, Kim & Jeon 2019); "
+                        "mu = mid-range of tan(phi_b) over all dry values, band = half-range. Onset (static) "
+                        "friction used as the single Coulomb coefficient; checked 2026-11-11.")
 WOOD_FAMILY = ('wood', 'oak', 'pine')
 METALS = ('iron', 'steel', 'copper', 'bronze', 'tin', 'gold', 'silver', 'aluminum', 'lead')
 _FRICTION_ROWS = (   # (materials A, materials B, kinetic coefficient, relative band)
@@ -267,31 +272,50 @@ _FRICTION_ROWS = (   # (materials A, materials B, kinetic coefficient, relative 
     (WOOD_FAMILY, WOOD_FAMILY, .40, .20),          # quoted 0.32-0.48
     (WOOD_FAMILY, METALS, .49, .20),
 )
-FRICTION_PAIRS = {frozenset((a, b)): (mu, band)
+TILT_ANGLES_DEG = {   # dry basic friction angle range over every study in the source table
+    'granite': (22.5, 36.1), 'basalt': (30.9, 38.), 'sandstone': (26., 35.), 'limestone': (25.9, 40.)}
+
+
+def _tilt_row(low_deg, high_deg):
+    low, high = math.tan(math.radians(low_deg)), math.tan(math.radians(high_deg))
+    return (low + high)/2, (high - low)/(high + low), TILT_FRICTION_SOURCE
+
+
+FRICTION_PAIRS = {frozenset((a, b)): (mu, band, FRICTION_SOURCE)
                   for group_a, group_b, mu, band in _FRICTION_ROWS
                   for a in group_a for b in group_b}
-# shortcut: no restitution source checked yet; one nominal value for every pair.
-# Replace with speed-dependent, sourced pair data when K01 impact tests need it.
+FRICTION_PAIRS.update({frozenset((rock,)): _tilt_row(*angles) for rock, angles in TILT_ANGLES_DEG.items()})
+RESTITUTION_PAIRS = {   # pair -> (e, relative band, source)
+    frozenset(('granite',)): (.83, .06/.83, "Durda et al. (2011) Icarus 211:849-855: 66 normal-incidence "
+                              "impacts of 1-m granite spheres at up to 1.5 m/s, e = 0.83 +/- 0.06, no clear "
+                              "speed trend, same range as 1-cm granite spheres (Imre et al. 2008). Valid up "
+                              "to 1.5 m/s; no data above."),
+}
+# shortcut: no restitution source for any other pair; one nominal value for all of them.
+# Replace pair by pair as measured data (with its speed range) is checked.
 DEFAULT_RESTITUTION = .12
 
 
 @dataclass(frozen=True)
 class ContactCoefficients:
-    friction: float          # kinetic Coulomb coefficient used by impulse solvers
+    friction: float          # Coulomb coefficient used by impulse solvers
     restitution: float       # Newton normal restitution
     friction_status: str
     friction_source: str | None
     friction_relative_uncertainty: float | None
     restitution_status: str
+    restitution_source: str | None = None
+    restitution_relative_uncertainty: float | None = None
 
 
 def contact_coefficients(material_a: str, material_b: str) -> ContactCoefficients:
     """Friction and restitution for a material pair; unlisted pairs are unsourced."""
     a, b = get_material(material_a), get_material(material_b)
-    row = FRICTION_PAIRS.get(frozenset((material_a, material_b)))
-    if row is None:
-        return ContactCoefficients(min(a.friction, b.friction), DEFAULT_RESTITUTION,
-                                   'unsourced', None, None, 'unsourced')
-    mu, band = row
-    return ContactCoefficients(mu, DEFAULT_RESTITUTION, 'reference', FRICTION_SOURCE, band,
-                               'unsourced')
+    pair = frozenset((material_a, material_b))
+    friction = FRICTION_PAIRS.get(pair)
+    restitution = RESTITUTION_PAIRS.get(pair)
+    mu, mu_status, mu_band, mu_source = ((min(a.friction, b.friction), 'unsourced', None, None) if friction is None
+                                         else (friction[0], 'reference', friction[1], friction[2]))
+    e, e_status, e_band, e_source = ((DEFAULT_RESTITUTION, 'unsourced', None, None) if restitution is None
+                                     else (restitution[0], 'reference', restitution[1], restitution[2]))
+    return ContactCoefficients(mu, e, mu_status, mu_source, mu_band, e_status, e_source, e_band)
