@@ -924,8 +924,6 @@ class CoupledSimulator:
         all motion thereafter is mechanically integrated. No trained animal
         cognitive model or implicit food mass source is involved.
         """
-        if self.world._native_runtime is not None:
-            raise RuntimeError('physical animal controller currently requires CPU mechanics')
         if animal_id in self.physical_animals or species not in SPECIES_BODY:
             raise ValueError('duplicate animal or unsupported species')
         if animal_id in self.world.animals and self.world.animals[animal_id].species!=species:
@@ -1007,8 +1005,6 @@ class CoupledSimulator:
         self._sync_plant_colliders()
 
     def _animal_force_step(self,dt):
-        if self.physical_animals and self.world.mechanics_backend!='cpu':
-            raise RuntimeError('physical animal gait requires CPU mechanics; native not implemented')
         for state in self.physical_animals.values():
             state.apply_traction(self.world,dt)
 
@@ -2503,8 +2499,6 @@ class CoupledSimulator:
         # Contact records: CPU mechanics or a native backend with per-substep records (K2-rec).
         consumers=native is None
         if native is not None:
-            if self.physical_animals:
-                raise RuntimeError('physical animal controller needs CPU mechanics')
             self._run_stage('native_preflight',native.synchronize,self.world)
             recorded=getattr(native.backend,'contact_records',None) is not None
             consumers=recorded and native_contact_mode!='observe_only'

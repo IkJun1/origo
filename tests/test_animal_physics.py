@@ -77,7 +77,4 @@ def test_reject_duplicate_invalid_target_and_native_midstep():
         sim.register_physical_animal('deer-1')
     with pytest.raises(ValueError):sim.set_physical_animal_goal('deer-1',(float('nan'),2))
     with pytest.raises(ValueError):sim.set_physical_animal_goal('deer-1',(9999.,2))
-    motor=sim.physical_animals['deer-1']
-    sim.world._native_runtime=object()
-    with pytest.raises(RuntimeError,match='CPU'):
-        sim._animal_force_step(.01)
+    # Chrono now integrates the same traction loads (tests/test_k02_chrono_animals.py).
