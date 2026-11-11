@@ -101,6 +101,34 @@ def resting(engine):
             check(f'{engine} 15 deg box end speed', float(np.abs(b.velocity).max()), 1e-6)]
 
 
+def pushed(engine):
+    w = world(engine, ground='granite')
+    b = w.add_body(Body('box', (64., 64., .05), material='granite'), VoxelSolid.block((.1,)*3, .1, 'granite'))
+    mu = contact_coefficients('granite', 'granite').friction
+    force = 2*mu*b.mass*G
+
+    def push(w):
+        b.force[:] = [force, 0., 0.]       # consumed every step, so re-applied before the next
+    push(w)
+    cost = run(w, engine, .5, push)
+    return [check(f'{engine} pushed box acceleration vs mu*g', abs(b.velocity[0]/.5/(mu*G) - 1), .01,
+                  wall_s_per_s=cost)]
+
+
+def spring(engine):
+    from systema.mechanics import DistanceJoint
+    w = world(engine)
+    w.mechanics.gravity[:] = 0.
+    w.mechanics.ground_z = -100.
+    w.add_body(Body('a', (64., 64., 5.), radius=.05, mass=1., material='iron'))
+    w.add_body(Body('b', (64.51, 64., 5.), radius=.05, mass=1., material='iron'))
+    w.mechanics.joint(DistanceJoint('a', 'b', .5, 1000., 0.))
+    period = 2*math.pi*math.sqrt(.5/1000.)
+    cost = run(w, engine, round(period/DT)*DT)
+    gap = float(np.linalg.norm(w.mechanics.bodies['b'].position - w.mechanics.bodies['a'].position))
+    return [check(f'{engine} spring length after one period [m]', abs(gap - .51), 1e-4, wall_s_per_s=cost)]
+
+
 def pile():
     w = world('chrono', ground='granite')
     for k in range(54):
@@ -131,7 +159,7 @@ KNOWN_LIMITS = {
 def run_all(write=True):
     groups = {name: [c for engine in ('cpu', 'chrono') for c in fn(engine)]
               for name, fn in (('free_fall', free_fall), ('drop', drop), ('slide', slide),
-                               ('incline', incline), ('resting', resting))}
+                               ('incline', incline), ('resting', resting), ('pushed', pushed), ('spring', spring))}
     groups['pile'] = pile()
     checks = [c for g in groups.values() for c in g]
     known = [dict(name=c['name'], value=c['value'], limit=c['limit'], reason=KNOWN_LIMITS[c['name']])

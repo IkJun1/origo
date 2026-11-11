@@ -121,8 +121,8 @@
 - [x] CPU 기준선과 같은 장면 비교(자유낙하·반발·미끄럼→구름·경사 미끄럼·정지, Chrono 쌓기 장시간)와 비용 기록, 알려진 한계 명시 — `scripts/validate_engine_baseline.py`
 - [ ] 재료쌍 교차 계수(목재–금속 등)와 반발 0.15 미만의 Chrono 반영, 작은 파편 크기 하한·지역별 Chrono 분리
 - [x] 형상 절단·삭제·복원 시 Chrono 충돌 형상 재등록을 물리 결과로 확인(구멍으로 떨어짐, 지운 판 통과, 복원 이어 실행 3.7e-10 m) — `tests/test_k02_chrono_reregister.py`
-- [ ] 실제 엔진의 관절·외력·장시간 안정성과 CPU 기준선 비교
-- [ ] 증거 실험: 실제 Linux 네이티브 충돌·관절·재등록·재시작 (Docker `chrono` 타깃)
+- [x] 실제 엔진의 관절(거리 스프링 한 주기)·외력(미는 상자)·장시간(54개 쌓기 5 s) 안정성과 CPU 기준선 비교 — `scripts/validate_engine_baseline.py`
+- [x] 증거 실험: 실제 Linux(로컬 x86_64 conda, pychrono 10.0.0) 네이티브 충돌·관절·재등록·재시작(NUMERICS K2-smc·K2-cpu·K2-rereg, 원시값 `output/engine_baseline_validation.json`) — `tests/test_k02_chrono_reregister.py`. Docker `chrono` 타깃 재실행은 아직
 
 **K03** · 고속·다점 접촉 및 조립 안정성 — 선행: K02
 - [x] 제한된 구형 연속충돌 탐지 — `tests/test_ballistic_ccd.py`
