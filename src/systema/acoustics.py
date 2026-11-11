@@ -4,6 +4,7 @@ optional sphere occlusion. Does not solve full wave PDE or vocal production.
 from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
+from .optics import cast_triangle_rays
 from .voxel_vision import cast_voxel_rays
 
 @dataclass
@@ -20,7 +21,7 @@ class Acoustics:
         self.speed=speed;self.absorption_per_m=absorption_per_m;self.events=[]
     def emit(self,sound:Sound):self.events.append(sound)
     def delay(self,sound,listener):return float(np.linalg.norm(sound.source-np.asarray(listener))/self.speed)
-    def occlusion(self,src,dst,obstacles,geometry=None):
+    def occlusion(self,src,dst,obstacles,geometry=None,surfaces=()):
         src=np.asarray(src,dtype=float);dst=np.asarray(dst,dtype=float)
         ray=dst-src;length=np.linalg.norm(ray)
         if length<1e-12:return 1.
@@ -40,8 +41,12 @@ class Acoustics:
                     scale*=.3
                 continue
             if 0<t<length and np.dot(q-t*d,q-t*d)<b.radius**2:scale*=.3
+        for surface in surfaces:   # deformable boundaries, same revisioned triangles as cameras
+            hit,_=cast_triangle_rays(src,d.reshape((1,3)),surface.vertices_m,surface.triangles)
+            if 1e-6<hit[0]<length-1e-6:
+                scale*=.3
         return scale
-    def pressure_at(self,listener,times,obstacles=(),geometry=None):
+    def pressure_at(self,listener,times,obstacles=(),geometry=None,surfaces=()):
         t=np.asarray(times,dtype=float)
         sound=np.zeros_like(t)
         for e in self.events:
@@ -50,7 +55,7 @@ class Acoustics:
             elapsed=t-e.emit_time-travel
             valid=(elapsed>=0)&(elapsed<e.duration_s)
             amp=e.amplitude_pa_m/dist*np.exp(-self.absorption_per_m*dist)
-            amp*=self.occlusion(e.source,listener,obstacles,geometry=geometry)
+            amp*=self.occlusion(e.source,listener,obstacles,geometry=geometry,surfaces=surfaces)
             sound+=np.where(valid,amp*np.sin(2*np.pi*e.frequency_hz*elapsed),0.)
         return sound
     def gc(self,sim_time):

@@ -37,8 +37,7 @@ def test_interior_and_distant_points_refused_without_mutating_world():
 
 def test_hollow_cube_has_real_exposed_internal_surface():
     solid=VoxelSolid.block((.3,.3,.3),.1,'wood')
-    solid.cells[1,1,1]=False
-    solid.revision+=1
+    cells=solid.cells.copy();cells[1,1,1]=False;solid.edit(cells=cells)
     assert exposed_voxel_surface_point(solid,(0,0,-.05))
     assert not exposed_voxel_surface_point(solid,(0,0,0))
     assert exposed_voxel_surface_point(solid,(0,0,.05))
@@ -55,8 +54,7 @@ def test_rotated_voxel_surface_action_uses_body_local_coordinates():
 
 def test_erosion_invalidates_missing_surface_force():
     w,b,solid,p=make()
-    solid.cells[3,:,:]=False
-    solid.revision+=1
+    cells=solid.cells.copy();cells[3,:,:]=False;solid.edit(cells=cells)
     with pytest.raises(ValueError,match='exposed'):
         p.apply_surface_force((0,1,0),(.2,0,0))
     p.apply_surface_force((0,1,0),(.1,0,0))

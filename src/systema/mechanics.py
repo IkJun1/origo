@@ -622,6 +622,8 @@ class Mechanics:
         if isinstance(substeps, (bool, np.bool_)) or not isinstance(substeps, (int, np.integer)) or substeps < 1:
             raise ValueError('substeps must be a positive integer')
         self._check_finite('before')
+        for key,solid in self.voxel_shapes.items():
+            solid.require_current(self.bodies[key])
         energy_before=self._accounted_energy_j()
         self.last_contacts=[]
         self.last_grasp_damping_j={}

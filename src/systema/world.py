@@ -589,11 +589,10 @@ class World:
                 # The 2.5D wear surface does not reconstruct the voxel boundary;
                 # it *does* share its bulk mass ledger and inertia approximation.
                 solid=self.geometry[entity]
-                solid.effective_mass_kg=max(1e-6,solid.mass-removed)
+                solid.edit(effective_mass_kg=max(1e-6,solid.mass-removed))
                 self.refresh_body_geometry(entity)
             else:
                 b.mass=max(1e-6,b.mass-removed)
-            b.geometry_revision=max(b.geometry_revision,layer.revision)
             self.log.append(dict(type='surface_wear',entity=entity,time=self.time,removed_mass=removed,work_j=work_j))
         return removed
     def _spawn_components(self,entity,parts,event_type,work_j=None):

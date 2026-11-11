@@ -35,8 +35,7 @@ def test_many_rays_match_bounded_exhaustive_reference():
 
 def test_cavities_do_not_create_opaque_solid():
     solid=VoxelSolid.block((.6,.6,.6),.1,'wood')
-    solid.cells[2:4,2:4,:]=False
-    solid.revision+=1
+    cells=solid.cells.copy();cells[2:4,2:4,:]=False;solid.edit(cells=cells)
     b=Body('hollow',(0,0,2),material='wood')
     d,_,c=cast_grid_dda((0,0,2),np.array([[0,0,1],[1,0,0]]),b,solid)
     assert not np.isfinite(d[0])  # ray along the open cavity escapes unobstructed

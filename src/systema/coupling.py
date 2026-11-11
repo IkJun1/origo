@@ -859,8 +859,7 @@ class CoupledSimulator:
                 body.position=np.asarray(plant.position_m,dtype=float).copy()
                 self.world.refresh_body_geometry(link.body_id)
             elif current.effective_mass_kg!=replacement.effective_mass_kg:
-                current.effective_mass_kg=replacement.effective_mass_kg
-                current.revision+=1
+                current.edit(effective_mass_kg=replacement.effective_mass_kg)
                 self.world.refresh_body_geometry(link.body_id)
 
     def bind_regional_climate(self,region_x,region_y,*,rainfall_scale=1.,
@@ -1135,8 +1134,7 @@ class CoupledSimulator:
         if parcel.condensed.mass_kg<=0:raise ValueError('reactive body needs condensed matter')
         b=self.world.mechanics.bodies[body_id]
         if body_id in self.world.geometry:
-            self.world.geometry[body_id].effective_mass_kg=parcel.condensed.mass_kg
-        if body_id in self.world.geometry:
+            self.world.geometry[body_id].edit(effective_mass_kg=parcel.condensed.mass_kg)
             self.world.refresh_body_geometry(body_id)
         else:
             b.mass=parcel.condensed.mass_kg

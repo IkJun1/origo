@@ -36,7 +36,7 @@ def test_native_transaction_cannot_ack_stale_geometry():
     assert len(bridge.prepare(w))==1
     with pytest.raises(RuntimeError,match='previous'):
         bridge.prepare(w)
-    w.geometry['part'].cells[0,0,0]=False
+    cells=w.geometry['part'].cells.copy();cells[0,0,0]=False;w.geometry['part'].edit(cells=cells)
     with pytest.raises(RuntimeError,match='changed during'):
         bridge.acknowledge(w)
     bridge.cancel()

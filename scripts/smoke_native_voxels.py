@@ -25,8 +25,7 @@ def main():
     body.position[:]=v3(3,3,1)
     world.step_mechanics(.0025)
     # Rebuild from manually edited pose, then apply geometry removal.
-    solid.cells[0,0,0]=False
-    solid.revision+=1
+    cells=solid.cells.copy();cells[0,0,0]=False;solid.edit(cells=cells)
     world.refresh_body_geometry('voxel_block')
     world.step_mechanics(.0025)
     assert world._native_runtime.backend.compound_box_counts['voxel_block']>=1

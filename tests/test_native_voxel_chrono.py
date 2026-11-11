@@ -74,8 +74,7 @@ def test_default_native_backend_uses_real_compound_shapes_not_sphere(monkeypatch
     w.step_mechanics(.005)
     assert w._native_runtime.step_count==1
     first=cb
-    solid.cells[0,0,0]=False
-    solid.revision+=1
+    cells=solid.cells.copy();cells[0,0,0]=False;solid.edit(cells=cells)
     w.refresh_body_geometry('tool')
     w.step_mechanics(.005)
     assert backend is not w._native_runtime.backend

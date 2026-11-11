@@ -32,9 +32,12 @@ def test_mass_and_com_account_for_material_densities():
 
 def test_invalid_palette_or_label_rejected():
     s=composite()
-    s.material_labels[0,0,0]=88
+    with pytest.raises(ValueError,match='read-only'):
+        s.material_labels[0,0,0]=88
+    corrupt=s.to_dict()
+    corrupt['occupied_material_labels'][0]=88
     with pytest.raises(ValueError):
-        VoxelSolid.from_dict(s.to_dict())
+        VoxelSolid.from_dict(corrupt)
     with pytest.raises(ValueError):
         VoxelSolid.from_material_grid(np.array([[['unobtanium']]],dtype=object),.1)
 
@@ -91,7 +94,7 @@ def test_split_disconnected_preserves_com_rotation_and_linear_momentum():
     grid[:,0,0]=['wood','wood','wood','iron','iron']
     s=VoxelSolid.from_material_grid(grid,.1)
     # Manually remove bridge voxel before registering the shape.
-    s.cells[2,0,0]=False;s.revision+=1
+    cells=s.cells.copy();cells[2,0,0]=False;s.edit(cells=cells)
     w=World();b=w.add_body(Body('beam',v3(3,3,3),v3(.5,.8,.1),material='wood',
                                angular_velocity=v3(0,0,4),charge=3.),s)
     before_p=b.mass*b.velocity.copy()

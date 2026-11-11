@@ -35,7 +35,7 @@
 |---|---|
 | `World` | 시간, 객체 ID, 물성, 생성/소멸, 지역 생태, 소리, 지역 사건, geometry·화학 혼합물 레지스트리 |
 | `Mechanics` | 강체 위치·속도·자세·각속도, 접촉·관절·그리퍼, 접촉 충격량 계측 |
-| `VoxelSolid` / `SurfaceWearField` | 점유 셀·셀별 재료·revision / 국소 마모 높이 |
+| `VoxelSolid` / `SurfaceWearField` | 점유 셀·셀별 재료·revision(셀·라벨은 읽기 전용, 형상·질량 변경은 `edit()`만 — 항상 revision 증가) / 국소 마모 높이(자체 revision, 강체 revision과 섞지 않음) |
 | `World.deformables` (`DynamicTetSolid`) | FEM 노드 질량·변위·속도·탄성에너지·월드 원점 (강체와 배타적) |
 | `CoupledSimulator` | 열 노드, 유체장, 기체장, 열장, 전기회로, 각종 링크와 진단 |
 | `ReactiveObject` | 반응 중인 응축상·기체 재고 |
@@ -66,6 +66,7 @@
 **변형체(FEM) ↔ 강체**
 - `World.add_deformable`로 등록한 ID는 `Mechanics.bodies`, 복셀, 화학/파편 소유자와 겹칠 수 없다. 같은 `DynamicTetSolid` 인스턴스를 여러 ID에 등록할 수 없다.
 - `World.apply_paired_deformable_impulse`는 **외부에서 공급한** 임펄스 J를 FEM에 +J, 강체에 −J(접촉점 토크 포함)로 한 거래에 적용한다. 운동에너지 변화는 진단값으로만 반환하고 열이나 파괴 에너지로 입금하지 않는다.
+- 강체 형상 revision: `edit()` 뒤 `World.refresh_body_geometry`가 질량·관성·반경·`Body.geometry_revision`을 맞춘다. 맞추기 전에는 역학 스텝·카메라/음향(`cast_voxel_rays`)·관찰자 장면이 `stale geometry`로 거부한다(상태 변경 없음). 변형체 경계는 카메라·음향 차폐·관찰자 장면(`deformables`)이 같은 revision 삼각형을 쓴다.
 - `expected_geometry_revision`과 `deformed_surface=True`로 오래된 표면 토큰을 거부한다. revision은 노드 위치가 바뀔 때만 증가한다(속도만 바뀌면 그대로).
 - `DynamicTetSolid`의 `displacement_m`·`velocity_m_s`는 읽기 전용이다. 변경 경로는 `set_initial_state`(첫 동역학 전), `step`, `apply_surface_impulse`, World의 `_candidate`/`_commit`, `from_dict`뿐이다.
 - `World.deformable_surface(id)`는 revision이 붙은 불변 경계 삼각형(월드 좌표)이다. 카메라(`Camera.render(surfaces=...)`, `BodyPort.observe`, 관찰자 `/api/camera`)는 이것을 렌더한다. 자동 강체–변형체 접촉은 아직 없다(K03 F2). `deformable_world_vertices`는 진단용 좌표다.

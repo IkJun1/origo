@@ -15,8 +15,8 @@ cam=Camera((64,61,1),(64,64,1),width=55,height=41)
 old=cam.render(w.mechanics.bodies.values(),-100,geometry=w.geometry)
 solid=cam.render(w.mechanics.bodies.values(),-100)
 assert np.count_nonzero(old!=solid)>0
-w.geometry['plank'].cells[2,0,0]=False
-w.geometry['plank'].revision+=1
+cells=w.geometry['plank'].cells.copy();cells[2,0,0]=False;w.geometry['plank'].edit(cells=cells)
+w.refresh_body_geometry('plank')
 changed=cam.render(w.mechanics.bodies.values(),-100,geometry=w.geometry)
 assert np.count_nonzero(changed!=old)>0
 print(json.dumps(dict(pixel_changes=int(np.count_nonzero(changed!=old)),

@@ -44,9 +44,10 @@ def test_unoccupied_hole_is_not_rendered_and_erosion_updates_image():
     body=Body('bar',(0,0,1),material='wood')
     camera=Camera((0,-2,1),(0,0,1),width=101,height=61)
     initial=camera.render([body],ground_z=-100,geometry={'bar':solid})
-    # Directly edit a cell, bump revision to invalidate surface cache.
-    solid.cells[1,0,0]=False
-    solid.revision+=1
+    cells=solid.cells.copy();cells[1,0,0]=False;solid.edit(cells=cells)
+    with pytest.raises(RuntimeError,match='stale geometry'):
+        camera.render([body],ground_z=-100,geometry={'bar':solid})
+    body.geometry_revision=solid.revision     # what World.refresh_body_geometry does
     cut=camera.render([body],ground_z=-100,geometry={'bar':solid})
     assert np.count_nonzero(initial!=cut)>0
 

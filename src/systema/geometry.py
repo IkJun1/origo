@@ -25,7 +25,9 @@ class VoxelSolid:
     material_labels: np.ndarray | None = None
 
     def __post_init__(self):
-        self.cells = np.asarray(self.cells, dtype=bool)
+        # Read-only: shape changes go through edit(), which always bumps the revision.
+        self.cells = np.array(self.cells, dtype=bool)
+        self.cells.flags.writeable = False
         self.origin = np.asarray(self.origin, dtype=float)
         self.pitch = float(self.pitch)
         if (self.cells.ndim != 3 or not self.cells.size or self.cells.size > 10_000_000
@@ -47,6 +49,7 @@ class VoxelSolid:
                     or np.any(raw_labels[self.cells] >= len(self.material_palette))):
                 raise ValueError('invalid material label grid')
             self.material_labels = raw_labels.astype(np.int32, copy=True)
+            self.material_labels.flags.writeable = False
         if self.effective_mass_kg is not None:
             if not np.isfinite(self.effective_mass_kg) or self.effective_mass_kg < 0:
                 raise ValueError('invalid effective bulk mass')
@@ -148,6 +151,25 @@ class VoxelSolid:
         inertia -= np.einsum('i,ij,ik->jk', masses, delta, delta)
         return total, center, inertia
 
+    _UNCHANGED = object()
+
+    def edit(self, *, cells=None, effective_mass_kg=_UNCHANGED):
+        """The one mutation path for shape or bulk mass: validates and bumps the revision.
+
+        Bodies using this solid must then be refreshed (World.refresh_body_geometry);
+        collision, rendering and sensors refuse a body whose revision lags.
+        """
+        new = self.cells if cells is None else np.array(cells, dtype=bool)
+        if new.shape != self.cells.shape:
+            raise ValueError('voxel edit must keep the grid shape')
+        mass = self.effective_mass_kg if effective_mass_kg is VoxelSolid._UNCHANGED else effective_mass_kg
+        if mass is not None and (not np.isfinite(mass) or mass < 0 or (mass > 0 and not new.any())):
+            raise ValueError('invalid effective bulk mass for edited voxels')
+        new.flags.writeable = False
+        self.cells = new
+        self.effective_mass_kg = mass
+        self.revision += 1
+
     def positions(self):
         return self.origin+(np.argwhere(self.cells)+.5)*self.pitch
 
@@ -203,16 +225,16 @@ class VoxelSolid:
         if len(selected)==len(ijk) and on_empty is not None:
             on_empty()
         selected = np.asarray(selected, dtype=int)
-        self.cells[tuple(ijk[selected].T)] = False
+        cells = self.cells.copy()
+        cells[tuple(ijk[selected].T)] = False
         removed_raw = float(raw_masses[selected].sum())
         removed_mass = original_mass*removed_raw/initial_raw
-        if self.effective_mass_kg is not None:
-            self.effective_mass_kg = max(0., original_mass-removed_mass)
         names = ([self.material]*len(selected) if self.material_labels is None else
                  [self.material_palette[int(x)] for x in self.material_labels[tuple(ijk[selected].T)]])
         for name, raw in zip(names, raw_masses[selected]):
             self.last_removed_material_masses[name] = self.last_removed_material_masses.get(name, 0.) + original_mass*float(raw)/initial_raw
-        self.revision += 1
+        self.edit(cells=cells, effective_mass_kg=(None if self.effective_mass_kg is None
+                                                  else max(0., original_mass-removed_mass)))
         return removed_mass
 
     def slice_plane(self, point, normal, fracture_work_j):
@@ -244,11 +266,14 @@ class VoxelSolid:
                 raw = float(self._component(mask)._occupied_indices_and_raw_masses()[1].sum())
                 effective = None if self.effective_mass_kg is None else total*raw/initial_raw
                 parts.append(self._component(mask, effective))
-        self.cells[:] = False
-        self.revision += 1
-        if self.effective_mass_kg is not None:
-            self.effective_mass_kg = 0.
+        self.edit(cells=np.zeros_like(self.cells), effective_mass_kg=(None if self.effective_mass_kg is None else 0.))
         return parts
+
+    def require_current(self, body):
+        """Refuse a body whose mass, inertia and radius predate this shape."""
+        if body.geometry_revision != self.revision:
+            raise RuntimeError(f'stale geometry for {body.id!r}: body revision {body.geometry_revision} '
+                               f'!= solid revision {self.revision}; call World.refresh_body_geometry')
 
     def to_surface_mesh(self, with_materials=False):
         """Triangle surface mesh; optional material name per surface triangle."""

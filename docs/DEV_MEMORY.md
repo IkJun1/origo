@@ -33,7 +33,8 @@
 - 기본 `Body` 재료가 granite이고 granite–granite e=0.83(측정값)이라, 재료를 지정하지 않은 구끼리는 잘 튄다. 비탄성 충돌을 기대하는 시험은 재료를 명시한다.
 - `DynamicTetSolid`의 변위·속도는 읽기 전용 뷰다. 시험의 초기 조건은 `set_initial_state`(첫 스텝 전에만)로 넣는다.
 - 카메라 지형 색은 이제 재료 색(granite·soil·snow 카탈로그 RGB)이다. 예전 녹색 [94,116,73]은 평지(지형 없음) 경로에만 남아 있다.
-- 변형체 렌더 색은 재료가 없어 회색 고정(`optics.DEFORMABLE_RGB`). 음향 차폐·3D 관찰자 장면에는 변형체가 아직 없다.
+- 변형체 렌더 색은 재료가 없어 회색 고정(`optics.DEFORMABLE_RGB`). 관찰자 장면 JSON에는 `deformables`가 있지만 WebGL 페이지(`observer_page.py`)는 아직 그리지 않는다.
+- `VoxelSolid.cells`는 읽기 전용이다. 시험에서도 `cells=s.cells.copy(); ...; s.edit(cells=cells)` 후 World에 있으면 `refresh_body_geometry`(독립 Body면 `body.geometry_revision=s.revision`). 빠뜨리면 `stale geometry`.
 - `coupling.py`는 2,858줄 단일 클래스다. 수정 시 영향 범위가 넓으니 관련 테스트를 넓게 돌린다.
 - 셸 glob `docs/V*.md`는 `VALIDATION*.md`도 잡는다.
 - Chrono 10.0.0 NSC 접촉 반력(`react_forces`): 공식 API 문서에는 단위·의미가 없다. 소스(`ChTimestepperImplicit.cpp`)상 솔버의 충격량을 `dt`로 나눈 **스텝 평균 힘[N]**이고 접촉면 좌표계(X=법선) 기준이다 → 충격량 = 반력 × dt (실험으로 확인 전). 반발은 `min_bounce_speed` 이상에서만 Newton 반발, 그 아래는 관통 위치 보정(`recovery_clamp`)으로 밀어내며 이 보정 에너지는 보고되지 않는다(`ChContactNSC.cpp`). 접점별 에너지 손실 API는 없다.

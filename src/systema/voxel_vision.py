@@ -24,6 +24,7 @@ def cast_voxel_rays(camera_origin, world_rays, body, solid, *,
     surface cubes with the solid's actual local material/occupancy geometry.
     Entry and exit slabs handle cameras starting inside a voxel safely.
     """
+    solid.require_current(body)
     rays=np.asarray(world_rays,dtype=float)
     origin=np.asarray(camera_origin,dtype=float)
     if rays.ndim!=2 or rays.shape[1]!=3 or origin.shape!=(3,):

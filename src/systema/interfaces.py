@@ -106,7 +106,7 @@ class BodyPort:
         times=self.world.time+np.arange(round(audio_duration*audio_sample_rate))/audio_sample_rate
         aud=self.world.acoustics.pressure_at(
             body.position,times,list(self.world.mechanics.bodies.values()),
-            geometry=self.world.geometry)
+            geometry=self.world.geometry,surfaces=self.world.deformable_surfaces())
         impulses=np.array([c.impulse for c in self.world.mechanics.last_contacts if c.a==self.id or c.b==self.id],dtype=float)
         # Don't return object ids, materials, geometry, true world state, or other hidden labels.
         proprio=(self.local_proprioception() if include_proprioception else (None,None))

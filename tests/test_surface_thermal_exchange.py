@@ -49,15 +49,14 @@ def test_exposed_faces_full_block_and_one_missing_voxel():
     sim, body, solid, link = make_surface_sim()
     areas = sim._surface_areas('fuel', link)
     assert sum(areas.values()) == pytest.approx(6 * .2**2)
-    solid.cells[0, 0, 0] = False
-    solid.revision += 1
+    cells=solid.cells.copy();cells[0, 0, 0]=False;solid.edit(cells=cells)
     reduced = sim._surface_areas('fuel', link)
     # Removing the corner voxel removes 3 exterior faces and exposes 3 interior faces.
     assert sum(reduced.values()) == pytest.approx(sum(areas.values()))
     assert reduced != areas
     # A hollow 3x3x3 volume includes inward and outward exposed surfaces.
     hollow = VoxelSolid.block((.3, .3, .3), .1, 'wood')
-    hollow.cells[1,1,1] = False
+    cells=hollow.cells.copy();cells[1,1,1]=False;hollow.edit(cells=cells)
     assert sum(exposed_face_area_by_cell(body, hollow, (10,10,10), .1,
                                          (1.5,1.5,1.5)).values()) == pytest.approx(6*.3**2 + 6*.1**2)
 

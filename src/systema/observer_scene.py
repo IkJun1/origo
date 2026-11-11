@@ -63,6 +63,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
                      "animal" if body.id.startswith("animal:") else "body"),
         }
         if solid is not None and solid.occupied:
+            solid.require_current(body)
             vertices, triangles, materials = solid.to_surface_mesh(with_materials=True)
             if len(triangles) > max_mesh_triangles:
                 raise RuntimeError("viewer voxel mesh exceeds finite triangle budget")
@@ -205,6 +206,10 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
         "landscape": landscape,
         "explorer_id": "explorer_avatar" if "explorer_avatar" in w.mechanics.bodies else None,
         "bodies": bodies,
+        # FEM boundaries: the same revisioned triangles cameras, sensors and contacts use.
+        "deformables": [dict(id=name, revision=int(s.revision), vertices=s.vertices_m.tolist(),
+                             triangles=s.triangles.tolist())
+                        for name, s in zip(sorted(w.deformables), w.deformable_surfaces())],
         "plants": plants,
         "animals": animals,
         "grasps": grasps,

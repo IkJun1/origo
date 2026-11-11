@@ -59,7 +59,7 @@ class ReactiveObject:
             return
         current=solid.occupied
         if after<=0:
-            solid.cells[:]=False;solid.effective_mass_kg=0.;solid.revision+=1
+            solid.edit(cells=np.zeros_like(solid.cells),effective_mass_kg=0.)
             return
         desired=min(current,max(1,int(np.ceil(current*after/previous_condensed_mass))))
         if desired<current:
@@ -69,9 +69,11 @@ class ReactiveObject:
             radius2=np.sum(centered**2,axis=1)
             order=np.argsort(-radius2,kind='stable')
             remove=ijk[order[:current-desired]]
-            solid.cells[tuple(remove.T)]=False
-            solid.revision+=1
-        solid.effective_mass_kg=after
+            cells=solid.cells.copy()
+            cells[tuple(remove.T)]=False
+            solid.edit(cells=cells,effective_mass_kg=after)
+        elif solid.effective_mass_kg!=after:
+            solid.edit(effective_mass_kg=after)
     def to_dict(self):
         return dict(condensed=dict(moles=dict(self.condensed.moles),energy_j=self.condensed.energy_j),
                     gas=dict(moles=dict(self.gas.moles),energy_j=self.gas.energy_j),
