@@ -75,7 +75,14 @@ class DynamicTetSolid:
         self.fixed_nodes = np.unique(f.astype(int))
         self._fixed = np.repeat(self.fixed_nodes * 3, 3) + np.tile(np.arange(3), len(self.fixed_nodes))
         self._free = np.setdiff1d(np.arange(len(mesh.xyz) * 3), self._fixed)
-        volumes = np.array([mesh.element_geometry(i)[0] for i in range(len(mesh.tets))])
+        geometry = [mesh.element_geometry(i) for i in range(len(mesh.tets))]
+        volumes = np.array([vol for vol, _ in geometry])
+        # Per-element strain operators and DOF indices, built once for batched validation.
+        self._strain_b = np.array([b for _, b in geometry]).reshape((-1, 6, 12))
+        self._element_dofs = (np.repeat(mesh.tets * 3, 3, axis=1)
+                              + np.tile(np.arange(3), (len(mesh.tets), 4))).reshape((-1, 12))
+        rest = mesh.xyz[mesh.tets]
+        self._rest_det = np.linalg.det(np.transpose(rest[:, 1:] - rest[:, :1], (0, 2, 1)))
         node_masses = np.zeros(len(mesh.xyz), dtype=float)
         np.add.at(node_masses, mesh.tets.ravel(),
                   np.repeat(volumes * self.density_kg_m3 / 4., 4))
@@ -108,6 +115,11 @@ class DynamicTetSolid:
         self.support_impulse_n_s = np.zeros(3)
         self.elapsed_s = 0.
         self.steps = 0
+        # Last accelerations from an implicit native integrator (Chrono HHT). Restarting HHT without
+        # them shifted a 1 m cantilever by 2e-6 m after 50 ms; with them by 1e-9 m. Any other state
+        # change makes them stale, so they are dropped.
+        self.native_acceleration_m_s2 = None
+        self._fundamental_period = None
 
     @property
     def displacement_m(self):
@@ -142,6 +154,7 @@ class DynamicTetSolid:
         self._validate_deformation(u.ravel())
         moved = not np.array_equal(u, self._u)
         self._u, self._v = u, v
+        self.native_acceleration_m_s2 = None
         if moved:
             self._revision += 1
 
@@ -163,6 +176,49 @@ class DynamicTetSolid:
         trial._surface_cache = None
         return trial
 
+    @property
+    def fundamental_period_s(self):
+        """Period of the lowest elastic (non-rigid) mode of this mesh, computed once."""
+        if self._fundamental_period is None:
+            from scipy.sparse import diags
+            from scipy.sparse.linalg import eigsh
+            mass = diags(self._mass_dofs[self._free])
+            count = min(8, self._free.size - 1)
+            # Shift below zero so free (singular) meshes factor; skip the six rigid modes.
+            values = eigsh(self._kff, k=count, M=mass, sigma=-1., which='LM', return_eigenvectors=False)
+            scale = max(float(np.max(values)), 1e-300)
+            elastic = np.sort(values[values > 1e-8*scale])
+            self._fundamental_period = (2*math.pi/math.sqrt(float(elastic[0])) if elastic.size else math.inf)
+        return self._fundamental_period
+
+    def native_candidate(self, displacement_m, velocity_m_s, dt_s, acceleration_m_s2=None):
+        """Candidate holding a state integrated by an authoritative engine (Chrono FEA).
+
+        Same validation as `step` (finite, small strain, no inversion); fixed nodes are pinned
+        to zero against engine round-off. Commit with `_commit`; nothing here mutates self.
+        """
+        u = np.array(displacement_m, dtype=float)
+        v = np.array(velocity_m_s, dtype=float)
+        if u.shape != self._u.shape or v.shape != self._v.shape or not np.isfinite(dt_s) or dt_s <= 0:
+            raise ValueError('native deformable state must match the mesh and a positive dt')
+        u[self.fixed_nodes] = 0.
+        v[self.fixed_nodes] = 0.
+        trial = self._candidate()
+        trial._u, trial._v = u, v
+        trial.native_acceleration_m_s2 = (None if acceleration_m_s2 is None
+                                          else np.array(acceleration_m_s2, dtype=float))
+        if trial.native_acceleration_m_s2 is not None:
+            if trial.native_acceleration_m_s2.shape != u.shape or not np.isfinite(trial.native_acceleration_m_s2).all():
+                raise ValueError('native accelerations must be finite and match the mesh')
+            trial.native_acceleration_m_s2[self.fixed_nodes] = 0.
+        trial._check_state()
+        trial._validate_deformation(u.ravel())
+        if not np.array_equal(u, self._u):
+            trial._revision += 1
+        trial.steps += 1
+        trial.elapsed_s += float(dt_s)
+        return trial
+
     def _commit(self, trial):
         """Adopt a successful candidate produced by ``_candidate`` of this owner."""
         if (trial is self or not isinstance(trial, DynamicTetSolid) or trial.mesh is not self.mesh
@@ -170,7 +226,8 @@ class DynamicTetSolid:
             raise ValueError('candidate does not belong to this deformable owner')
         trial._check_state()
         for key in ('_u', '_v', 'support_impulse_n_s', 'external_force_work_j', 'impulse_work_j',
-                    'numerical_energy_residual_j', 'elapsed_s', 'steps', '_revision'):
+                    'numerical_energy_residual_j', 'elapsed_s', 'steps', '_revision',
+                    'native_acceleration_m_s2'):
             setattr(self, key, getattr(trial, key))
         self._surface_cache = None
 
@@ -232,23 +289,15 @@ class DynamicTetSolid:
     def _validate_deformation(self, trial):
         if not np.isfinite(trial).all():
             raise ValueError('nonfinite nodal displacement')
-        D = self._rest_xyz + trial.reshape((-1, 3))
-        for i, tet in enumerate(self.mesh.tets):
-            _, b = self.mesh.element_geometry(i)
-            dofs = np.repeat(tet * 3, 3) + np.tile(np.arange(3), 4)
-            epsilon = b @ trial[dofs]
-            ex, ey, ez, gxy, gyz, gxz = epsilon
-            strain = np.array([[ex, gxy / 2, gxz / 2],
-                               [gxy / 2, ey, gyz / 2],
-                               [gxz / 2, gyz / 2, ez]])
-            if np.max(np.abs(np.linalg.eigvalsh(strain))) > self.max_strain:
-                raise ValueError('small-strain validity exceeded; no state committed')
-            old = self._rest_xyz[tet]
-            new = D[tet]
-            det_old = np.linalg.det((old[1:] - old[0]).T)
-            det_new = np.linalg.det((new[1:] - new[0]).T)
-            if not np.isfinite(det_new) or det_new * det_old <= 0:
-                raise ValueError('tetrahedron inverted; no state committed')
+        ex, ey, ez, gxy, gyz, gxz = np.einsum('mij,mj->im', self._strain_b, trial[self._element_dofs])
+        strain = np.stack((np.stack((ex, gxy / 2, gxz / 2), -1), np.stack((gxy / 2, ey, gyz / 2), -1),
+                           np.stack((gxz / 2, gyz / 2, ez), -1)), -2)
+        if np.max(np.abs(np.linalg.eigvalsh(strain))) > self.max_strain:
+            raise ValueError('small-strain validity exceeded; no state committed')
+        new = (self._rest_xyz + trial.reshape((-1, 3)))[self.mesh.tets]
+        det_new = np.linalg.det(np.transpose(new[:, 1:] - new[:, :1], (0, 2, 1)))
+        if not np.isfinite(det_new).all() or np.any(det_new * self._rest_det <= 0):
+            raise ValueError('tetrahedron inverted; no state committed')
 
     def apply_surface_impulse(self, point_local_m, impulse_n_s, *, deformed_surface=False):
         """Externally supplied surface impulse, not an automatic World contact debit.
@@ -281,6 +330,7 @@ class DynamicTetSolid:
         if not math.isfinite(self.impulse_work_j + impulse_work):
             raise ValueError('impulse work accumulator overflow')
         self._v = candidate.reshape((-1, 3))
+        self.native_acceleration_m_s2 = None
         self.impulse_work_j += impulse_work
         self.support_impulse_n_s = self.support_impulse_n_s + support
         return {'impulse_work_j': impulse_work,
@@ -336,6 +386,7 @@ class DynamicTetSolid:
         self.numerical_energy_residual_j += residual
         self.elapsed_s += dt
         self.steps += 1
+        self.native_acceleration_m_s2 = None
         return {'kinetic_energy_j': kinetic, 'elastic_energy_j': elastic,
                 'force_work_j': work, 'numerical_energy_residual_j': residual}
 
@@ -350,6 +401,8 @@ class DynamicTetSolid:
                 'displacement_m': self._u.tolist(),
                 'velocity_m_s': self._v.tolist(),
                 'geometry_revision': self._revision,
+                **({} if self.native_acceleration_m_s2 is None
+                   else {'native_acceleration_m_s2': self.native_acceleration_m_s2.tolist()}),
                 'external_force_work_j': self.external_force_work_j,
                 'impulse_work_j': self.impulse_work_j,
                 'numerical_energy_residual_j': self.numerical_energy_residual_j,
@@ -382,6 +435,11 @@ class DynamicTetSolid:
             raise ValueError('invalid dynamic Tet snapshot geometry revision')
         if obj.support_impulse_n_s.shape != (3,) or not np.isfinite(obj.support_impulse_n_s).all():
             raise ValueError('invalid dynamic Tet support impulse')
+        if data.get('native_acceleration_m_s2') is not None:
+            acceleration = np.array(data['native_acceleration_m_s2'], dtype=float)
+            if acceleration.shape != obj._u.shape or not np.isfinite(acceleration).all():
+                raise ValueError('invalid native acceleration snapshot')
+            obj.native_acceleration_m_s2 = acceleration
         obj._check_state()
         obj._validate_deformation(obj._u.ravel())
         return obj

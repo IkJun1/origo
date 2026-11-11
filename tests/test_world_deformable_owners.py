@@ -141,7 +141,7 @@ def test_native_backend_rejected_before_factory_side_effects():
     world.add_deformable('beam',solid(),[64,64,1])
     calls=[]
     before=world.to_dict()
-    with pytest.raises(RuntimeError,match='active deformables require CPU'):
+    with pytest.raises(ValueError,match='catalog material'):   # Chrono FEA needs the contact material
         world.use_native_mechanics(factory=lambda *args,**kwargs: calls.append(1))
     assert calls==[]
     assert world.mechanics_backend=='cpu'

@@ -11,21 +11,28 @@ from __future__ import annotations
 import math
 import numpy as np
 from .engine_sync import GeometrySync
-from .engines import ChronoCompoundBodies, MissingBackend
+from .engines import ChronoCompoundBodies, MissingBackend, deformable_bounds
 from .units import positive
 from .native_contacts import NativeContactObservation
 
 
 def _pose_fingerprint(world):
-    return {key: (tuple(b.position), tuple(b.velocity), tuple(b.orientation),
-                  tuple(b.angular_velocity)) for key,b in world.mechanics.bodies.items()}
+    poses={key: (tuple(b.position), tuple(b.velocity), tuple(b.orientation),
+                 tuple(b.angular_velocity)) for key,b in world.mechanics.bodies.items()}
+    for key,solid in world.deformables.items():
+        # Any edit outside the native step (set_initial_state, paired impulse) forces a rebuild.
+        poses['deformable:'+key]=(solid.geometry_revision,solid.steps,solid.displacement_m.tobytes(),
+                                   solid.velocity_m_s.tobytes())
+    return poses
 
 
 def _environment_fingerprint(world):
     m = world.mechanics
     return (tuple(m.gravity), float(m.ground_z), m.ground_material,
             tuple((j.a,j.b,float(j.length),float(j.stiffness),float(j.damping))
-                  for j in m.joints))
+                  for j in m.joints),
+            tuple((k,id(world.deformables[k]),tuple(world.deformable_origins[k]),world.deformable_materials[k])
+                  for k in sorted(world.deformables)))
 
 
 class NativeMechanicsRuntime:
@@ -44,7 +51,9 @@ class NativeMechanicsRuntime:
             w.mechanics.bodies.values(), gravity=w.mechanics.gravity,
             ground_z=w.mechanics.ground_z, geometry=w.geometry,
             joints=w.mechanics.joints, terrain=w.terrain,
-            ground_material=w.mechanics.ground_material))
+            ground_material=w.mechanics.ground_material,
+            deformables={k: (s, w.deformable_origins[k], w.deformable_materials[k])
+                         for k, s in w.deformables.items()}))
         self.backend = None
         self.sync = GeometrySync()
         self.last_pose = None
@@ -59,6 +68,8 @@ class NativeMechanicsRuntime:
             raise MissingBackend('native backend does not implement terrain; refusing flat proxy')
         if world.geometry and not getattr(backend, 'supports_voxels', False):
             raise MissingBackend('native backend cannot register voxel geometry; refusing sphere proxy')
+        if world.deformables and not getattr(backend, 'supports_deformables', False):
+            raise MissingBackend('native backend cannot integrate World deformables')
         if world.mechanics.joints and not getattr(backend, 'supports_joints', False):
             raise MissingBackend('native backend does not implement World distance joints')
         if not callable(getattr(backend, 'step', None)) or not callable(getattr(backend, 'states', None)):
@@ -78,7 +89,8 @@ class NativeMechanicsRuntime:
         changed_environment = self.last_environment is not None and self.last_environment != environment
         patch=getattr(self.backend,'terrain_patch',None)
         patch_expired=(patch is not None and any(
-            not patch.contains_body(b,horizon_s) for b in world.mechanics.bodies.values()))
+            not patch.contains_body(b,horizon_s) for b in (*world.mechanics.bodies.values(),
+            *(deformable_bounds(s,world.deformable_origins[k]) for k,s in world.deformables.items()))))
         changes = self.sync.prepare(world)
         if self.backend is not None and not changes and not changed_pose and not changed_environment and not patch_expired:
             self.sync.acknowledge(world)
@@ -114,8 +126,9 @@ class NativeMechanicsRuntime:
             for sample in observations:
                 if not isinstance(sample,NativeContactObservation):
                     raise ValueError('native contact must be a validated observation')
-                if (sample.body_a is not None and sample.body_a not in world.mechanics.bodies or
-                    sample.body_b is not None and sample.body_b not in world.mechanics.bodies):
+                known=world.mechanics.bodies.keys()|world.deformables.keys()
+                if (sample.body_a is not None and sample.body_a not in known or
+                    sample.body_b is not None and sample.body_b not in known):
                     raise ValueError('native contact references missing World body')
             if set(raw) != set(world.mechanics.bodies):
                 raise ValueError('native body IDs differ from authoritative World IDs')
@@ -132,7 +145,14 @@ class NativeMechanicsRuntime:
                     raise ValueError(f'native invalid orientation norm for {key}')
                 fields['orientation'] /= norm
                 pending[key]=fields
+            deformable_states=(self.backend.deformable_states() if world.deformables else {})
+            if set(deformable_states)!=set(world.deformables):
+                raise ValueError('native deformable IDs differ from authoritative World deformables')
+            candidates={key: world.deformables[key].native_candidate(u, v, dt, a)
+                        for key,(u,v,a) in deformable_states.items()}
             # Stage validation fully before applying a single native state.
+            for key, candidate in candidates.items():
+                world.deformables[key]._commit(candidate)
             for key, fields in pending.items():
                 body=world.mechanics.bodies[key]
                 for name, value in fields.items():

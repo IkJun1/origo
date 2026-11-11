@@ -94,6 +94,7 @@ class World:
         # Mutually exclusive mass/elasticity owners, with no collision proxy yet.
         self.deformables:dict[str,DynamicTetSolid]={}
         self.deformable_origins:dict[str,np.ndarray]={}
+        self.deformable_materials:dict[str,str|None]={}   # catalog contact material (native contact)
         self.surface_wear={} # fine 2.5D surface patches keyed by object id
         self.mixture:dict[str,Mixture]={}
         self.debris:dict[str,dict]={} # aggregated solid parcels, conserve detached mass/momentum
@@ -124,7 +125,10 @@ class World:
             raise ValueError('supported mechanics backends: cpu, chrono')
         if self.deformables:
             self._check_deformable_ownership()
-            raise RuntimeError('active deformables require CPU mechanics; native coupling is not implemented')
+            missing=[k for k,m in self.deformable_materials.items() if m is None]
+            if missing:
+                raise ValueError('native deformable contact needs a catalog material; pass material= to '
+                                 'add_deformable for: '+', '.join(sorted(missing)))
         if self.mechanics.grasps:
             raise RuntimeError('physical grasp constraints currently require CPU mechanics')
         if (self.terrain is not None and
@@ -175,17 +179,18 @@ class World:
         if overlap:
             raise RuntimeError('deformable and rigid/material owners overlap: ' +
                                ', '.join(sorted(overlap)))
-        if set(self.deformables)!=set(self.deformable_origins):
+        if set(self.deformables)!=set(self.deformable_origins) or set(self.deformables)!=set(self.deformable_materials):
             raise RuntimeError('deformable local-to-world frame registry is inconsistent')
         for key, origin in self.deformable_origins.items():
             if not isinstance(origin,np.ndarray) or origin.shape!=(3,) or not np.isfinite(origin).all():
                 raise RuntimeError('invalid deformable world frame: '+key)
 
-    def add_deformable(self, entity, solid:DynamicTetSolid, origin_world_xyz):
+    def add_deformable(self, entity, solid:DynamicTetSolid, origin_world_xyz, material=None):
         """Register a *sole* deformable mass owner at a fixed world-space origin.
 
         No rigid body, voxel collider, World force coupling or sensor proxy is
         synthesized. The deformable's own nodal frame is translated by origin.
+        `material` (catalog name) sets its contact friction/restitution under Chrono.
         """
         if not isinstance(entity,str) or not entity:
             raise ValueError('deformable id must be a nonempty string')
@@ -203,8 +208,14 @@ class World:
             raise ValueError('deformable origin must be a finite XYZ position in metres')
         self.chunk_of(origin)
         solid._check_state()
+        if material is not None:
+            from .materials import get_material
+            get_material(material)
+        if self._native_runtime is not None and material is None:
+            raise ValueError('native deformable contact needs a catalog material')
         self.deformables[entity]=solid
         self.deformable_origins[entity]=origin.copy()
+        self.deformable_materials[entity]=material
         return solid
 
     def apply_paired_deformable_impulse(self, rigid_id, deformable_id,
@@ -292,10 +303,10 @@ class World:
         Deformable steps are prepared on isolated candidates and committed only
         after the existing rigid solver succeeds. No cross-body contact exchange.
         """
-        if self.deformables:
+        if self.deformables and self._native_runtime is None:
             self._check_deformable_ownership()
-            if ballistic_ccd or self._native_runtime is not None:
-                raise RuntimeError('coupled deformable/CCD/native contact is not implemented')
+            if ballistic_ccd:
+                raise RuntimeError('coupled deformable/CCD contact is not implemented')
             if (isinstance(dt,(bool,np.bool_)) or not math.isfinite(float(dt)) or dt<=0 or
                     isinstance(substeps,(bool,np.bool_)) or
                     not isinstance(substeps,(int,np.integer)) or substeps<1):
@@ -793,6 +804,7 @@ class World:
         if self.deformables:
             data['deformables']={name:dict(
                 origin_world_xyz=self.deformable_origins[name].tolist(),
+                material=self.deformable_materials[name],
                 solid=self.deformables[name].to_dict())
                 for name in sorted(self.deformables)}
         return data
@@ -823,7 +835,7 @@ class World:
         x.regional_flux=RegionalFluxLedger.from_dict(d.get('regional_flux',{}))
         for name, info in d.get('deformables',{}).items():
             x.add_deformable(name,DynamicTetSolid.from_dict(info['solid']),
-                             info['origin_world_xyz'])
+                             info['origin_world_xyz'],info.get('material'))
         for event in d.get('acoustics',[]):x.acoustics.emit(Sound(**event))
         return x
     def save(self,path):

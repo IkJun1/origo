@@ -7,6 +7,7 @@ Exact geometry recreation and dynamic fracture topology require adapter upgrades
 from __future__ import annotations
 import importlib.util
 import math
+from types import SimpleNamespace
 import numpy as np
 from .mechanics import Mechanics,Body
 from .materials import FRICTION_PAIRS, RESTITUTION_PAIRS, contact_coefficients, get_material, own_contact_values
@@ -15,6 +16,19 @@ from .native_contacts import create_reporter, decode_contact
 from .native_terrain import build_flat_ground_patch, build_terrain_collision_patch
 
 class MissingBackend(RuntimeError):pass
+
+
+def deformable_bounds(solid, origin):
+    """Bounding sphere of a deformable's current nodes, shaped like a Body for patch builders."""
+    pos=np.asarray(origin,dtype=float)+solid.node_position_local_m
+    centre=(pos.max(axis=0)+pos.min(axis=0))/2
+    return SimpleNamespace(id=None,position=centre,velocity=np.zeros(3),
+                           radius=max(float(np.linalg.norm(pos-centre,axis=1).max()),1e-6))
+
+
+def c_default_radius(chrono):
+    info=getattr(chrono,'ChCollisionInfo',None)
+    return float(info.GetDefaultEffectiveCurvatureRadius()) if info is not None else .1
 
 
 # Chrono 10.0.0 SMC Hertz: material restitution input -> measured rebound (iron ball, any
@@ -62,9 +76,11 @@ class ChronoCompoundBodies:
     supports_voxels = True  # native compound boxes, exact voxel occupancy; NO general triangle mesh
     supports_terrain = True  # finite static box-column approximation, not exact surface mesh
     supports_joints = True  # World DistanceJoint is a compliant spring-damper, not a rigid constraint
+    supports_deformables = True  # Chrono FEA corotational tets with automatic contact; World keeps the state
     max_voxel_boxes = 4096
 
-    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None,terrain=None,ground_material='soil'):
+    def __init__(self,bodies,gravity=None,ground_z=0.,geometry=None,joints=None,terrain=None,ground_material='soil',
+                 deformables=None):
         try:import pychrono as c
         except ImportError as exc:raise MissingBackend('PyChrono needs conda install projectchrono::pychrono -c conda-forge') from exc
         # SMC (Hertz): Coulomb sliding without NSC's cone-relaxation lift; no static friction,
@@ -80,10 +96,14 @@ class ChronoCompoundBodies:
         self.map={}
         self._contact_props={}
         self._bounding={}
+        self._tags={}
+        self.deformables={}
+        deformables=dict(deformables or {})
         bodies=tuple(bodies)
         self.geometry = geometry or {}
-        self.terrain_patch=(build_terrain_collision_patch(terrain,bodies) if terrain is not None
-                            else build_flat_ground_patch(bodies,ground_z,ground_material))
+        footprint=bodies+tuple(deformable_bounds(solid,origin) for solid,origin,_ in deformables.values())
+        self.terrain_patch=(build_terrain_collision_patch(terrain,footprint) if terrain is not None
+                            else build_flat_ground_patch(footprint,ground_z,ground_material))
         self.contact_observations=()
         # shortcut: observations are an end-of-call snapshot; an impact that starts and ends inside one
         # call is not observed. Reporting every substep costs ~7x on a 54-body pile (Python call per
@@ -161,6 +181,8 @@ class ChronoCompoundBodies:
             self.system.Add(cb)
             self.map[b.id]=cb
             self._bounding[b.id]=(float(b.radius),bool(b.static))
+        if deformables:
+            self._add_deformables(deformables)
         self.links=[]
         for joint in joints or ():
             if joint.a not in self.map or joint.b not in self.map:
@@ -204,16 +226,82 @@ class ChronoCompoundBodies:
             material.SetRestitution(chrono_restitution_input(restitution))
             # kn is unused while Hertz stiffness comes from E and nu; it carries the material id to the
             # pair callback, because SWIG material pointers there do not match ours.
-            if hasattr(material,'SetKn'):
-                material.SetKn(float(len(self.contact_materials)+1))
+            self._tag(material,name)
             self.contact_materials[name]=material
         return material
+
+    def _tag(self,material,name):
+        if hasattr(material,'SetKn'):
+            material.SetKn(float(len(self._tags)+1))
+            self._tags[len(self._tags)+1]=name
+
+    def _add_deformables(self,deformables):
+        """Chrono FEA mesh per World deformable: corotational tets, HHT, automatic contact surface."""
+        c=self.c
+        try:
+            import pychrono.fea as fea
+            # HHT: implicit Euler damps a 1 m cantilever to 0.10 of its amplitude in 3 periods.
+            self.system.SetTimestepperType(c.ChTimestepper.Type_HHT)
+            self.system.SetSolver(c.ChSolverSparseLU())
+            # HHT's own step control fails to converge at world coordinates (~64 m: 38k Newton
+            # iterations, 260 ms per step); we already split the step, so use fixed HHT steps.
+            c.CastToChTimestepperHHT(self.system.GetTimestepper()).SetStepControl(False)
+        except (ImportError,AttributeError) as exc:
+            raise MissingBackend('installed PyChrono lacks the FEA module, HHT or sparse LU') from exc
+        for name,(solid,origin,material) in sorted(deformables.items()):
+            friction,restitution=own_contact_values(material)
+            surface_material=c.ChContactMaterialSMC()
+            surface_material.SetYoungModulus(float(solid.young_pa))
+            surface_material.SetPoissonRatio(float(solid.poisson))
+            surface_material.SetFriction(float(friction))
+            surface_material.SetRestitution(chrono_restitution_input(restitution))
+            self._tag(surface_material,material)
+            continuum=fea.ChContinuumElastic()
+            continuum.SetYoungModulus(float(solid.young_pa));continuum.SetPoissonRatio(float(solid.poisson))
+            continuum.SetDensity(float(solid.density_kg_m3))
+            mesh=fea.ChMesh()
+            rest=np.asarray(origin,dtype=float)+solid.mesh.xyz
+            # A node's construction point is its undeformed reference (X0); then move it to the state.
+            nodes=[fea.ChNodeFEAxyz(c.ChVector3d(*p)) for p in rest]
+            seed=solid.native_acceleration_m_s2
+            for k,(node,x,u,v) in enumerate(zip(nodes,rest,solid.displacement_m,solid.velocity_m_s)):
+                node.SetPos(c.ChVector3d(*(x+u)))
+                node.SetPosDt(c.ChVector3d(*v))
+                if seed is not None:
+                    node.SetPosDt2(c.ChVector3d(*seed[k]))   # HHT restarts exactly from its last state
+                mesh.AddNode(node)
+            for i in solid.fixed_nodes:
+                nodes[int(i)].SetFixed(True)
+            for tet,active in zip(solid.mesh.tets,solid.mesh.active):
+                if active:
+                    element=fea.ChElementTetraCorot_4()
+                    element.SetNodes(*(nodes[int(i)] for i in tet))
+                    element.SetMaterial(continuum)
+                    mesh.AddElement(element)
+            contact=fea.ChContactSurfaceMesh(surface_material)
+            mesh.AddContactSurface(contact)
+            # A thin sphere-swept skin lets Bullet find triangle contacts; it offsets contact by this much.
+            contact.AddFacesFromBoundary(mesh,1e-4)
+            if hasattr(mesh,'SetName'):
+                mesh.SetName('deformable:'+name)   # lets contact reports name the World deformable
+            self.system.Add(mesh)
+            self.deformables[name]=(nodes,np.asarray(origin,dtype=float),solid,mesh)
+
+    def deformable_states(self):
+        """World-frame Chrono node state as (displacement, velocity) relative to each rest mesh."""
+        out={}
+        for name,(nodes,origin,solid,_) in self.deformables.items():
+            pos=np.array([[n.GetPos().x,n.GetPos().y,n.GetPos().z] for n in nodes])
+            vel=np.array([[n.GetPosDt().x,n.GetPosDt().y,n.GetPosDt().z] for n in nodes])
+            acc=np.array([[n.GetPosDt2().x,n.GetPosDt2().y,n.GetPosDt2().z] for n in nodes])
+            out[name]=(pos-origin-solid.mesh.xyz,vel,acc)
+        return out
 
     def _register_pair_coefficients(self):
         """Apply cited cross-material rows that Chrono's min composition cannot express."""
         self._pair_callback=None
         self._pair_error=None
-        names=sorted(self.contact_materials)
+        names=sorted(set(self._tags.values()))
         rows={}
         for i,a in enumerate(names):
             for b in names[i+1:]:
@@ -229,7 +317,7 @@ class ChronoCompoundBodies:
             base=c.AddContactCallback
         except AttributeError as exc:
             raise MissingBackend('installed PyChrono cannot apply cited cross-material contact rows') from exc
-        tag={int(round(m.GetKn())):name for name,m in self.contact_materials.items()}
+        tag=dict(self._tags)
         backend=self
 
         class PairCoefficients(base):
@@ -254,37 +342,59 @@ class ChronoCompoundBodies:
         return props.young/(1-props.poisson**2)
 
     def stable_substep_s(self, dt):
-        """Largest SMC substep over bodies that can touch anything within dt."""
-        ids=list(self.map)
-        if not ids:
+        """Largest SMC substep over bodies (and deformable meshes) that can touch anything within dt."""
+        entries=[]   # position, velocity, bounding radius, static, mass, Hertz radius, E, nu
+        for k,cb in self.map.items():
+            mass,eff_radius,name=self._contact_props[k]
+            props=get_material(name)
+            entries.append(((cb.GetPos().x,cb.GetPos().y,cb.GetPos().z),(cb.GetPosDt().x,cb.GetPosDt().y,cb.GetPosDt().z),
+                            self._bounding[k][0],self._bounding[k][1],mass,eff_radius,props.young,props.poisson))
+        for nodes,_,solid,_ in self.deformables.values():
+            pos=np.array([[n.GetPos().x,n.GetPos().y,n.GetPos().z] for n in nodes])
+            vel=np.array([[n.GetPosDt().x,n.GetPosDt().y,n.GetPosDt().z] for n in nodes])
+            centre=(pos.max(axis=0)+pos.min(axis=0))/2
+            free=np.setdiff1d(np.arange(len(nodes)),solid.fixed_nodes)
+            # A mesh contacts through triangles whose lightest node sets the Hertz contact time.
+            entries.append((tuple(centre),tuple(vel[np.argmax(np.linalg.norm(vel,axis=1))]),
+                            float(np.linalg.norm(pos-centre,axis=1).max()),not len(free),
+                            float(solid.node_mass_kg[free].min()) if len(free) else 1.,
+                            c_default_radius(self.c),solid.young_pa,solid.poisson))
+        if not entries:
             return dt
-        pos=np.array([[self.map[k].GetPos().x,self.map[k].GetPos().y,self.map[k].GetPos().z] for k in ids])
-        vel=np.array([[self.map[k].GetPosDt().x,self.map[k].GetPosDt().y,self.map[k].GetPosDt().z] for k in ids])
-        radius=np.array([self._bounding[k][0] for k in ids])
+        pos=np.array([e[0] for e in entries]);vel=np.array([e[1] for e in entries])
+        radius=np.array([e[2] for e in entries])
         speed=np.linalg.norm(vel,axis=1)
         reach=speed*dt+1e-3
         ground=(np.array([self.terrain.height(x,y) for x,y in pos[:,:2]]) if self.terrain is not None
-                else np.full(len(ids),self.ground_z))
+                else np.full(len(entries),self.ground_z))
         near=pos[:,2]-radius-ground<=reach
         gap=np.linalg.norm(pos[:,None]-pos[None],axis=2)-radius[:,None]-radius[None]
         np.fill_diagonal(gap,np.inf)
         near|=(gap<=reach[:,None]+reach[None]).any(axis=1)
-        names=[self._contact_props[k][2] for k in ids]+[c.material for c in self.terrain_patch.columns]
-        partner=get_material(max(names,key=self._stiffness))
+        stiff=[(e[6],e[7]) for e in entries]+[(get_material(c.material).young,get_material(c.material).poisson)
+                                             for c in self.terrain_patch.columns]
+        partner=max(stiff,key=lambda ev:ev[0]/(1-ev[1]**2))
         g=float(np.linalg.norm(self.gravity))
         h=float(dt)
+        for _,_,solid,_ in self.deformables.values():
+            # shortcut: elastic vibration is resolved with 100 steps per fundamental period, but not
+            # below 1e-5 s, so stiff small parts do not resolve their own sub-millisecond ringing
+            # (HHT damps it); lower the floor when that vibration matters (e.g. impact sound).
+            h=min(h,max(solid.fundamental_period_s/100,1e-5))
         for i in np.flatnonzero(near):
-            if self._bounding[ids[i]][1]:
-                continue
-            mass,eff_radius,name=self._contact_props[ids[i]]
-            props=get_material(name)
-            h=min(h,hertz_substep_s(mass,eff_radius,props.young,props.poisson,partner.young,partner.poisson,
-                                     float(speed[i]+speed.max()),g))
+            _,_,_,static,mass,eff_radius,young,poisson=entries[i]
+            if not static:
+                h=min(h,hertz_substep_s(mass,eff_radius,young,poisson,partner[0],partner[1],
+                                         float(speed[i]+speed.max()),g))
         return h
 
     def _contact_body_id(self, contactable):
         if contactable is None:
             raise RuntimeError('null Chrono contactable cannot be identified')
+        item=getattr(contactable,'GetPhysicsItem',lambda:None)()
+        name=str(item.GetName()) if item is not None and hasattr(item,'GetName') else ''
+        if name.startswith('deformable:'):
+            return name.removeprefix('deformable:')
         # In SWIG the same native pointer may be wrapped in a fresh proxy.
         candidate=contactable
         # PyChrono exposes different downcast names across releases. SWIG
