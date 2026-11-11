@@ -1,6 +1,6 @@
 # System A 검증 방법
 
-로컬 → Docker → GitHub Actions 순서로 쓴다. 어떤 환경이든 **실제로 실행한 것만** 기록하고, `skipped`는 통과가 아니다.
+로컬 → Docker 순서로 쓴다(GitHub Actions는 쓰지 않는다: 사용 한도로 실행되지 않아 2026-11-11 워크플로를 지움). 어떤 환경이든 **실제로 실행한 것만** 기록하고, `skipped`는 통과가 아니다.
 테스트 성공은 회귀 증거일 뿐 물리 정확성이나 SA-1.0 게이트 승인이 아니다.
 
 ## 1. 로컬 (기본)
@@ -46,7 +46,7 @@ ZIP에는 로컬 경로·예외 메시지가 들어갈 수 있으니 공유 전�
 | `native` | reference + Cantera, Newton, Warp 1.17.0 |
 | `chrono` | micromamba Python 3.12 + Chrono 10.0.0, Cantera, Newton, Warp 1.17.0 |
 
-`reference`·`native` 이미지에는 Chrono가 없어 `SYSTEMA_MECHANICS=cpu`로 CPU 기준선을 돌린다(`chrono` 이미지는 `chrono`). pip 기반 GitHub Actions(`ci.yml`)도 job에 `env: SYSTEMA_MECHANICS: cpu`가 필요하다 — **아직 반영 안 됨**(푸시 토큰에 workflow 권한이 없음). 반영 전에는 그 CI가 World 생성에서 실패한다. 이미지 빌드에만 네트워크가 필요하고, 검증 컨테이너는 `--network none`으로 실행한다.
+`reference`·`native` 이미지에는 Chrono가 없어 `SYSTEMA_MECHANICS=cpu`로 CPU 기준선을 돌린다(`chrono` 이미지는 `chrono`). 이미지 빌드에만 네트워크가 필요하고, 검증 컨테이너는 `--network none`으로 실행한다.
 
 ```bash
 docker build -f Dockerfile.validation --target chrono -t systema-validation:chrono-py312 .
@@ -65,11 +65,8 @@ docker run --rm --network none --cpus 2 --memory 4g \
 - `--platform linux/amd64` 에뮬레이션은 지원 여부를 먼저 확인하고, 성능 비교에는 에뮬레이션 사실을 적는다.
 - 지난 Docker 실행 결과(이미지 ID·버전·작업 수): [DOCKER_VALIDATION_RESULTS.json](DOCKER_VALIDATION_RESULTS.json).
 
-## 3. GitHub Actions (선택)
+## 3. 다른 플랫폼
 
-- `.github/workflows/ci.yml`: Python 3.11/3.12/3.13 회귀·수치·관찰자 검증.
-- `.github/workflows/native-chrono.yml`: `main`의 코드/테스트/스크립트 변경 또는 수동 실행 시 Linux x86_64 + Python 3.12에서 Chrono/Cantera/Newton/Warp 설치 후 `run_validation.py --profile full`. 결과 ZIP은 `native-linux-validation` 아티팩트(14일).
-- 계정 결제·사용 한도로 CI가 시작되지 않을 수 있다. 이 경우 로컬/Docker 검증 기록으로 대체할 수 있다(사용자 승인 2026-11-09). 시작되지 않은 CI를 통과로 쓰지 않는다.
 - Linux 네이티브 스모크 통과는 macOS ARM64, CUDA GPU, 대규모·장기 정확도를 보증하지 않는다.
 
 ## 4. 네이티브 엔진 주의사항
