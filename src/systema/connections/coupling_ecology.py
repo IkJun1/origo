@@ -106,6 +106,24 @@ class EcologyStages:
         self.sunlight_boundary=boundary
         return boundary
 
+    # shortcut: sunline shading is recomputed once per simulated second (its ray casts were 85 % of a
+    # 0.02 s observer step); a moving occluder shades plants up to 1 s late, negligible for
+    # photosynthesis that integrates over hours. Lower the period if fast shading matters.
+    PLANT_LIGHT_PERIOD_S=1.
+
+    def _plant_light_for_step(self):
+        """Light factors for this step, cached per PLANT_LIGHT_PERIOD_S bucket of World time.
+
+        The cache is part of the snapshot, so a run restored mid-bucket uses the same factors.
+        """
+        if self.sunlight_boundary is None or self.local_plants is None:
+            return None
+        bucket=int(self.world.time//self.PLANT_LIGHT_PERIOD_S)
+        cached=self._plant_light_cache
+        if cached is None or cached[0]!=bucket or set(cached[1])!=set(self.local_plants.plants):
+            self._plant_light_cache=(bucket,self._plant_light_factors())
+        return dict(self._plant_light_cache[1])
+
     def _plant_light_factors(self):
         if self.sunlight_boundary is None or self.local_plants is None:
             return None

@@ -38,6 +38,11 @@ class PrototypeTimeline:
         self.history=[]
         self.max_actions=max_actions
         self.last_failure=None
+        # Candidates continue the live Chrono engine (sleep state, contact history; rebuilding it per
+        # action cost hundreds of ms). A replay starts from a fresh engine, so the first action and
+        # any action after a failure (which may have advanced the engine) rebuild it, and the receipt
+        # says so; replay rebuilds at exactly those receipts.
+        self._engine_dirty=True
 
     def _perform(self,sim,action,payload):
         if not isinstance(payload,dict):
@@ -123,6 +128,12 @@ class PrototypeTimeline:
         before_snapshot=self.sim.to_dict()
         before=fingerprint(before_snapshot)
         candidate=CoupledSimulator.from_dict(copy.deepcopy(before_snapshot))
+        native=self.sim.world._native_runtime
+        rebuild=native is not None and self._engine_dirty
+        if native is not None:
+            candidate.world.adopt_native_runtime(native)
+            if rebuild:
+                native._invalidate()
         try:
             budgets=closed_budgets(candidate)
             candidate=self._perform(candidate,action,payload)
@@ -134,11 +145,15 @@ class PrototypeTimeline:
                                    type=type(exc).__name__,
                                    stage=getattr(exc,'stage',None),
                                    message=str(exc)[:500])
+            self._engine_dirty=True
             raise
         receipt=dict(index=len(self.history),action=action,
                      payload=copy.deepcopy(payload),
                      before_hash=before,after_hash=after,
                      time_s=candidate.world.time)
+        if native is not None:
+            receipt['engine_rebuild']=rebuild
+        self._engine_dirty=False
         self.sim=candidate
         self.history.append(receipt)
         self.last_failure=None
@@ -151,6 +166,7 @@ class PrototypeTimeline:
             raise AssertionError('prototype initial checkpoint digest mismatch')
         other=PrototypeTimeline(sim,max_actions=max(self.max_actions,len(self.history)))
         for event in self.history:
+            other._engine_dirty=event.get('engine_rebuild',False)
             fresh=other.apply(event['action'],event['payload'])
             if fresh!=event:
                 raise AssertionError(f"deterministic action divergence at index {event['index']}")

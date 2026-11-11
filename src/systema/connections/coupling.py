@@ -118,6 +118,7 @@ class CoupledSimulator(TerrainWaterStages, EcologyStages, ThermalStages, Contact
         self.regional_climate:RegionalClimateBoundary|None=None
         self.local_insolation=1.
         self.sunlight_boundary:SunlightBoundary|None=None
+        self._plant_light_cache=None   # (time bucket, factors): see EcologyStages._plant_light_for_step
         self.circuit:DCCircuit|None=None
         self.circuit_heat_map:dict[int,str]={}
         self.water_origin_xy=(0.,0.)
@@ -167,8 +168,11 @@ class CoupledSimulator(TerrainWaterStages, EcologyStages, ThermalStages, Contact
 
     def transactional_advance(self,seconds,dt=1/60,*,max_steps=50000,
                                mechanics_substeps=2,trace_entries=256,
-                               native_contact_mode='reject',ballistic_ccd=False):
+                               native_contact_mode='reject',ballistic_ccd=False,before_step=None):
         """Run a FULL multi-step candidate atomically, without touching owner.
+
+        before_step(candidate), if given, runs before every step: external loads are consumed by
+        each step, so a controller that should act over the whole window re-applies them there.
 
         Unlike repeated transactional_step calls, the full snapshot is
         cloned once, saving O(N) serialize/deserialize overhead, while every
@@ -202,6 +206,8 @@ class CoupledSimulator(TerrainWaterStages, EcologyStages, ThermalStages, Contact
                 candidate.world.adopt_native_runtime(native)
             original_budgets=closed_budgets(candidate)
             for _ in range(n):
+                if before_step is not None:
+                    before_step(candidate)
                 candidate.step(h,mechanics_substeps=mechanics_substeps,
                                native_contact_mode=native_contact_mode,
                                ballistic_ccd=ballistic_ccd)
@@ -458,6 +464,8 @@ class CoupledSimulator(TerrainWaterStages, EcologyStages, ThermalStages, Contact
                     local_insolation=self.local_insolation,
                     sunlight_boundary=(None if self.sunlight_boundary is None
                                        else self.sunlight_boundary.to_dict()),
+                    plant_light_cache=(None if self._plant_light_cache is None else
+                                       [self._plant_light_cache[0],dict(sorted(self._plant_light_cache[1].items()))]),
                     local_plants=None if self.local_plants is None else self.local_plants.to_dict(),
                     plant_colliders={key:link.to_dict() for key,link in self.plant_colliders.items()},
                     terrain_impact_params=self.terrain_impact_params,
@@ -609,6 +617,12 @@ class CoupledSimulator(TerrainWaterStages, EcologyStages, ThermalStages, Contact
             if x.local_plants is None:
                 raise ValueError('snapshot sunlight requires individual plants')
             x.sunlight_boundary=SunlightBoundary.from_dict(d['sunlight_boundary'])
+        cache=d.get('plant_light_cache')
+        if cache is not None:
+            bucket,factors=int(cache[0]),{str(k):float(v) for k,v in cache[1].items()}
+            if not all(math.isfinite(v) and 0<=v<=1 for v in factors.values()):
+                raise ValueError('invalid cached plant light factors')
+            x._plant_light_cache=(bucket,factors)
         if not math.isfinite(x.local_insolation) or x.local_insolation<0:
             raise ValueError('invalid local climate insolation')
         if d.get('regional_climate') is not None:

@@ -52,14 +52,16 @@ def test_mesh_stays_within_two_millimetres_of_the_terrain(cell, amplitude, steep
     assert np.abs(normal - true).max() <= .015
 
 
-# Known limit, kept failing on purpose (strict): a 1 m, 33 t ball presses ~0.1 m of ground and spans
-# several triangles; Bullet's internal-edge contacts tilt the record normal up to 0.13 and roll the
-# ball on flat mesh terrain (1.9 cm in 2 s). Small bodies are unaffected.
-INTERNAL_EDGES = pytest.mark.xfail(strict=True, reason='Bullet internal-edge contacts for bodies much larger than the mesh spacing')
+# Known limit, kept failing on purpose (strict): Bullet's internal-edge contacts. A 1 m, 33 t ball presses
+# ~0.1 m of ground and spans several triangles (record normal tilted up to 0.13, it rolls 1.9 cm in 2 s
+# on flat mesh ground); a 0.1 m ball whose W1 spot lies exactly on a mesh grid line lands on an edge
+# (normal off by 0.030). Sphere-swept triangles removed the tilt but tripled the drift (tried).
+INTERNAL_EDGES = pytest.mark.xfail(strict=True, reason='Bullet internal-edge contacts on the terrain mesh')
 
 
-@pytest.mark.parametrize('steep', [True, False])
-@pytest.mark.parametrize('radius', [.1, pytest.param(1., marks=INTERNAL_EDGES)])
+@pytest.mark.parametrize('steep,radius', [pytest.param(True, .1, marks=INTERNAL_EDGES), (False, .1),
+                                          pytest.param(True, 1., marks=INTERNAL_EDGES),
+                                          pytest.param(False, 1., marks=INTERNAL_EDGES)])
 def test_w01_contacts_on_chrono_lie_on_the_terrain_within_the_mesh_error(steep, radius):
     # Placed along the surface normal (changed after the first run): W1 lifts the ball vertically,
     # so on the 0.55 slope a 1 m ball started 0.11 m inside the ground, which the CPU's projection

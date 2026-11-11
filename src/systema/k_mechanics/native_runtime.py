@@ -143,7 +143,12 @@ def _pose_fingerprint(world):
 
 def _environment_fingerprint(world):
     m = world.mechanics
-    return (tuple(m.gravity), float(m.ground_z), m.ground_material, id(world.terrain),
+    terrain = world.terrain
+    # The analytical terrain by value, not identity: a transaction clone of the same terrain must not
+    # rebuild the engine. Sediment and snow are followed by ground swaps, not by this fingerprint.
+    terrain_key = (None if terrain is None else
+                   (terrain.seed, terrain.cell_m, terrain.amplitude_m, terrain.base_height_m))
+    return (tuple(m.gravity), float(m.ground_z), m.ground_material, terrain_key,
             tuple((j.a,j.b,float(j.length),float(j.stiffness),float(j.damping))
                   for j in m.joints),
             tuple(repr(g.to_dict()) for g in m.grasps),
@@ -210,18 +215,21 @@ class NativeMechanicsRuntime:
         changed_pose = self.last_pose is not None and self.last_pose != _pose_fingerprint(world)
         changed_environment = self.last_environment is not None and self.last_environment != environment
         patch=getattr(self.backend,'terrain_patch',None)
-        patch_expired=(patch is not None and any(
-            not patch.contains_body(b,horizon_s) for b in (*world.mechanics.bodies.values(),
-            *(deformable_bounds(s,world.deformable_origins[k]) for k,s in world.deformables.items()))))
+        footprint=(*(b for b in world.mechanics.bodies.values() if not b.static),
+                   *(deformable_bounds(s,world.deformable_origins[k]) for k,s in world.deformables.items()))
+        patch_expired=patch is not None and any(not patch.contains_body(b,horizon_s) for b in footprint)
         changes = self.sync.prepare(world)
-        if self.backend is not None and not changes and not changed_pose and not changed_environment and not patch_expired:
+        movable = patch_expired and callable(getattr(self.backend, 'move_ground', None))
+        if (self.backend is not None and not changes and not changed_pose and not changed_environment
+                and (not patch_expired or movable)):
             self.sync.acknowledge(world)
             self._world = world
+            if patch_expired:
+                self.backend.move_ground(footprint)     # a body neared the patch edge: re-centre the ground
             refresh = getattr(self.backend, 'refresh_terrain', None)
             if refresh is not None and world.terrain is not None:
                 # Sediment/snow move the surface without a topology change: swap only the ground.
-                refresh(world.terrain, (*world.mechanics.bodies.values(),
-                        *(deformable_bounds(s, world.deformable_origins[k]) for k, s in world.deformables.items())))
+                refresh(world.terrain, footprint)
             return False
         try:
             candidate = self.factory(world)

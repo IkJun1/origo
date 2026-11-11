@@ -76,11 +76,13 @@ def test_voxel_contact_uses_occupied_cubes_not_bounding_sphere():
     x,y=64.,64.;z=t.height(x,y)
     solid=VoxelSolid.block((.2,.2,.2),.1,'wood')
     block=w.add_body(Body('block',position=[x,y,z+.6],material='wood'),solid)
+    grounded=False
     for _ in range(140):
-        w.step_mechanics(.005)
+        # Any step, not the last: on Chrono a settled block sleeps and then reports no contact.
+        grounded|=any(c.b is None for c in w.step_mechanics(.005))
     assert np.isfinite(block.position).all()
     assert z-.05<block.position[2]<z+.32
-    assert any(c.b is None for c in w.mechanics.last_contacts)
+    assert grounded
     assert w.geometry['block'].occupied
 
 

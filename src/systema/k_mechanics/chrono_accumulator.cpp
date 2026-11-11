@@ -50,6 +50,9 @@ class Accumulator : public ChContactContainer::ReportContactCallback {
     // Body states after the previous substep: the work of a substep impulse uses the mean of the
     // point velocity before and after it (exact for one impulse), not the end velocity alone.
     std::unordered_map<const ChContactable*, BodyState> previous;
+    // Bodies that slept at any substep of the call: Chrono stops integrating them while neighbours
+    // still feel their contacts, so their momentum is not explained by the call's records.
+    std::vector<std::string> slept;
 
     ChVector3d mean_speed(ChContactable* obj, const ChVector3d& p) const {
         if (!obj)
@@ -64,9 +67,12 @@ class Accumulator : public ChContactContainer::ReportContactCallback {
 
     void remember(ChSystem& system) {
         previous.clear();
-        for (const auto& body : system.GetBodies())
+        for (const auto& body : system.GetBodies()) {
             previous[static_cast<const ChContactable*>(body.get())] = {body->GetPos(), body->GetPosDt(),
                                                                       body->GetAngVelParent()};
+            if (body->IsSleeping() && std::find(slept.begin(), slept.end(), body->GetName()) == slept.end())
+                slept.push_back(body->GetName());
+        }
     }
 
     bool OnReportContact(const ChVector3d& pA, const ChVector3d& pB, const ChMatrix33<>& plane,
@@ -147,7 +153,12 @@ void acc_clear(void* handle) {
     auto& acc = *static_cast<Handle*>(handle)->acc;
     acc.index.clear();
     acc.slots.clear();
+    acc.slept.clear();
 }
+
+int acc_slept_count(void* handle) { return static_cast<int>(static_cast<Handle*>(handle)->acc->slept.size()); }
+
+const char* acc_slept_name(void* handle, int k) { return static_cast<Handle*>(handle)->acc->slept.at(k).c_str(); }
 
 // system_holder is the SWIG `this` of a pychrono ChSystemSMC: a std::shared_ptr<ChSystemSMC>*.
 int acc_report(void* handle, void* system_holder, double h, int substep) {

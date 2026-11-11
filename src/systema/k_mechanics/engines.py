@@ -45,6 +45,12 @@ def chrono_restitution_input(target):
     return float(np.interp(target, _SMC_RESTITUTION_MEASURED, _SMC_RESTITUTION_INPUT))
 
 
+def ground_footprint(bodies, deformables=None):
+    """Moving owners the ground patch must cover: non-fixed bodies and deformable bounds."""
+    return (tuple(b for b in bodies if not b.static)+
+            tuple(deformable_bounds(solid,origin) for solid,origin,_ in (deformables or {}).values()))
+
+
 def hertz_substep_s(mass_kg, radius_m, young_pa, poisson, partner_young_pa, partner_poisson, speed_m_s, gravity_m_s2):
     """Largest Chrono SMC step for one body: impact contact time /15 and resting vibration period /10.
 
@@ -103,12 +109,12 @@ class ChronoCompoundBodies:
         deformables=dict(deformables or {})
         bodies=tuple(bodies)
         self.geometry = geometry or {}
-        footprint=bodies+tuple(deformable_bounds(solid,origin) for solid,origin,_ in deformables.values())
-        # An empty scene has no ground to size; adding the first body changes the pose fingerprint
-        # and rebuilds the engine with a ground patch around it.
-        self.terrain_patch=(None if not footprint else
-                            build_terrain_mesh_patch(terrain,footprint) if terrain is not None
-                            else build_flat_ground_patch(footprint,ground_z,ground_material))
+        # Only moving owners need ground (a fixed body never touches it), and the ground patch size
+        # sets the per-substep collision cost (~3.5 ms per substep for 1.1e5 terrain triangles).
+        footprint=ground_footprint(bodies,deformables)
+        self.ground_material=ground_material
+        # An empty (or all-fixed) scene has no ground to size; a new moving body rebuilds the engine.
+        self.terrain_patch=self._ground_patch(footprint)
         self.contact_observations=()
         # shortcut: observations are an end-of-call snapshot; an impact that starts and ends inside one
         # call is not observed. Reporting every substep costs ~7x on a 54-body pile (Python call per
@@ -121,6 +127,7 @@ class ChronoCompoundBodies:
         self.ground=self._make_floor(self.terrain_patch)
         self.system.Add(self.ground)
         self.terrain_updates=0
+        self.ground_moves=0
         self._sleep_resume_s=None
         self._surface=[a.copy() for a in dynamic_surface_heights(terrain)] if terrain is not None else []
         for b in bodies:
@@ -261,6 +268,29 @@ class ChronoCompoundBodies:
         if hasattr(floor,'SetName'):floor.SetName('__systema_ground__')
         return floor
 
+    def _ground_patch(self, footprint):
+        if not footprint:
+            return None
+        if self.terrain is not None:
+            return build_terrain_mesh_patch(self.terrain,footprint)
+        return build_flat_ground_patch(footprint,self.ground_z,self.ground_material)
+
+    def _swap_ground(self, patch):
+        floor=self._make_floor(patch)
+        self.system.RemoveBody(self.ground)
+        self.ground=floor
+        self.system.Add(floor)
+        self.system.GetCollisionSystem().BindItem(floor)   # items added after initialization are not bound
+        self.terrain_patch=patch
+
+    def move_ground(self, footprint):
+        """Re-centre the ground patch on moving bodies near its edge without rebuilding the engine.
+
+        The surface is unchanged where old and new patches overlap, so bodies keep their sleep state.
+        """
+        self._swap_ground(self._ground_patch(footprint))
+        self.ground_moves+=1
+
     def refresh_terrain(self, terrain, footprint, tolerance_m=1e-3):
         """Swap only the ground when sediment/snow moved the surface by more than tolerance_m.
 
@@ -276,12 +306,7 @@ class ChronoCompoundBodies:
             return False
         if not surface_moved(self._surface,surface,tolerance_m):
             return False
-        self.terrain_patch=build_terrain_mesh_patch(terrain,footprint)
-        floor=self._make_floor(self.terrain_patch)
-        self.system.RemoveBody(self.ground)
-        self.ground=floor
-        self.system.Add(floor)
-        self.system.GetCollisionSystem().BindItem(floor)   # items added after initialization are not bound
+        self._swap_ground(build_terrain_mesh_patch(terrain,footprint))
         for cb in self.map.values():
             if hasattr(cb,'SetSleepingAllowed'):
                 cb.SetSleeping(False)
@@ -432,7 +457,9 @@ class ChronoCompoundBodies:
     def _contact_substep_s(self, dt):
         """Largest SMC substep over bodies (and deformable meshes) that can touch anything within dt."""
         entries=[]   # position, velocity, bounding radius, static, mass, Hertz radius, E, nu
+        asleep=[]
         for k,cb in self.map.items():
+            asleep.append(bool(getattr(cb,'IsSleeping',lambda:False)()))
             mass,eff_radius,name=self._contact_props[k]
             props=get_material(name)
             entries.append(((cb.GetPos().x,cb.GetPos().y,cb.GetPos().z),(cb.GetPosDt().x,cb.GetPosDt().y,cb.GetPosDt().z),
@@ -447,6 +474,7 @@ class ChronoCompoundBodies:
                             float(np.linalg.norm(pos-centre,axis=1).max()),not len(free),
                             float(solid.node_mass_kg[free].min()) if len(free) else 1.,
                             c_default_radius(self.c),solid.young_pa,solid.poisson))
+            asleep.append(False)
         if not entries:
             return dt
         pos=np.array([e[0] for e in entries]);vel=np.array([e[1] for e in entries])
@@ -457,17 +485,15 @@ class ChronoCompoundBodies:
             # Clearance normal to the local slope: on a slope a body touches while its centre is
             # still r/cos(theta) above the ground vertically (the vertical test let 1 ms steps
             # drive a ball into granite).
-            ground,gx,gy,_=self.terrain.sample_many(pos[:,0],pos[:,1])
+            ground,gx,gy,ground_material=self.terrain.sample_many(pos[:,0],pos[:,1])
             clearance=(pos[:,2]-ground)/np.sqrt(1.+gx*gx+gy*gy)-radius
         else:
             clearance=pos[:,2]-radius-self.ground_z
-        near=clearance<=reach
+            ground_material=np.full(len(entries),self.terrain_patch.materials[0] if self.terrain_patch else '')
+        touches_ground=clearance<=reach
         gap=np.linalg.norm(pos[:,None]-pos[None],axis=2)-radius[:,None]-radius[None]
         np.fill_diagonal(gap,np.inf)
-        near|=(gap<=reach[:,None]+reach[None]).any(axis=1)
-        stiff=[(e[6],e[7]) for e in entries]+[(get_material(m).young,get_material(m).poisson)
-                                             for m in self.terrain_patch.materials]
-        partner=max(stiff,key=lambda ev:ev[0]/(1-ev[1]**2))
+        touches=gap<=reach[:,None]+reach[None]
         g=float(np.linalg.norm(self.gravity))
         h=float(dt)
         for _,_,solid,_ in self.deformables.values():
@@ -475,11 +501,22 @@ class ChronoCompoundBodies:
             # below 1e-5 s, so stiff small parts do not resolve their own sub-millisecond ringing
             # (HHT damps it); lower the floor when that vibration matters (e.g. impact sound).
             h=min(h,max(solid.fundamental_period_s/100,1e-5))
-        for i in np.flatnonzero(near):
-            _,_,_,static,mass,eff_radius,young,poisson=entries[i]
-            if not static:
-                h=min(h,hertz_substep_s(mass,eff_radius,young,poisson,partner[0],partner[1],
-                                         float(speed[i]+speed.max()),g))
+        # Each body is sized against the partners it can actually reach: the ground material under it
+        # and the bodies within reach. A scene-wide stiffest material made a flint stone on soil
+        # substep like flint on flint (2002 substeps per 20 ms in the observer scene).
+        awake=~np.asarray(asleep)
+        for i,(_,_,_,static,mass,eff_radius,young,poisson) in enumerate(entries):
+            # A sleeping body is not integrated; it needs small substeps only once an awake body can
+            # reach it within dt and wake it (a resting 1.8 kg flint stone otherwise kept ~18
+            # substeps per 20 ms for the whole observer session).
+            if static or (asleep[i] and not (touches[i] & awake).any()):
+                continue
+            partners=[(entries[j][6],entries[j][7],float(speed[i]+speed[j])) for j in np.flatnonzero(touches[i])]
+            if touches_ground[i]:
+                ground_props=get_material(str(ground_material[i]))
+                partners.append((ground_props.young,ground_props.poisson,float(speed[i])))
+            for partner_young,partner_poisson,closing in partners:
+                h=min(h,hertz_substep_s(mass,eff_radius,young,poisson,partner_young,partner_poisson,closing,g))
         return h
 
     def _contact_body_id(self, contactable):
@@ -587,7 +624,8 @@ class ChronoCompoundBodies:
                 # Chrono keeps the last velocity of a frozen body; it is at rest.
                 cb.SetPosDt(self.c.ChVector3d(0.,0.,0.));cb.SetAngVelParent(self.c.ChVector3d(0.,0.,0.))
                 sleeping.append(key)
-        self.sleeping=frozenset(sleeping)
+        # Asleep at the end or at any substep: Chrono did not integrate such a body for the whole call.
+        self.sleeping=frozenset(sleeping)|(records.slept() if records is not None else frozenset())
         self.contact_sums=tuple(records.fetch()) if records is not None else ()
         self.contact_observations=tuple(observations)
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import numpy as np
 
+from systema.i_integration.scenery_stations import experiment_stations, STATUS as STATIONS_STATUS
 from systema.m_matter.materials import get_material
 
 
@@ -180,8 +181,15 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
                 stones.append(tree)
             else:
                 trees.append(tree)
+        nearest=min(river,key=lambda p:(p[0]-64.)**2+(p[1]-59.5)**2)
+        landmarks=[dict(id='river',code='F01·F02',title='강 (유동·유체–고체)',status=STATIONS_STATUS,
+                        label_position=[nearest[0],nearest[1],nearest[2]+2.2]),
+                   dict(id='cave',code='W01',title='동굴 입구',status=STATIONS_STATUS,
+                        label_position=[28.,96.,(float(w.terrain.height(28.,96.)) if w.terrain else 0.)+5.5])]
         landscape=dict(
             physical=False,
+            stations=experiment_stations(w),
+            landmarks=landmarks,
             terrain_note='authoritative terrain remains unchanged beneath visual dressing',
             extent_m=116.,
             mountains=mountains,
@@ -193,7 +201,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
             river=dict(centerline=river,width_m=5.2),
             visual_only_features=['distant mountain formations','cave facade',
                                   'broad river ribbon','background forest',
-                                  'background boulders'],
+                                  'background boulders','EXP01-EXP10 placeholder stations'],
         )
 
     return {
@@ -205,6 +213,7 @@ def observer_scene(sim, *, center=(64., 64.), extent_m=14., grid_size=41,
         "water": water,
         "landscape": landscape,
         "explorer_id": "explorer_avatar" if "explorer_avatar" in w.mechanics.bodies else None,
+        "mechanics_backend": w.mechanics_backend,
         "bodies": bodies,
         # FEM boundaries: the same revisioned triangles cameras, sensors and contacts use.
         "deformables": [dict(id=name, revision=int(s.revision), vertices=s.vertices_m.tolist(),

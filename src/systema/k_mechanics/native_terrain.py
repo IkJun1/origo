@@ -60,7 +60,7 @@ class TerrainMeshPatch:
         return tuple(sorted(set(self.triangle_materials)))
 
 
-def build_terrain_mesh_patch(terrain, bodies, *, spacing_m=.15, margin_m=12., max_vertices=120000):
+def build_terrain_mesh_patch(terrain, bodies, *, spacing_m=.15, margin_m=6., max_vertices=120000):
     """Mesh a bounded region around the authoritative World bodies.
 
     Vertices are exact terrain heights; between them the surface is piecewise linear, so the

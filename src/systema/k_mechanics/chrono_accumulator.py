@@ -64,6 +64,9 @@ def library():
         lib.acc_values.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         lib.acc_name.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
         lib.acc_name.restype = ctypes.c_char_p
+        lib.acc_slept_count.argtypes = [ctypes.c_void_p]
+        lib.acc_slept_name.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.acc_slept_name.restype = ctypes.c_char_p
         lib.mesh_fill.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
         _LIB = lib
     return _LIB
@@ -107,6 +110,11 @@ class ContactAccumulator:
             self.lib.acc_values(self.handle, values.ctypes.data)
         return [(self.lib.acc_name(self.handle, k, 0).decode(), self.lib.acc_name(self.handle, k, 1).decode(),
                  values[k]) for k in range(n)]
+
+    def slept(self):
+        """Names of bodies that slept at any substep of the call."""
+        return frozenset(self.lib.acc_slept_name(self.handle, k).decode()
+                         for k in range(self.lib.acc_slept_count(self.handle)))
 
     def __del__(self):
         handle = getattr(self, 'handle', None)

@@ -64,14 +64,20 @@ aside{background:#101d19;border-left:1px solid #2d4b3b;min-height:calc(100vh - 7
 .details{background:#14281f;padding:12px;border-radius:9px;color:#b6d1bf;line-height:1.65;font-size:12px;overflow-wrap:anywhere}
 details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;background:#0a1613;padding:10px;border-radius:8px;font-size:11px;white-space:pre-wrap}
 .legend{color:#9ab1a2;font-size:11px;line-height:1.7}
+.labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;transform:translate(-50%,-100%);background:#0c221dd9;border:1px solid #396050;border-radius:8px;padding:3px 7px;font-size:11px;line-height:1.35;color:#d8eadf;white-space:nowrap}
+.tag small{display:block;color:#e5b86a;font-size:10px}
+.stationList div{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px solid #22392f}
+.stationList small{color:#e5b86a}
 #error{color:#ffbdad;font-size:11px;padding-top:5px;min-height:15px}
 @media(max-width:900px){header{padding:0 15px;height:70px}.status{display:none}.workspace{display:block}.stage{min-height:530px}#world{height:66vh;min-height:530px}aside{min-height:auto;border-left:0;border-top:1px solid #2d4b3b}.bottom{left:12px;right:12px;bottom:12px;padding:10px}.viewportTop{left:12px;right:12px;top:12px}}
 </style></head>
 <body>
-<header><div><div class="logo">HUMAN SIMULATION / SYSTEM A</div><h1>Living World <span id="viewLabel" style="font-size:12px;font-weight:450;color:#91afa0">· 관찰자 모드</span></h1></div><div class="status"><span><span class="dot" id="liveDot"></span><span id="runStatus">일시정지</span></span><span>CPU 기반 물리 세계 · 실제 월드 상태</span></div></header>
+<header><div><div class="logo">HUMAN SIMULATION / SYSTEM A</div><h1>Living World <span id="viewLabel" style="font-size:12px;font-weight:450;color:#91afa0">· 관찰자 모드</span></h1></div><div class="status"><span><span class="dot" id="liveDot"></span><span id="runStatus">일시정지</span></span><span id="engineLabel">물리 엔진 확인 중 · 실제 월드 상태</span></div></header>
 <div class="workspace">
 <section class="stage">
 <canvas id="world" aria-label="지형과 물체를 회전하여 관찰하는 3차원 시뮬레이션 화면"></canvas>
+<div id="labels" class="labels" aria-hidden="true"></div>
 <div class="viewportTop"><div class="tag"><strong>3D WORLD · <span id="viewModeName">OBSERVER</span></strong><div class="micro" id="viewportHelp">드래그: 회전 · 스크롤: 확대/축소</div><div class="proxyTag">산·숲·강·동굴의 배경 장식은 시각 프록시</div></div><div class="modeBar"><button id="viewSwitch" title="F 키로 관찰자/캐릭터 전환">F · 캐릭터 시점</button><div class="tag">세계 시간<br><strong id="clock">0.00 s</strong><br><em id="daylight">기온 계산 중</em></div></div></div>
 <div class="crosshair" aria-hidden="true"></div>
 <div id="touchControls" class="touchControls" aria-label="터치 조작">
@@ -100,8 +106,10 @@ details{font-size:12px;color:#bdccbf}pre{max-height:310px;overflow:auto;backgrou
 <div class="section"><h2>세계 상태</h2>
 <div class="metricRow"><div class="metric"><label>활성 객체</label><strong id="bodyCount">—</strong></div><div class="metric"><label>개별 식물 / 동물</label><strong id="lifeCount">—</strong></div></div>
 <div class="metricRow"><div class="metric"><label>표면수</label><strong id="waterVolume">—</strong></div><div class="metric"><label>평균 기온</label><strong id="temp">—</strong></div></div>
-<div class="legend">실제 지형·물체·소규모 수면은 기존 물리 모델의 상태를 따릅니다. 넓어진 숲·산·강·동굴, 캐릭터 외형은 <b>시각 프록시</b>이며 해당 모형의 충돌·유체·생태 시뮬레이션 완료를 의미하지 않습니다. 캐릭터 이동과 주변 동적 물체에 가하는 힘은 실제 CPU 강체 상태에 반영됩니다.</div>
+<div class="legend">실제 지형·물체·소규모 수면은 기존 물리 모델의 상태를 따릅니다. 넓어진 숲·산·강·동굴, 캐릭터 외형은 <b>시각 프록시</b>이며 해당 모형의 충돌·유체·생태 시뮬레이션 완료를 의미하지 않습니다. 캐릭터 이동과 주변 동적 물체에 가하는 힘은 실제 물리 엔진의 강체 상태에 반영됩니다.</div>
 </div>
+<div class="section"><h2>배치된 실험 요소 · 시각 프록시</h2><div id="stationList" class="stationList"></div>
+<p class="legend">EXP01~EXP10 표시물과 강·동굴은 위치만 잡아 둔 <b>시각 프록시</b>입니다. 충돌·물리·화학이 없고, 기능은 이후 코드로 붙입니다.</p></div>
 <div class="section"><h2>주변 개체 · 클릭하면 따라가기</h2><div id="entities"></div><div id="selected" class="details" style="margin-top:9px">개체를 선택하면 위치와 상태를 보여줍니다.</div></div>
 <div class="section"><h2>실험실 고급 조작 · 캐릭터 조작은 키보드 사용</h2><div class="buttonGrid">
 <button id="moveDeer">사슴 이동 목표</button><button id="pushStone">돌에 힘 주기</button>
@@ -132,6 +140,7 @@ var viewMode="observer",pressed=Object.create(null),jumpPending=false,frameWall=
 var smoothHead=null,geometryRevision=0,gpuBatches=Object.create(null),serverQueue=Promise.resolve();
 var staticOpaque=[],staticWater=[],staticRevision=0,staticSignature=null;
 var staticAge=0;
+var lastMatrix=null,lastEye=[0,0,0],labelSignature=null,labelItems=[],rateSamples=[];
 var stickAxis=[0,0];
 var $=function(id){return document.getElementById(id);};
 function error(e){$("error").textContent=String(e&&e.message||e||"오류");}
@@ -169,6 +178,21 @@ function cone(base,height,r,color){var tip=[base[0],base[1],base[2]+height],n=11
  for(var i=0;i<n;i++){var a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n,p=[base[0]+Math.cos(a)*r,base[1]+Math.sin(a)*r,base[2]],q=[base[0]+Math.cos(b)*r,base[1]+Math.sin(b)*r,base[2]];triangle(p,q,tip,color,false);}
 }
 function local(v){return [v[0]-64,v[1]-64,v[2]];}
+function box(center,size,color){var h=mul(size,.5),c=center,v=[];
+ for(var i=0;i<8;i++)v.push([c[0]+((i&1)?h[0]:-h[0]),c[1]+((i&2)?h[1]:-h[1]),c[2]+((i&4)?h[2]:-h[2])]);
+ for(var f of [[0,2,3,1],[4,5,7,6],[0,1,5,4],[2,6,7,3],[0,4,6,2],[1,3,7,5]]){
+  triangle(v[f[0]],v[f[1]],v[f[2]],color,false);triangle(v[f[0]],v[f[2]],v[f[3]],color,false);}
+}
+// EXP01-EXP10 stations are VISUAL PLACEHOLDERS: no World body, collision or physics behind them.
+function drawStations(stations){
+ for(var station of stations||[])for(var part of station.parts){
+  var col=rgb(part.color);
+  if(part.shape==="sphere")sphere(local(part.center),part.scale,col);
+  else if(part.shape==="box")box(local(part.center),part.size,col);
+  else if(part.shape==="rod")rod(local(part.a),local(part.b),part.radius,col);
+  else if(part.shape==="cone")cone(local(part.base),part.height,part.radius,col);
+ }
+}
 function canopy(p){var pos=local(p.position),tree=p.species==="tree"||p.species==="shrub",h=Math.max(.2,p.physical_stem_height_m),mass=Math.max(0,p.carbon_kg);
  if(tree){var height=Math.max(.9,Math.min(2.,h*.75+.6)),radius=Math.max(.38,Math.min(1.25,Math.sqrt(mass)*.6));
  var origin=[pos[0],pos[1],pos[2]+h*.70];
@@ -244,6 +268,7 @@ function drawLandscape(){
   triangle(behind,e1,e2,[.035,.055,.061],false);
   rod(e1,e2,.19,[.43,.42,.37]);
  }
+ drawStations(scenery.stations);
  var river=scenery.river.centerline;
  for(var r=0;r<river.length-1;r++){
   var u=river[r],v=river[r+1],dir=norm([v[0]-u[0],v[1]-u[1],0]);
@@ -389,6 +414,7 @@ function render(){
   target=pivot;
  }
  var m=matrixMul(perspective(Math.PI/3,width/height,.07,550),view(eye,target));
+ lastMatrix=m;lastEye=eye;
  gl.useProgram(program);gl.uniformMatrix4fv(gl.getUniformLocation(program,"uMatrix"),false,new Float32Array(m));
  gl.uniform3fv(gl.getUniformLocation(program,"uEye"),new Float32Array(eye));
  gl.clearColor(.46,.65,.67,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -437,11 +463,12 @@ async function refreshScene(){
  $("temp").textContent=report.weather?fmt(report.weather.ambient_k-273.15,1)+" °C":"—";
  $("state").textContent=JSON.stringify(report,null,2);
  $("gripperControls").style.display=report.scene==="living-gripper"?"block":"none";
- showEntities();lastUpdateWall=performance.now();$("error").textContent="";
+ showEntities();syncLabels();noteRate();lastUpdateWall=performance.now();$("error").textContent="";
+ $("engineLabel").textContent=(latest.mechanics_backend==="chrono"?"Chrono 물리 엔진":"CPU 기준선 물리")+" · 실제 월드 상태";
  }catch(e){error(e);}finally{refreshing=false;}
 }
 function stop(){paused=true;setStatus();}
-function play(){paused=false;lastActionWall=performance.now();setStatus();}
+function play(){paused=false;lastActionWall=performance.now();rateSamples=[];setStatus();}
 $("playButton").addEventListener("click",play);
 $("pauseButton").addEventListener("click",stop);
 $("speed").addEventListener("change",function(){lastActionWall=performance.now();});
@@ -513,7 +540,7 @@ $("viewSwitch").addEventListener("click",switchView);
 
 function movement(){
  var forward=[-Math.cos(yaw),-Math.sin(yaw)];
- var right=[-forward[1],forward[0]];
+ var right=[forward[1],-forward[0]];   // clockwise of forward seen from +Z (D moves right)
  var x=(pressed["KeyW"]?1:0)-(pressed["KeyS"]?1:0)-stickAxis[1];
  var y=(pressed["KeyD"]?1:0)-(pressed["KeyA"]?1:0)+stickAxis[0];
  var direction=[forward[0]*x+right[0]*y,forward[1]*x+right[1]*y];
@@ -641,7 +668,7 @@ async function continuousTick(seconds){
   if(viewMode==="character"&&latest&&latest.explorer_id){
    // Drive and tick must not both step the World in the same frame.
    // Including a zero-vector releases horizontal momentum smoothly.
-   await command("/api/drive",{seconds:Math.min(.08,Math.max(.01,seconds)),
+   await command("/api/drive",{seconds:Math.min(.25,Math.max(.01,seconds)),
                              move:move,jump:jumpPending});
    jumpPending=false;
   }else{
@@ -654,7 +681,9 @@ async function continuousTick(seconds){
   // Do not retry an invalid physical step indefinitely.
   paused=true;setStatus();
  }finally{
-  busy=false;$("progress").style.display="none";lastActionWall=performance.now();
+  // lastActionWall stays at the request START: the next request then also covers the wall time
+  // this one took, so the World keeps real time instead of losing every request's duration.
+  busy=false;$("progress").style.display="none";
  }
 }
 function updateCamera(now){
@@ -680,13 +709,56 @@ function updateCamera(now){
   }
  }
 }
+// Name tags for placeholders and landmarks, re-projected every frame with the render matrix.
+function syncLabels(){
+ var scenery=latest&&latest.landscape;
+ var items=scenery?(scenery.stations||[]).concat(scenery.landmarks||[]):[];
+ var signature=JSON.stringify(items.map(function(s){return [s.id,s.label_position];}));
+ if(signature===labelSignature)return;
+ labelSignature=signature;var box=$("labels");box.textContent="";labelItems=[];
+ var list=$("stationList");list.textContent="";
+ for(var item of items){
+  var tag=document.createElement("div");tag.className="tag";
+  tag.textContent=item.code+" "+item.title;
+  var note=document.createElement("small");note.textContent=item.status;tag.appendChild(note);
+  box.appendChild(tag);labelItems.push({el:tag,position:local(item.label_position)});
+  var row=document.createElement("div"),name=document.createElement("span"),state=document.createElement("small");
+  name.textContent=item.code+" · "+item.title;state.textContent="미구현";
+  row.appendChild(name);row.appendChild(state);list.appendChild(row);
+ }
+}
+function placeLabels(){
+ if(!lastMatrix)return;
+ var w=canvas.clientWidth,h=canvas.clientHeight,m=lastMatrix;
+ for(var item of labelItems){
+  var p=item.position,cx=m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],cy=m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],
+      cw=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15],far=Math.hypot.apply(null,sub(p,lastEye))>75;
+  if(cw<=.1||far){item.el.style.display="none";continue;}
+  var x=(cx/cw*.5+.5)*w,y=(1-(cy/cw*.5+.5))*h;
+  if(x<-80||x>w+80||y<0||y>h+40){item.el.style.display="none";continue;}
+  item.el.style.display="block";item.el.style.left=x.toFixed(1)+"px";item.el.style.top=y.toFixed(1)+"px";
+ }
+}
+// Achieved simulated seconds per wall second over the last ~3 s of playback (target = chosen speed).
+function noteRate(){
+ if(!latest)return;
+ var now=performance.now();rateSamples.push([now,latest.time_s]);
+ while(rateSamples.length>2&&now-rateSamples[0][0]>3000)rateSamples.shift();
+ if(!paused&&rateSamples.length>2){
+  var a=rateSamples[0],b=rateSamples[rateSamples.length-1],rate=(b[1]-a[1])/Math.max(.001,(b[0]-a[0])/1000);
+  $("runStatus").textContent="재생 중 · 실시간 "+rate.toFixed(2)+"×";
+ }
+}
 function loop(now){
  updateCamera(now);
  // Render at display cadence even though authenticated physics commits
  // arrive at a slower rate: camera motion is no longer tied to HTTP latency.
  render();
- if(!paused&&!busy&&!refreshing&&now-lastActionWall>110){
-  var seconds=Math.min(.08,Math.max(.012,((now-lastActionWall)/1000)*Number($("speed").value)));
+ placeLabels();
+ if(!paused&&!busy&&!refreshing&&now-lastActionWall>40){
+  // Simulated seconds = wall seconds since the previous request started x speed, capped at 0.25 s
+  // per request; a World slower than that falls behind and the status shows the achieved rate.
+  var seconds=Math.min(.25,Math.max(.01,((now-lastActionWall)/1000)*Number($("speed").value)));
   lastActionWall=now;continuousTick(seconds);
  }
  requestAnimationFrame(loop);

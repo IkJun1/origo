@@ -47,28 +47,39 @@ def drive_explorer(sim, payload):
     if type(payload['jump']) is not bool:
         raise ValueError("jump must be boolean")
     dt=float(payload['seconds'])
-    if not math.isfinite(dt) or not .01<=dt<=.12:
-        raise ValueError("drive duration must be 0.01..0.12 s")
+    # Up to 0.25 s so a browser can keep the World at real time when a request takes longer.
+    if not math.isfinite(dt) or not .01<=dt<=.25:
+        raise ValueError("drive duration must be 0.01..0.25 s")
     body=sim.world.mechanics.bodies.get(AVATAR_ID)
     if body is None or body.static:
         raise ValueError("explorer physical body is unavailable")
     desired=move*3.5
-    # Horizontal servo acceleration at most 14 m/s² to prevent runaway
-    # impulses when users rapidly reverse key direction. Servo effort is
-    # mechanically applied through the same body force vector.
-    dv=desired-body.velocity[:2]
-    acceleration=np.clip(dv/max(dt,.075),-14.,14.)
-    size=float(np.linalg.norm(acceleration))
-    if size>14.:
-        acceleration*=14./size
-    body.force[:2]+=body.mass*acceleration
-    if payload['jump']:
-        ground=(sim.world.terrain.height(body.position[0],body.position[1])
-                if sim.world.terrain is not None else sim.world.mechanics.ground_z)
-        if body.position[2]-body.radius-ground<.11 and body.velocity[2]<.6:
-            body.velocity[2]+=3.5
+    # Horizontal servo acceleration at most 14 m/s² when driving (no runaway impulses on fast key
+    # reversal) and 25 m/s² when braking with no input, so releasing the keys stops within ~0.15 s.
+    # Servo effort is mechanically applied through the same body force vector, and it is
+    # re-applied before every physics step from the current velocity (a step consumes loads;
+    # applying it once used to act on only the first 0.02 s of the window).
+    limit=14. if magnitude>1e-6 else 25.
+    step=min(.02,dt)
+    jump=[payload['jump']]
+
+    def servo(candidate):
+        avatar=candidate.world.mechanics.bodies[AVATAR_ID]
+        dv=desired-avatar.velocity[:2]
+        acceleration=dv/step
+        size=float(np.linalg.norm(acceleration))
+        if size>limit:
+            acceleration*=limit/size
+        avatar.force[:2]+=avatar.mass*acceleration
+        if jump[0]:
+            jump[0]=False
+            world=candidate.world
+            ground=(world.terrain.height(avatar.position[0],avatar.position[1])
+                    if world.terrain is not None else world.mechanics.ground_z)
+            if avatar.position[2]-avatar.radius-ground<.11 and avatar.velocity[2]<.6:
+                avatar.velocity[2]+=3.5
     return sim.transactional_advance(
-        dt,dt=min(.02,dt),max_steps=10,trace_entries=96)
+        dt,dt=step,max_steps=13,trace_entries=96,before_step=servo)
 
 
 def push_nearby(sim,payload):

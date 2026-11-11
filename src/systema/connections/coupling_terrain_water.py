@@ -411,7 +411,7 @@ class TerrainWaterStages:
             if self.local_plants is not None:
                 flux=self.local_plants.step(self.soil_water,dt,ambient_k=self.ambient_k,
                                             insolation=self.local_insolation,
-                                            per_plant_insolation=self._plant_light_factors())
+                                            per_plant_insolation=self._plant_light_for_step())
                 self.diagnostics.plant_carbon_assimilated_kg+=flux['assimilated_kg']
                 self.diagnostics.plant_water_transpired_m3+=flux['transpired_m3']
                 self._sync_plant_colliders()

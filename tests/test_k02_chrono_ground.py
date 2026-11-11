@@ -63,7 +63,10 @@ def test_ground_patch_follows_a_rolling_body(dt):
     for _ in range(round(1./dt)):
         world.step_mechanics(dt)
         worst = max(worst, abs(ball.position[2] - (.1 - SINK)))
-    assert world._native_runtime.rebuild_count >= 2 and worst <= 1e-3 and ball.position[0] > 80.
+    # The patch now follows by re-centring the ground (no engine rebuild); before that, by rebuilds.
+    runtime = world._native_runtime
+    assert runtime.backend.ground_moves >= 2 and runtime.rebuild_count == 1
+    assert worst <= 1e-3 and ball.position[0] > 80.
 
 
 @pytest.mark.parametrize('dt', [1e-3, 2e-4])

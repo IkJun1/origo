@@ -31,11 +31,17 @@ def capture_stage_metrics(sim):
     """
     world=sim.world
     mass=0.
-    for key,body in world.mechanics.bodies.items():
+    attributes=('position','velocity','angular_velocity','orientation','force','torque')
+    bodies=world.mechanics.bodies
+    for key,body in bodies.items():
         mass+=_finite_number(body.mass,f'{key} mass')
-        for attribute in ('position','velocity','angular_velocity','orientation','force','torque'):
-            if not np.all(np.isfinite(getattr(body,attribute))):
-                raise FloatingPointError(f'nonfinite {key}.{attribute}')
+    # One vectorized check per stage (per-attribute calls were ~40 % of an observer step);
+    # the slow scan below only names the first offender, in the same order as before.
+    if bodies and not np.isfinite(np.concatenate([getattr(b,a) for b in bodies.values() for a in attributes])).all():
+        for key,body in bodies.items():
+            for attribute in attributes:
+                if not np.all(np.isfinite(getattr(body,attribute))):
+                    raise FloatingPointError(f'nonfinite {key}.{attribute}')
     metrics=dict(world_time_s=_finite_number(world.time,'world time'),
                  body_count=len(world.mechanics.bodies),
                  rigid_mass_kg=_finite_number(mass,'rigid mass'),
