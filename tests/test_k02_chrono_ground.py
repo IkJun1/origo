@@ -44,12 +44,14 @@ def test_resting_ball_settles_to_the_hertz_overlap_anywhere(xy, dt):
 @pytest.mark.parametrize('dt', [1e-3, 2e-4])
 def test_summed_reaction_times_dt_matches_the_momentum_balance(dt):
     engine = ChronoCompoundBodies([Body('ball', (64., 64., .5), radius=.1, mass=1., material='iron')], ground_z=0.)
+    engine.report_every_substep = True
     start = engine.states()['ball']['velocity'][2]
     impulse = elapsed = 0.
-    for _ in range(round(.8/dt)):
+    for _ in range(round(.4/dt)):      # lands at ~0.29 s; a sleeping body reports no contact and feels no gravity
         engine.step(dt)
         elapsed += dt
         impulse += sum(o.reaction_local[0]*o.substep_dt_s for o in engine.contact_observations)
+    assert not engine.map['ball'].IsSleeping()
     required = engine.states()['ball']['velocity'][2] - start + G*elapsed
     assert abs(impulse/required - 1) <= .01
 

@@ -60,8 +60,12 @@ def make_world(monkeypatch):
     return world
 
 
-def test_pychrono_contact_reporter_captures_geometry_for_each_substep(monkeypatch):
+def test_pychrono_contact_reporter_snapshots_the_last_substep_unless_asked_for_all(monkeypatch):
     world=make_world(monkeypatch)
+    world.step_mechanics(.02,substeps=2)
+    (last,)=world.native_contact_observations()
+    assert last.substep_index==1 and world._native_runtime.backend.contact_container.calls==1
+    world._native_runtime.backend.report_every_substep=True     # impulse calibration only
     world.step_mechanics(.02,substeps=2)
     observed=world.native_contact_observations()
     assert len(observed)==2
@@ -74,7 +78,7 @@ def test_pychrono_contact_reporter_captures_geometry_for_each_substep(monkeypatc
     assert all(v.has_calibrated_impulse is False for v in observed)
     assert all(v.to_dict()['has_calibrated_impulse'] is False for v in observed)
     assert world.mechanics.last_contacts==[]  # never re-label reaction forces as CPU impulse
-    assert world._native_runtime.backend.contact_container.calls==2
+    assert world._native_runtime.backend.contact_container.calls==3
 
 
 def test_native_contact_observation_transient_and_snapshot_requires_reenabling(monkeypatch):
@@ -94,12 +98,12 @@ def test_coupled_native_observe_only_runs_without_wear_or_sound(monkeypatch):
         sim.step(.01)
     assert sim.diagnostics.steps==0 and world.time==0
     sim.step(.02,mechanics_substeps=2,native_contact_mode='observe_only')
-    assert sim.diagnostics.mechanics_contacts==2
+    assert sim.diagnostics.mechanics_contacts==1     # end-of-call snapshot
     assert sim.diagnostics.steps==1
     assert world.time==pytest.approx(.02)
     assert sim.diagnostics.eroded_mass_kg==0
     assert not world.acoustics.events
-    assert len(world.native_contact_observations())==2
+    assert len(world.native_contact_observations())==1
 
 
 def test_native_observe_only_requires_actual_contact_reporting_before_fields(monkeypatch):
@@ -145,6 +149,7 @@ def test_python_callback_accepts_newer_tenth_constraint_offset(monkeypatch):
 def test_duplicate_or_unsupported_native_contact_data_rejected(monkeypatch):
     world=make_world(monkeypatch)
     world._native_runtime.backend.max_observations_per_step=1
+    world._native_runtime.backend.report_every_substep=True
     with pytest.raises(RuntimeError,match='exceeds configured limit'):
         world.step_mechanics(.02,substeps=2)
     assert world._native_runtime.backend is None
@@ -167,7 +172,7 @@ def test_coupled_advance_propagates_observe_only_mode(monkeypatch):
     world=make_world(monkeypatch);sim=CoupledSimulator(world)
     sim.advance(.04,dt=.02,native_contact_mode='observe_only')
     assert sim.diagnostics.steps==2
-    assert sim.diagnostics.mechanics_contacts==4
+    assert sim.diagnostics.mechanics_contacts==2
     assert world.time==pytest.approx(.04)
 
 

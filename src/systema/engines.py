@@ -17,6 +17,19 @@ from .native_terrain import build_flat_ground_patch, build_terrain_collision_pat
 class MissingBackend(RuntimeError):pass
 
 
+# Chrono 10.0.0 SMC Hertz: material restitution input -> measured rebound (iron ball, any
+# stiffness or speed). Chrono's damping overshoots low targets and cannot go below ~0.15.
+_SMC_RESTITUTION_INPUT = (0.001, .01, .03, .05, .08, .12, .2, .3, .5, .7, .83, .9, .97, 1.)
+_SMC_RESTITUTION_MEASURED = (.1499, .1698, .1928, .2108, .235, .265, .3228, .3957, .5498, .7183, .8363, .9025, .9705, 1.)
+
+
+def chrono_restitution_input(target):
+    """Chrono SMC restitution input that reproduces `target`."""
+    # shortcut: targets below 0.15 (e.g. the unsourced 0.12 default) come out as ~0.15 in Chrono;
+    # needs a custom SMC damping model (C++ build) to go lower.
+    return float(np.interp(target, _SMC_RESTITUTION_MEASURED, _SMC_RESTITUTION_INPUT))
+
+
 def hertz_substep_s(mass_kg, radius_m, young_pa, poisson, partner_young_pa, partner_poisson, speed_m_s, gravity_m_s2):
     """Largest Chrono SMC step for one body: impact contact time /15 and resting vibration period /10.
 
@@ -72,6 +85,10 @@ class ChronoCompoundBodies:
         self.terrain_patch=(build_terrain_collision_patch(terrain,bodies) if terrain is not None
                             else build_flat_ground_patch(bodies,ground_z,ground_material))
         self.contact_observations=()
+        # shortcut: observations are an end-of-call snapshot; an impact that starts and ends inside one
+        # call is not observed. Reporting every substep costs ~7x on a 54-body pile (Python call per
+        # contact); turn it on for impulse calibration, or accumulate in C++ when contacts feed sound/wear.
+        self.report_every_substep=False
         self.contact_reporting_available=False
         self.max_observations_per_step=10000
         self.compound_box_counts={}
@@ -88,6 +105,9 @@ class ChronoCompoundBodies:
         except (AttributeError,TypeError) as exc:
             raise MissingBackend('installed PyChrono lacks static compound ground API') from exc
         floor.SetFixed(True)
+        # SMC damping uses both masses even for a fixed body; the default 1 kg ground halved the
+        # effective mass of a 1 kg ball and under-damped every ground contact.
+        if hasattr(floor,'SetMass'):floor.SetMass(1e15)
         if hasattr(floor,'SetName'):floor.SetName('__systema_ground__')
         self.ground=floor
         self.system.Add(floor)
@@ -183,7 +203,7 @@ class ChronoCompoundBodies:
             material.SetYoungModulus(float(props.young))
             material.SetPoissonRatio(float(props.poisson))
             material.SetFriction(float(friction))
-            material.SetRestitution(float(restitution))
+            material.SetRestitution(chrono_restitution_input(restitution))
             self.contact_materials[name]=material
         return material
 
@@ -276,9 +296,9 @@ class ChronoCompoundBodies:
             raise RuntimeError('Chrono reports contacts, but callback returned none')
 
     def step(self,dt,loads=None,substeps=1):
-        # Apply each caller load across the full dt, clearing native accumulators
-        # before every substep. Chrono API changed in the accumulator rewrite;
-        # both signatures are supported, but real versions require PC smoke tests.
+        # Each caller load acts over the full dt. Chrono accumulators persist across
+        # DoStepDynamics, so they are set once per call, not per substep (that Python loop
+        # was ~90 % of a 54-body run). Both accumulator API generations are supported.
         loads=loads or {}
         substeps=max(int(substeps),math.ceil(dt/self.stable_substep_s(dt)-1e-9))
         if substeps>1_000_000:
@@ -290,20 +310,21 @@ class ChronoCompoundBodies:
             # A sleeping body ignores accumulated loads; wake anything that is pushed.
             if (np.any(force) or np.any(torque)) and hasattr(self.map[key],'SetSleeping'):
                 self.map[key].SetSleeping(False)
+        for key,cb in self.map.items():
+            force,torque=loads.get(key,(np.zeros(3),np.zeros(3)))
+            idx=self.accumulators[key]
+            if idx is None:
+                cb.EmptyAccumulators()
+                cb.AccumulateForce(self.c.ChVector3d(*force), cb.GetPos(), False)
+                cb.AccumulateTorque(self.c.ChVector3d(*torque), False)
+            else:
+                cb.EmptyAccumulator(idx)
+                cb.AccumulateForce(idx, self.c.ChVector3d(*force), cb.GetPos(), False)
+                cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
         for step_index in range(substeps):
-            for key,cb in self.map.items():
-                force,torque=loads.get(key,(np.zeros(3),np.zeros(3)))
-                idx=self.accumulators[key]
-                if idx is None:
-                    cb.EmptyAccumulators()
-                    cb.AccumulateForce(self.c.ChVector3d(*force), cb.GetPos(), False)
-                    cb.AccumulateTorque(self.c.ChVector3d(*torque), False)
-                else:
-                    cb.EmptyAccumulator(idx)
-                    cb.AccumulateForce(idx, self.c.ChVector3d(*force), cb.GetPos(), False)
-                    cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
             self.system.DoStepDynamics(h)
-            self._report_contacts(h,step_index,observations)
+            if self.report_every_substep or step_index==substeps-1:
+                self._report_contacts(h,step_index,observations)
         for cb in self.map.values():
             if getattr(cb,'IsSleeping',lambda:False)():
                 # Chrono keeps the last velocity of a frozen body; it is at rest.
