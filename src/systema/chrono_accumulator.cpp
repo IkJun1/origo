@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "chrono/geometry/ChTriangleMeshConnected.h"
 #include "chrono/physics/ChBody.h"
 #include "chrono/physics/ChContactContainer.h"
 #include "chrono/physics/ChPhysicsItem.h"
@@ -171,6 +172,25 @@ void acc_values(void* handle, double* out) {
     const auto& slots = static_cast<Handle*>(handle)->acc->slots;
     for (size_t k = 0; k < slots.size(); ++k)
         std::copy(slots[k].v.begin(), slots[k].v.end(), out + k * kValues);
+}
+
+// Fill a pychrono ChTriangleMeshConnected (SWIG `this`: std::shared_ptr<ChTriangleMeshConnected>*)
+// from flat arrays in one call; adding triangles one by one through SWIG costs ~1 us each.
+int mesh_fill(void* mesh_holder, const double* vertices, int vertex_count, const int* faces, int face_count) {
+    try {
+        auto& mesh = *static_cast<std::shared_ptr<ChTriangleMeshConnected>*>(mesh_holder);
+        auto& coords = mesh->GetCoordsVertices();
+        auto& indices = mesh->GetIndicesVertexes();
+        coords.resize(vertex_count);
+        indices.resize(face_count);
+        for (int i = 0; i < vertex_count; ++i)
+            coords[i] = ChVector3d(vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2]);
+        for (int i = 0; i < face_count; ++i)
+            indices[i] = ChVector3i(faces[3 * i], faces[3 * i + 1], faces[3 * i + 2]);
+        return face_count;
+    } catch (...) {
+        return -1;
+    }
 }
 
 const char* acc_name(void* handle, int slot, int side) {

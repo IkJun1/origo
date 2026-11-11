@@ -13,7 +13,7 @@ from .mechanics import Mechanics,Body
 from .materials import FRICTION_PAIRS, RESTITUTION_PAIRS, contact_coefficients, get_material, own_contact_values
 from .native_collision import voxel_collision_boxes
 from .native_contacts import create_reporter, decode_contact
-from .native_terrain import build_flat_ground_patch, build_terrain_collision_patch
+from .native_terrain import build_flat_ground_patch, build_terrain_mesh_patch
 
 class MissingBackend(RuntimeError):pass
 
@@ -106,7 +106,7 @@ class ChronoCompoundBodies:
         # An empty scene has no ground to size; adding the first body changes the pose fingerprint
         # and rebuilds the engine with a ground patch around it.
         self.terrain_patch=(None if not footprint else
-                            build_terrain_collision_patch(terrain,footprint) if terrain is not None
+                            build_terrain_mesh_patch(terrain,footprint) if terrain is not None
                             else build_flat_ground_patch(footprint,ground_z,ground_material))
         self.contact_observations=()
         # shortcut: observations are an end-of-call snapshot; an impact that starts and ends inside one
@@ -119,11 +119,19 @@ class ChronoCompoundBodies:
         self.contact_materials={}
         try:
             floor=c.ChBody()
-            for column in (self.terrain_patch.columns if self.terrain_patch else ()):
+            for column in getattr(self.terrain_patch,'columns',()):
                 shape=c.ChCollisionShapeBox(self._material(column.material),*column.size)
                 frame=c.ChFramed(c.ChVector3d(*column.center),
                                 c.ChQuaterniond(1.,0.,0.,0.))
                 floor.AddCollisionShape(shape,frame)
+            if hasattr(self.terrain_patch,'triangles'):
+                from .chrono_accumulator import fill_mesh
+                patch=self.terrain_patch
+                materials=np.asarray(patch.triangle_materials)
+                for name in patch.materials:      # one static mesh per contact material
+                    mesh=fill_mesh(c.ChTriangleMeshConnected(),patch.vertices,patch.triangles[materials==name])
+                    floor.AddCollisionShape(c.ChCollisionShapeTriangleMesh(self._material(name),mesh,True,False,0.),
+                                            c.ChFramed())
             floor.EnableCollision(self.terrain_patch is not None)
             floor.SetPos(c.ChVector3d(0.,0.,0.))
         except (AttributeError,TypeError) as exc:
@@ -404,14 +412,20 @@ class ChronoCompoundBodies:
         radius=np.array([e[2] for e in entries])
         speed=np.linalg.norm(vel,axis=1)
         reach=speed*dt+1e-3
-        ground=(np.array([self.terrain.height(x,y) for x,y in pos[:,:2]]) if self.terrain is not None
-                else np.full(len(entries),self.ground_z))
-        near=pos[:,2]-radius-ground<=reach
+        if self.terrain is not None:
+            # Clearance normal to the local slope: on a slope a body touches while its centre is
+            # still r/cos(theta) above the ground vertically (the vertical test let 1 ms steps
+            # drive a ball into granite).
+            ground,gx,gy,_=self.terrain.sample_many(pos[:,0],pos[:,1])
+            clearance=(pos[:,2]-ground)/np.sqrt(1.+gx*gx+gy*gy)-radius
+        else:
+            clearance=pos[:,2]-radius-self.ground_z
+        near=clearance<=reach
         gap=np.linalg.norm(pos[:,None]-pos[None],axis=2)-radius[:,None]-radius[None]
         np.fill_diagonal(gap,np.inf)
         near|=(gap<=reach[:,None]+reach[None]).any(axis=1)
-        stiff=[(e[6],e[7]) for e in entries]+[(get_material(c.material).young,get_material(c.material).poisson)
-                                             for c in self.terrain_patch.columns]
+        stiff=[(e[6],e[7]) for e in entries]+[(get_material(m).young,get_material(m).poisson)
+                                             for m in self.terrain_patch.materials]
         partner=max(stiff,key=lambda ev:ev[0]/(1-ev[1]**2))
         g=float(np.linalg.norm(self.gravity))
         h=float(dt)

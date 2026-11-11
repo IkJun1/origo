@@ -1,4 +1,4 @@
-"""ctypes loader for the C++ Chrono contact accumulator (`chrono_accumulator.cpp`).
+"""ctypes loader for the C++ Chrono helpers (`chrono_accumulator.cpp`): contact accumulator, mesh fill.
 
 The library is compiled once against the active environment's Chrono headers and cached by a
 hash of the source, compiler and Chrono version. Without a C++17 compiler or Chrono headers it
@@ -64,8 +64,20 @@ def library():
         lib.acc_values.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         lib.acc_name.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
         lib.acc_name.restype = ctypes.c_char_p
+        lib.mesh_fill.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
         _LIB = lib
     return _LIB
+
+
+def fill_mesh(mesh, vertices, triangles):
+    """Load (n,3) float vertices and (m,3) int triangles into a pychrono ChTriangleMeshConnected."""
+    v = np.ascontiguousarray(vertices, dtype=np.float64)
+    f = np.ascontiguousarray(triangles, dtype=np.int32)
+    if v.ndim != 2 or v.shape[1] != 3 or f.ndim != 2 or f.shape[1] != 3 or len(f) and (f.min() < 0 or f.max() >= len(v)):
+        raise ValueError('mesh needs (n,3) vertices and (m,3) in-range triangle indices')
+    if library().mesh_fill(int(mesh.this), v.ctypes.data, len(v), f.ctypes.data, len(f)) != len(f):
+        raise RuntimeError('filling the Chrono triangle mesh failed')
+    return mesh
 
 
 class ContactAccumulator:

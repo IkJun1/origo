@@ -123,13 +123,13 @@ class TerrainHeightfield:
             tx=gx-ix;ty=gy-iy
             sx=tx*tx*(3.-2.*tx);sy=ty*ty*(3.-2.*ty)
             xi=ix.ravel();yi=iy.ravel()
-            positions=np.stack((
-                np.concatenate((xi,xi+1,xi,xi+1)),
-                np.concatenate((yi,yi,yi+1,yi+1))
-            ),axis=1)
-            unique,inverse=np.unique(positions,axis=0,return_inverse=True)
-            values=np.fromiter((self._node(octave,int(i),int(j)) for i,j in unique),
-                               dtype=float,count=len(unique))
+            px=np.concatenate((xi,xi+1,xi,xi+1))
+            py=np.concatenate((yi,yi,yi+1,yi+1))
+            # One int64 key per lattice node: a 1-D unique is far faster than unique(axis=0).
+            keys,inverse=np.unique(px*(1<<32)+(py+(1<<31)),return_inverse=True)
+            values=np.fromiter((self._node(octave,int(k)>>32,(int(k)&0xffffffff)-(1<<31)) for k in keys),
+                               dtype=float,count=len(keys))
+            inverse=inverse.ravel()
             a,b,c,d=(part.reshape(xx.shape) for part in np.split(values[inverse],4))
             low=a+(b-a)*sx
             high=c+(d-c)*sx

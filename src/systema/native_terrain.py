@@ -1,8 +1,7 @@
-"""Finite, explicit collision tiles for an active area of the procedural terrain.
+"""Finite collision geometry for an active area of the ground.
 
-Chrono 10 NSC supports static unions of boxes. These columns approximate
-the smooth ground with a bounded stair-step surface, without silently
-substituting a flat floor. No arbitrary-size collision world is allocated.
+Procedural terrain becomes a triangle mesh on the analytical heights (K2-terrain); flat ground
+stays a finite slab of boxes. No arbitrary-size collision world is allocated.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -24,6 +23,10 @@ class TerrainCollisionPatch:
     spacing_m: float
     columns: tuple[TerrainColumn, ...]
 
+    @property
+    def materials(self):
+        return tuple(sorted({c.material for c in self.columns}))
+
     def contains_body(self, body, horizon_s=0., *, safety_m=2.):
         """Conservatively check horizontal body footprint and velocity horizon."""
         t=float(horizon_s)
@@ -41,21 +44,35 @@ class TerrainCollisionPatch:
                 max(y,y+vxy[1]*t)<=hi_y-radius)
 
 
-def build_terrain_collision_patch(terrain, bodies, *,
-                                  spacing_m=1., margin_m=12.,
-                                  max_columns=2304, depth_m=10.):
-    """Sample a bounded region around the authoritative World bodies.
+@dataclass(frozen=True, eq=False)
+class TerrainMeshPatch:
+    """Right-triangle grid whose vertices lie on the analytical terrain (NUMERICS K2-terrain)."""
+    bounds_xy: tuple[float, float, float, float]
+    spacing_m: float
+    vertices: np.ndarray            # (n, 3) world metres
+    triangles: np.ndarray           # (m, 3) vertex indices, counter-clockwise seen from +z
+    triangle_materials: tuple[str, ...]
 
-    All columns share the same bottom plane but have independent, material-
-    aware top surfaces. Each column exactly covers its horizontal grid cell;
-    its top is an approximation to the analytical TerrainHeightfield.
+    contains_body = TerrainCollisionPatch.contains_body
+
+    @property
+    def materials(self):
+        return tuple(sorted(set(self.triangle_materials)))
+
+
+def build_terrain_mesh_patch(terrain, bodies, *, spacing_m=.15, margin_m=12., max_vertices=120000):
+    """Mesh a bounded region around the authoritative World bodies.
+
+    Vertices are exact terrain heights; between them the surface is piecewise linear, so the
+    representation error scales with spacing^2 (height) and spacing (normal). Each triangle
+    takes the terrain material at its centroid.
+    shortcut: 0.15 m keeps the K2-terrain targets (<=2 mm, normal <=0.015) on the W1 steep terrain
+    (amplitude/cell^2 = 0.023 1/m); terrain with sharper curvature needs a smaller spacing.
     """
     spacing_m=float(spacing_m); margin_m=float(margin_m)
     if (not math.isfinite(spacing_m) or spacing_m<=0 or
         not math.isfinite(margin_m) or margin_m<3*spacing_m or
-        not math.isfinite(float(depth_m)) or depth_m<=0 or
-        isinstance(max_columns,bool) or not isinstance(max_columns,int)
-        or max_columns<1):
+        isinstance(max_vertices,bool) or not isinstance(max_vertices,int) or max_vertices<4):
         raise ValueError('invalid native terrain patch parameters')
     bodies=tuple(bodies)
     if not bodies:
@@ -72,27 +89,19 @@ def build_terrain_collision_patch(terrain, bodies, *,
     starty=math.floor(lowy/spacing_m)*spacing_m
     nx=math.ceil((highx-startx)/spacing_m)
     ny=math.ceil((highy-starty)/spacing_m)
-    if nx*ny>max_columns:
-        raise ValueError(f'terrain patch requires {nx*ny} collision columns; '
+    if (nx+1)*(ny+1)>max_vertices:
+        raise ValueError(f'terrain patch requires {(nx+1)*(ny+1)} collision vertices; '
                          'use a smaller active region or spatial partition')
-    samples=[]
-    for i in range(nx):
-        row=[]
-        for j in range(ny):
-            x=startx+(i+.5)*spacing_m
-            y=starty+(j+.5)*spacing_m
-            surface=terrain.sample(x,y)
-            row.append((x,y,surface.height_m,surface.material))
-        samples.extend(row)
-    floor_z=min(sample[2] for sample in samples)-float(depth_m)
-    columns=[]
-    for x,y,z,material in samples:
-        height=z-floor_z
-        columns.append(TerrainColumn((x,y,(z+floor_z)*.5),
-                                     (spacing_m,spacing_m,height),material))
-    return TerrainCollisionPatch((startx,startx+nx*spacing_m,
-                                  starty,starty+ny*spacing_m),
-                                 floor_z,spacing_m,tuple(columns))
+    x,y=np.meshgrid(startx+np.arange(nx+1)*spacing_m,starty+np.arange(ny+1)*spacing_m,indexing='ij')
+    height=terrain.sample_many(x.ravel(),y.ravel())[0]
+    vertices=np.column_stack((x.ravel(),y.ravel(),height))
+    i,j=np.meshgrid(np.arange(nx),np.arange(ny),indexing='ij')
+    v00=(i*(ny+1)+j).ravel(); v10=v00+ny+1; v01=v00+1; v11=v10+1
+    triangles=np.concatenate((np.column_stack((v00,v10,v01)),np.column_stack((v11,v01,v10)))).astype(np.int32)
+    centroid=vertices[triangles].mean(axis=1)
+    materials=terrain.sample_many(centroid[:,0],centroid[:,1])[3]
+    return TerrainMeshPatch((startx,startx+nx*spacing_m,starty,starty+ny*spacing_m),spacing_m,
+                            vertices,triangles,tuple(str(m) for m in np.ravel(materials)))
 
 
 def build_flat_ground_patch(bodies, ground_z, material, *, margin_m=12., depth_m=10.):

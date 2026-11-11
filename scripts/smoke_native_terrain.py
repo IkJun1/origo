@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real PyChrono 10.x static terrain compound collider and World stepping."""
+"""Real PyChrono 10.x static terrain mesh collider and World stepping."""
 import json
 import math
 from systema.world import World
@@ -15,16 +15,16 @@ def main():
     w.use_native_mechanics('chrono')
     initial=w._native_runtime.backend
     patch=initial.terrain_patch
-    assert patch is not None and len(patch.columns)>0
+    assert patch is not None and len(patch.triangles)>0
     assert len(initial.ground.GetCollisionModel().GetAllShapes())>0 if hasattr(initial.ground.GetCollisionModel(),'GetAllShapes') else True
     observed=0
     for i in range(170):
         w.step_mechanics(.01)
         observed+=len(w.native_contact_observations())
-    # Box top is sampled at tile center: bounded slope/grid approximation.
+    # Piecewise-linear mesh on exact vertex heights (K2-terrain: <=2 mm).
     actual_height=terrain.height(float(b.position[0]),float(b.position[1]))
     residual=abs(float(b.position[2])-actual_height-b.radius)
-    assert residual<.25, ('failed to settle on terrain collision columns',residual,b.position)
+    assert residual<.25, ('failed to settle on terrain collision mesh',residual,b.position)
     assert observed>0, 'no contact callbacks received from the static terrain collider'
     old_patch=w._native_runtime.backend.terrain_patch
     # Mutating World pose is an explicit authority change: synchronize must
@@ -34,9 +34,9 @@ def main():
     updated=w._native_runtime.backend.terrain_patch
     assert updated.bounds_xy!=old_patch.bounds_xy
     print(json.dumps(dict(backend='pychrono',dynamic_terrain_patch=True,
-                          columns=len(updated.columns),contact_callbacks=observed,
+                          triangles=len(updated.triangles),contact_callbacks=observed,
                           residual_to_analytic_m=residual,passed=True,
-                          caveat='Static stepwise boxes; not exact continuous terrain or CCD'),indent=2))
+                          caveat='Piecewise-linear mesh, 0.15 m spacing; no CCD'),indent=2))
 
 
 if __name__=='__main__':
