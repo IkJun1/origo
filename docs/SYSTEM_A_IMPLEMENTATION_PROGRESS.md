@@ -120,6 +120,7 @@
 - [x] Chrono SMC 전환: 재료 E·ν·자기 마찰/반발, Hertz 접촉 시간 기반 dt 자동 분할, sleeping 정지 마찰 대체와 충돌 시 깨어남 — `tests/test_k02_chrono_ground.py`
 - [x] CPU 기준선과 같은 장면 비교(자유낙하·반발·미끄럼→구름·경사 미끄럼·정지, Chrono 쌓기 장시간)와 비용 기록, 알려진 한계 명시 — `scripts/validate_engine_baseline.py`
 - [x] 재료쌍 교차 계수(목재–금속·알루미늄–강철·구리–유리)의 Chrono 반영: 교차 쌍이 있을 때만 접촉 콜백, 두 재료 물체는 닿은 층의 재료 — `tests/test_k02_chrono_pairs.py`
+- [ ] Chrono SMC 접촉 강성을 NUMERICS 7 P·D 기준으로 낮춰 하위 스텝 줄이기(정지 관통 ≤ 1 mm, 순간 관통 ≤ 최소 치수 25%·20 ms, 뜬 틈 ≤ 1 mm; 소리·마모는 실제 재료 Hertz 접촉 시간 사용). 완료 조건: 관찰자 장면에서 돌이 구르는 동안 Chrono ≥ 실시간 1×(지금 0.35×), 깨지는 K2 시험은 P 등급으로 옮겨 이유 기록
 - [ ] 반발 0.15 미만의 Chrono 반영(SMC 감쇠 한계, C++ 빌드 필요), 작은 파편 크기 하한(M03과 함께), 지역별 Chrono 분리(W02와 함께)
 - [x] Chrono 경로 연결부: 빈 장면에서 시작(첫 물체가 생길 때 지면 생성), 오래된 형상 revision 거부(CPU와 같음) — `tests/test_k02_chrono_ground.py`, `tests/test_native_runtime.py`
 - [x] Chrono 접촉 기록 계약: 접촉 쌍마다 충격량 벡터·법선 충격량·접근 속도·소산 에너지를 CPU `Contact`와 같은 의미로 내고, 중력 일·외력 일·소산 장부를 채운다(C++ 누적기, 비용 1.11배; 변형체 접촉은 관찰만) — `tests/test_k02_chrono_records.py`
