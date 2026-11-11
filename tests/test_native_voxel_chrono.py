@@ -54,7 +54,7 @@ def test_compound_shape_limit_rejects_unsafe_proxy():
 
 def test_default_native_backend_uses_real_compound_shapes_not_sphere(monkeypatch):
     monkeypatch.setitem(sys.modules,'pychrono',fake_chrono())
-    w=World();w.mechanics.gravity=v3();w.mechanics.ground_z=-50
+    w=World(mechanics='cpu');w.mechanics.gravity=v3();w.mechanics.ground_z=-50
     solid=_grid()
     b=w.add_body(Body('tool',v3(3,3,3),material='wood'),solid)
     w.use_native_mechanics('chrono')
@@ -86,7 +86,7 @@ def test_default_native_backend_uses_real_compound_shapes_not_sphere(monkeypatch
 
 def test_native_topology_split_transfers_multiple_independent_compounds(monkeypatch):
     monkeypatch.setitem(sys.modules,'pychrono',fake_chrono())
-    w=World();w.mechanics.gravity=v3();w.mechanics.ground_z=-50
+    w=World(mechanics='cpu');w.mechanics.gravity=v3();w.mechanics.ground_z=-50
     cells=np.ones((5,1,1),bool);cells[2,0,0]=False
     solid=VoxelSolid(cells,.1,v3(-.25,-.05,-.05),'wood')
     w.add_body(Body('beam',v3(3,3,3),material='wood'),solid)
@@ -103,7 +103,7 @@ def test_native_voxel_requires_actual_compound_api_and_does_not_proxy(monkeypatc
     api=fake_chrono()
     del api.ChCollisionShapeBox
     monkeypatch.setitem(sys.modules,'pychrono',api)
-    w=World();w.add_body(Body('block',v3(3,3,3),material='wood'),VoxelSolid.block((.2,.2,.2),.1,'wood'))
+    w=World(mechanics='cpu');w.add_body(Body('block',v3(3,3,3),material='wood'),VoxelSolid.block((.2,.2,.2),.1,'wood'))
     with pytest.raises(MissingBackend,match='compound'):
         w.use_native_mechanics('chrono')
     assert w.mechanics_backend=='cpu'
@@ -111,7 +111,7 @@ def test_native_voxel_requires_actual_compound_api_and_does_not_proxy(monkeypatc
 
 def test_native_sphere_collision_is_explicitly_enabled(monkeypatch):
     monkeypatch.setitem(sys.modules, 'pychrono', fake_chrono())
-    w=World();w.add_body(Body('sphere',[3,3,3],radius=.1))
+    w=World(mechanics='cpu');w.add_body(Body('sphere',[3,3,3],radius=.1))
     w.use_native_mechanics('chrono')
     assert w._native_runtime.backend.map['sphere'].collision_enabled
     assert 'sphere' not in w._native_runtime.backend.compound_box_counts

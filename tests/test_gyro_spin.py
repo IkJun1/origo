@@ -1,4 +1,5 @@
 """Free asymmetric rigid solids obey Euler gyroscope equation in world frame."""
+# CPU baseline file: CPU rigid integrator exactness; Chrono counterparts are the tests/test_k0*_chrono_*.py files.
 import numpy as np
 import pytest
 from systema.world import World
@@ -8,7 +9,7 @@ from systema.coupling import CoupledSimulator
 
 
 def free_asymmetric():
-    w=World(103)
+    w=World(103,mechanics='cpu')
     w.mechanics.gravity[:]=0
     w.mechanics.ground_z=-100
     shape=VoxelSolid.block((.5,.3,.2),.1,'wood')
@@ -49,7 +50,7 @@ def test_free_torque_rotation_is_reproducible_across_checkpoint_restart():
 
 
 def test_spherical_body_retains_constant_world_spin_without_torque():
-    w=World(11);w.mechanics.gravity[:]=0;w.mechanics.ground_z=-100
+    w=World(11,mechanics='cpu');w.mechanics.gravity[:]=0;w.mechanics.ground_z=-100
     b=w.add_body(Body('sphere',(64,64,10.),mass=2.,radius=.2))
     b.angular_velocity[:]=[1.2,2.3,3.4]
     before=b.angular_velocity.copy()

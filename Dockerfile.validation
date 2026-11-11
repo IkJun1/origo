@@ -5,6 +5,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git nodejs \
     && rm -rf /var/lib/apt/lists/*
 
+# No Chrono in this image: World runs the CPU baseline explicitly (SYSTEMA_MECHANICS).
+ENV SYSTEMA_MECHANICS=cpu
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
@@ -29,6 +31,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN micromamba install -y -n base -c conda-forge -c projectchrono python=3.12 pychrono=10.0.0 cxx-compiler pip \
     && micromamba clean --all --yes
+ENV SYSTEMA_MECHANICS=chrono
 WORKDIR /app
 COPY --from=reference /app /app
 RUN micromamba run -n base python -m pip install --no-cache-dir -e '.[test,visualize]' \

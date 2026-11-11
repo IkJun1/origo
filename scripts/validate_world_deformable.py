@@ -18,7 +18,7 @@ def run():
     velocity=np.array([.003,-.002,.001])
     solid.set_initial_state(velocity_m_s=velocity)
     origin=np.array([64.,64.,2.])
-    world=World(19)
+    world=World(19,mechanics='cpu')   # CPU explicit deformable owner (F1); Chrono FEA: K3-fea
     world.add_deformable('elastic_test',solid,origin)
     initial_mass=float(solid.node_mass_kg.sum())
     initial_energy=solid.total_energy_j

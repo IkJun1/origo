@@ -1,4 +1,5 @@
 import numpy as np
+# CPU baseline file: CPU deformable surface and paired impulse; Chrono counterparts are the tests/test_k0*_chrono_*.py files.
 import pytest
 from systema.dynamic_fem import DynamicTetSolid
 from systema.fem import TetModel
@@ -21,7 +22,7 @@ def test_deformed_surface_impulse_momentum_and_rejection():
 
 
 def test_world_rejects_stale_deformable_surface_revision():
-    world=World()
+    world=World(mechanics='cpu')
     solid=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
     origin=np.array([64.,64.,1.])
     world.add_deformable('beam',solid,origin)
@@ -127,7 +128,7 @@ def test_surface_is_cached_per_revision_and_immutable():
 
 
 def test_world_surface_follows_revision_and_survives_rigid_rollback(monkeypatch):
-    world=World()
+    world=World(mechanics='cpu')
     solid=free_cube()
     solid.set_initial_state(velocity_m_s=[.01,0,0])
     origin=np.array([64.,64.,1.])
@@ -158,7 +159,7 @@ def test_world_surface_follows_revision_and_survives_rigid_rollback(monkeypatch)
 def test_triangle_rays_hit_the_current_revision_exactly():
     solid=free_cube()
     origin=np.array([64.,64.,1.])
-    world=World()
+    world=World(mechanics='cpu')
     world.add_deformable('block',solid,origin)
     eye=np.array([64.05,63.,1.05])
     ray=np.array([[0.,1.,0.]])
@@ -174,7 +175,7 @@ def test_triangle_rays_hit_the_current_revision_exactly():
 
 
 def test_camera_and_body_sensor_render_the_deformable_surface():
-    world=World()
+    world=World(mechanics='cpu')
     solid=free_cube()
     world.add_deformable('block',solid,[64.,64.,1.])
     world.add_body(Body('eye',(64.05,62.,1.05),radius=.05))

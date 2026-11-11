@@ -143,7 +143,7 @@ def _pose_fingerprint(world):
 
 def _environment_fingerprint(world):
     m = world.mechanics
-    return (tuple(m.gravity), float(m.ground_z), m.ground_material,
+    return (tuple(m.gravity), float(m.ground_z), m.ground_material, id(world.terrain),
             tuple((j.a,j.b,float(j.length),float(j.stiffness),float(j.damping))
                   for j in m.joints),
             tuple(repr(g.to_dict()) for g in m.grasps),

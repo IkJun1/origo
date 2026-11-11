@@ -5,7 +5,7 @@ from systema.world import World
 from systema.mechanics import Body
 from systema.coupling import CoupledSimulator
 
-w=World(78);w.mechanics.gravity[:]=0.
+w=World(78,mechanics='cpu');w.mechanics.gravity[:]=0.   # ballistic CCD is a CPU-only path
 w.mechanics.ground_z=-100.
 w.add_body(Body('fast',(64,64,2),velocity=(100,0,0),radius=.1))
 w.add_body(Body('wall',(65,64,2),radius=.1,static=True))

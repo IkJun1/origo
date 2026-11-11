@@ -38,7 +38,7 @@ class ContractBackend:
 
 
 def world_with_sphere():
-    w=World();w.mechanics.gravity=v3();w.mechanics.ground_z=-50
+    w=World(mechanics='cpu');w.mechanics.gravity=v3();w.mechanics.ground_z=-50
     b=w.add_body(Body('a',[3,3,3],velocity=v3(.5,0,0),mass=2))
     return w,b
 
@@ -84,7 +84,7 @@ def test_native_body_add_delete_and_physical_state_edit_rebuild_backend():
 
 
 def test_native_topology_splits_rebuild_without_stale_body_ids():
-    w=World();w.mechanics.gravity=v3();w.mechanics.ground_z=-50
+    w=World(mechanics='cpu');w.mechanics.gravity=v3();w.mechanics.ground_z=-50
     cells=np.ones((5,1,1),bool);cells[2,0,0]=False
     solid=VoxelSolid(cells,.1,v3(-.25,-.05,-.05),'wood')
     w.add_body(Body('beam',[3,3,3],velocity=v3(.2,0,0),material='wood'),solid)
@@ -102,12 +102,12 @@ def test_native_topology_splits_rebuild_without_stale_body_ids():
 
 
 def test_reject_unsupported_voxel_and_joint_without_sphere_fallback():
-    w=World();w.add_body(Body('cube',[3,3,3],material='wood'),VoxelSolid.block([.2,.2,.2],.1,'wood'))
+    w=World(mechanics='cpu');w.add_body(Body('cube',[3,3,3],material='wood'),VoxelSolid.block([.2,.2,.2],.1,'wood'))
     factory=lambda world: type('NoVoxelBackend',(ContractBackend,),{'supports_voxels':False})(world)
     with pytest.raises(MissingBackend,match='voxel'):
         w.use_native_mechanics(factory=factory)
     assert w.mechanics_backend=='cpu'
-    w=World();w.add_body(Body('a',[3,3,3]));w.add_body(Body('b',[4,3,3]))
+    w=World(mechanics='cpu');w.add_body(Body('a',[3,3,3]));w.add_body(Body('b',[4,3,3]))
     w.mechanics.joint(DistanceJoint('a','b',1))
     with pytest.raises(MissingBackend,match='joints'):
         w.use_native_mechanics(factory=ContractBackend)
@@ -172,7 +172,7 @@ def test_native_registration_rejects_world_edit_during_transaction():
 
 
 def test_default_chrono_requires_package_for_voxel(monkeypatch):
-    w=World();w.add_body(Body('cube',[3,3,3],material='wood'),VoxelSolid.block([.2,.2,.2],.1,'wood'))
+    w=World(mechanics='cpu');w.add_body(Body('cube',[3,3,3],material='wood'),VoxelSolid.block([.2,.2,.2],.1,'wood'))
     import sys
     monkeypatch.setitem(sys.modules,'pychrono',None)
     with pytest.raises(MissingBackend,match='PyChrono'):
@@ -181,7 +181,7 @@ def test_default_chrono_requires_package_for_voxel(monkeypatch):
 
 
 def test_native_step_refuses_stale_voxel_geometry_before_touching_the_engine():
-    w=World();w.mechanics.gravity=v3();built=[]
+    w=World(mechanics='cpu');w.mechanics.gravity=v3();built=[]
     solid=VoxelSolid.block((.3,.1,.1),.1,'granite')
     b=w.add_body(Body('plank',[3,3,3],material='granite'),solid)
     def factory(world):

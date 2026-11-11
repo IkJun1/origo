@@ -1,4 +1,5 @@
 """Analytic pair and flat-ground sphere time of impact prevent tunneling."""
+# CPU baseline file: CPU-only ballistic CCD; Chrono counterparts are the tests/test_k0*_chrono_*.py files.
 import copy
 import numpy as np
 import pytest
@@ -71,7 +72,7 @@ def test_unsupported_voxel_joints_or_external_force_fail_without_mutation():
 
 
 def test_world_candidate_step_keeps_old_state_and_selects_swept_events():
-    w=World()
+    w=World(mechanics='cpu')
     w.mechanics.ground_z=-100.
     w.mechanics.gravity[:]=0.
     w.add_body(Body('projectile',(64,64,2),velocity=(100,0,0),radius=.1))

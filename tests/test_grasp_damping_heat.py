@@ -112,6 +112,7 @@ def test_double_heat_application_fails_without_modifying_checkpoint():
 
 def test_cold_restart_and_two_more_steps_reproduce_exact_thermal_history():
     sim=pair()
+    sim.world.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     initial=sim.to_dict()
     a=sim.transactional_step(.001,mechanics_substeps=2)
     assert sim.to_dict()==initial

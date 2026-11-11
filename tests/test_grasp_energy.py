@@ -70,6 +70,7 @@ def test_automatic_constraint_break_accounts_remaining_spring_energy():
 
 def test_energy_ledger_is_identical_after_serialized_restart():
     w=pair()
+    w.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     w.step_mechanics(.01,substeps=4)
     sim=CoupledSimulator(w)
     data=sim.to_dict()

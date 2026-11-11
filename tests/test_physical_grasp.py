@@ -73,6 +73,7 @@ def test_distant_remote_grasp_and_imaginary_anchors_rejected():
 
 def test_constraint_survives_world_serialization_and_replay():
     w,a,b=setup_pair();attach_pair(w)
+    w.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     sim=CoupledSimulator(w)
     sim.world.mechanics.bodies['tool'].velocity[1]=.1
     original=sim.to_dict()
@@ -108,6 +109,7 @@ def test_removing_body_cleans_up_grasp_and_no_ghost_springs():
 
 def test_grasp_reference_requires_sufficient_substeps_without_mutating():
     w,a,b=setup_pair()
+    w.use_native_mechanics('cpu')   # CPU baseline: its explicit-spring substep refusal (Chrono substeps itself)
     w.attach_grasp('actor','tool',actor_anchor_local=(0,.2,0),
                    target_anchor_local=(0,-.15,0),stiffness_n_m=1e4,
                    damping_n_s_m=50,maximum_force_n=200,release_force_n=300)

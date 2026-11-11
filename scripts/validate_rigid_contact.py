@@ -23,7 +23,7 @@ def check(name, value, limit, **extra):
 
 
 def empty_world(gravity=True):
-    world = World(1)
+    world = World(1, mechanics='cpu')
     world.mechanics.ground_z = -1000.
     if not gravity:
         world.mechanics.gravity[:] = 0.
@@ -190,7 +190,7 @@ def collisions():
 def spin():
     errors = []
     for dt in (8e-4, 4e-4, 2e-4):
-        world = World(103)
+        world = World(103, mechanics='cpu')
         world.mechanics.gravity[:] = 0.
         world.mechanics.ground_z = -100.
         body = world.add_body(Body('spinning', (64., 64., 10.), material='wood'), VoxelSolid.block((.5, .3, .2), .1, 'wood'))
@@ -215,15 +215,15 @@ def positive_gain(world, steps, dt=1e-3):
 
 def diagnostics():
     out = []
-    world = World(1)
+    world = World(1, mechanics='cpu')
     world.mechanics.ground_z = 0.
     world.add_body(Body('ball', (64., 64., 50.)))
     out.append(check('free fall positive energy gain', positive_gain(world, 1000), 1e-5))
-    world = World(1)
+    world = World(1, mechanics='cpu')
     world.mechanics.ground_z = 0.
     world.add_body(Body('ball', (64., 64., 1.), material='iron'))
     out.append(check('bouncing sphere positive energy gain', positive_gain(world, 2000), 1e-5))
-    world = World(1)
+    world = World(1, mechanics='cpu')
     world.mechanics.ground_z = 0.
     world.add_body(Body('box', (64., 64., .1), material='oak'), VoxelSolid.block((.2,)*3, .1, 'oak'))
     out.append(check('resting box positive energy gain', positive_gain(world, 1000), 1e-5))
@@ -235,7 +235,7 @@ def diagnostics():
                               material='oak'), VoxelSolid.block((.2,)*3, .1, 'oak'))
     box.orientation[:] = [math.cos(theta/2), 0., math.sin(theta/2), 0.]
     out.append(check('incline slide positive energy gain', positive_gain(world, 1000), 1e-5))
-    world = World(1)
+    world = World(1, mechanics='cpu')
     world.mechanics.ground_z = 0.
     box = world.add_body(Body('box', (64., 64., .05), material='oak'), VoxelSolid.block((.2,)*3, .1, 'oak'))
     world.mechanics.step(1e-3)
@@ -243,7 +243,7 @@ def diagnostics():
     out += [check('spawned overlap reported (0.05 - penetration)', .05 - report['max_penetration_m'], 0.),
             check('spawned overlap energy reported (0.99 mg d - gain)',
                   .99*box.mass*G*(.05 - 1e-5) - report['energy_gain_j'], 0.)]
-    world = World(1)
+    world = World(1, mechanics='cpu')
     ball = world.add_body(Body('ball', (64., 64., 5.)))
     ball.force[0] = math.nan
     before = world.mechanics.to_dict()

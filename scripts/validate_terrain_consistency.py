@@ -22,7 +22,7 @@ def check(name, value, limit, **extra):
 
 
 def steep_world():
-    world = World(7)
+    world = World(7, mechanics='cpu')   # W1 checks the CPU terrain readers exactly; Chrono: K2-terrain
     world.enable_terrain(cell_m=16., amplitude_m=6.)      # slopes above 0.38 exist (granite)
     return world
 

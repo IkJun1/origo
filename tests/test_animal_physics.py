@@ -58,6 +58,7 @@ def test_impact_updates_reduced_tissue_and_blood_state():
 
 def test_animal_snapshot_and_candidate_replay_match():
     sim=make_sim()
+    sim.world.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     sim.set_physical_animal_goal('deer-1',(72,65))
     for _ in range(10):sim.step(.02)
     restored=CoupledSimulator.from_dict(sim.to_dict())

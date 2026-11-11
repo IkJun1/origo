@@ -128,6 +128,7 @@ def test_missing_field_invalid_world_origin_and_duplicate_registration():
 
 def test_snapshot_reload_then_future_steps_match_without_duplicate_heat():
     sim=scene(body_share=.25,grid_share=.5)
+    sim.world.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     before=sim.to_dict()
     candidate=sim.transactional_step(.01,mechanics_substeps=1)
     assert sim.to_dict()==before

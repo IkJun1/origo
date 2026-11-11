@@ -103,6 +103,10 @@ def test_failed_fem_solve_and_wrong_mesh_preserve_world():
 def test_chunk_boundary_world_translation_keeps_local_loads_consistent():
     reference,model,fixed=scene()
     translated,_,_=scene()
+    # CPU baseline: exact (1e-9 N) translation invariance; on Chrono, Bullet's ~1e-7 m contact distances
+    # move these loads by ~1e-4 relative for a 64 m shift (DEV_MEMORY).
+    for sim in (reference,translated):
+        sim.world.use_native_mechanics('cpu')
     for body in translated.world.mechanics.bodies.values():
         body.position[0]+=64.
     for candidate in (reference,translated):

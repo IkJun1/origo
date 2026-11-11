@@ -9,7 +9,7 @@ from systema.stage_diagnostics import CouplingStageError, capture_stage_metrics
 
 
 def test_trace_has_named_stages_and_finite_distinct_owners():
-    sim=CoupledSimulator(World())
+    sim=CoupledSimulator(World(mechanics='cpu'))   # CPU baseline: exact stage list (Chrono adds native_preflight)
     sim.water=SurfaceWater.flat(2,2,dx=1.)
     sim.water.depth[0,0]=.1
     sim.enable_stage_trace(max_entries=32,capture_replay=True)

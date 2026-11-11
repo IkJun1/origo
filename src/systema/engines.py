@@ -271,6 +271,9 @@ class ChronoCompoundBodies:
         overlap) and all bodies wake; swap per region and ramp the surface if that matters.
         """
         surface=dynamic_surface_heights(terrain)
+        if not footprint:                 # an empty scene has no ground to keep in step
+            self._surface=[a.copy() for a in surface]
+            return False
         if not surface_moved(self._surface,surface,tolerance_m):
             return False
         self.terrain_patch=build_terrain_mesh_patch(terrain,footprint)

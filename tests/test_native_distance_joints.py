@@ -26,7 +26,7 @@ class LinkSystem(SystemStub):
 def make_world(monkeypatch):
     api=fake_chrono();api.ChSystemSMC=LinkSystem;api.ChLinkTSDA=FakeTSDA
     monkeypatch.setitem(sys.modules,'pychrono',api)
-    w=World();w.mechanics.gravity=v3()
+    w=World(mechanics='cpu');w.mechanics.gravity=v3()
     w.add_body(Body('a',v3(3,3,3),mass=2))
     w.add_body(Body('b',v3(4.5,3,3),mass=3))
     return w

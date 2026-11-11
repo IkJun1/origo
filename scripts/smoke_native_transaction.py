@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual PyChrono copy-on-write native integration with a 3D terrain patch."""
+"""Actual PyChrono copy-on-write coupled steps on terrain; candidates continue the shared engine."""
 import json
 import numpy as np
 from systema.world import World
@@ -18,11 +18,11 @@ old_step_count=world._native_runtime.step_count
 candidate=sim.transactional_step(.02,mechanics_substeps=2,
                                   native_contact_mode='observe_only')
 assert sim.to_dict()==before, 'original native-backed simulation was modified'
-assert world._native_runtime.step_count==old_step_count
+assert candidate.world._native_runtime is world._native_runtime   # the engine continues (sleep, contacts)
+assert world._native_runtime.step_count==old_step_count+1
 assert candidate.world.mechanics_backend=='chrono'
 assert candidate.world.time==.02
 assert candidate.world.mechanics.bodies['ball'].position[2]<body.position[2]
-assert candidate.world._native_runtime.step_count==1
 new=candidate.transactional_step(.02,native_contact_mode='observe_only')
 assert new.world.time==.04
 assert candidate.world.time==.02
@@ -33,4 +33,4 @@ print(json.dumps(dict(success=True,backend='installed PyChrono',
                       original_height=float(body.position[2]),
                       candidate_height=float(candidate.world.mechanics.bodies['ball'].position[2]),
                       second_candidate_height=float(new.world.mechanics.bodies['ball'].position[2]),
-                      caveat='Native solver recreated; warm-start state not bitwise copied'),indent=2))
+                      caveat='Candidate shares the Chrono runtime; stepping a discarded original rebuilds it'),indent=2))

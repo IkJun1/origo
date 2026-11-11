@@ -30,8 +30,9 @@ class PrototypeTimeline:
         if type(max_actions) is not int or not 1<=max_actions<=10000:
             raise ValueError('timeline action budget is invalid')
         self.sim=create_living_prototype() if sim is None else sim
-        if self.sim.world._native_runtime is not None:
-            raise RuntimeError('timeline supports CPU state only')
+        native=self.sim.world._native_runtime
+        if native is not None and not getattr(native,'_default_chrono',False):
+            raise RuntimeError('timeline supports CPU and default Chrono state only')
         self.initial=copy.deepcopy(self.sim.to_dict())
         self.initial_hash=fingerprint(self.initial)
         self.history=[]

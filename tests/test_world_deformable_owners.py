@@ -1,6 +1,7 @@
 """F1: world-level single-owner deformable registration, stepping and replay.
 
-The world does not yet collide a deforming tetra mesh against its rigid bodies.
+CPU baseline file: the CPU explicit deformable owner has no rigid contact; on Chrono the same owner is
+integrated by Chrono FEA with automatic contact (tests/test_k03_chrono_fea.py).
 """
 import copy
 import json
@@ -20,7 +21,7 @@ def solid():
 
 
 def test_deformable_is_the_sole_mass_and_elasticity_owner():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=world.add_deformable('beam',solid(),[64,64,1])
     assert 'beam' not in world.mechanics.bodies
     assert 'beam' not in world.geometry
@@ -33,14 +34,14 @@ def test_deformable_is_the_sole_mass_and_elasticity_owner():
         world.add_deformable('beam',solid(),[64,64,1])
     with pytest.raises(ValueError,match='same deformable solver'):
         world.add_deformable('another_beam',elastic,[65,64,1])
-    other=World()
+    other=World(mechanics='cpu')
     other.add_body(Body('block',(64.,64.,1.)))
     with pytest.raises(ValueError,match='already owned'):
         other.add_deformable('block',solid(),[64,64,1.])
 
 
 def test_deformable_only_world_advances_time_and_persistent_node_shape():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=solid()
     elastic.apply_surface_impulse([.1,.05,.05],[0,0,.0001])
     world.add_deformable('beam',elastic,[64,64,1],material='rubber')
@@ -56,7 +57,7 @@ def test_deformable_only_world_advances_time_and_persistent_node_shape():
 
 
 def test_world_snapshot_replay_and_coupled_snapshot_preserve_sole_owner():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=solid()
     elastic.apply_surface_impulse([.1,.05,.05],[0,0,.0001])
     world.add_deformable('beam',elastic,[64,64,1])
@@ -73,7 +74,7 @@ def test_world_snapshot_replay_and_coupled_snapshot_preserve_sole_owner():
 
 
 def test_mixed_independent_rigid_and_deformable_step_keeps_id_isolation():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=solid()
     elastic.apply_surface_impulse([.1,.05,.05],[0,0,.0001])
     world.add_deformable('beam',elastic,[64,64,2],material='rubber')
@@ -87,7 +88,7 @@ def test_mixed_independent_rigid_and_deformable_step_keeps_id_isolation():
 
 
 def test_invalid_deformable_candidate_leaves_world_time_and_rigid_unchanged():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=solid()
     elastic.apply_surface_impulse([.1,.05,.05],[0,0,50.])
     world.add_deformable('beam',elastic,[64,64,1],material='rubber')
@@ -103,7 +104,7 @@ def test_invalid_deformable_candidate_leaves_world_time_and_rigid_unchanged():
 
 @pytest.mark.parametrize('clock', ['fast', 'calendar'])
 def test_active_deformable_cannot_be_silently_frozen_by_background_clock(clock):
-    world=World()
+    world=World(mechanics='cpu')
     world.add_deformable('beam',solid(),[64,64,1])
     old=world.to_dict()
     with pytest.raises(ValueError):
@@ -113,10 +114,10 @@ def test_active_deformable_cannot_be_silently_frozen_by_background_clock(clock):
 
 
 def test_duplicate_physics_owner_in_snapshot_is_rejected():
-    world=World()
+    world=World(mechanics='cpu')
     world.add_deformable('beam',solid(),[64,64,1])
     data=copy.deepcopy(world.to_dict())
-    other=World()
+    other=World(mechanics='cpu')
     other.add_body(Body('beam',(64.,64.,1.)))
     data['mechanics']=other.to_dict()['mechanics']
     with pytest.raises(ValueError,match='already owned'):
@@ -124,7 +125,7 @@ def test_duplicate_physics_owner_in_snapshot_is_rejected():
 
 
 def test_invalid_origin_and_direct_mechanics_bypass_are_detected():
-    world=World()
+    world=World(mechanics='cpu')
     for origin in ([np.nan,64.,1.],[64.,64.],[-1.,64.,1.]):
         with pytest.raises(ValueError):
             world.add_deformable('beam',solid(),origin)
@@ -137,7 +138,7 @@ def test_invalid_origin_and_direct_mechanics_bypass_are_detected():
 
 
 def test_native_backend_rejected_before_factory_side_effects():
-    world=World()
+    world=World(mechanics='cpu')
     world.add_deformable('beam',solid(),[64,64,1])
     calls=[]
     before=world.to_dict()
@@ -149,7 +150,7 @@ def test_native_backend_rejected_before_factory_side_effects():
 
 
 def test_partial_rigid_solver_failure_rolls_back_all_world_mechanics(monkeypatch):
-    world=World()
+    world=World(mechanics='cpu')
     elastic=solid()
     world.add_deformable('beam',elastic,[64,64,1])
     body=world.add_body(Body('ball',(65.,64.,3.),velocity=(1,0,0)))
@@ -176,7 +177,7 @@ def test_partial_rigid_solver_failure_rolls_back_all_world_mechanics(monkeypatch
 
 
 def test_explicit_paired_impulse_preserves_total_linear_momentum():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
     world.add_deformable('beam',elastic,[64.,64.,1.])
     point=np.array([64.,64.,1.]) + elastic.mesh.xyz[0]
@@ -192,7 +193,7 @@ def test_explicit_paired_impulse_preserves_total_linear_momentum():
 
 
 def test_invalid_paired_impulse_does_not_mutate_owners():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
     world.add_deformable('beam',elastic,[64.,64.,1.])
     rigid=world.add_body(Body('tool',(64.05,64.05,1.05),mass=2.))
@@ -206,7 +207,7 @@ def test_invalid_paired_impulse_does_not_mutate_owners():
 
 
 def test_off_center_paired_impulse_conserves_total_angular_momentum():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
     origin=np.array([64.,64.,1.])
     world.add_deformable('beam',elastic,origin)
@@ -227,7 +228,7 @@ def test_off_center_paired_impulse_conserves_total_angular_momentum():
 
 
 def test_off_center_impulse_overflow_rejected_without_mutation():
-    world=World()
+    world=World(mechanics='cpu')
     elastic=DynamicTetSolid(TetModel.cube(1,1,1,.1),1e6,.2,1000.)
     world.add_deformable('beam',elastic,[64,64,1])
     point=np.array([64,64,1])+elastic.mesh.xyz[0]

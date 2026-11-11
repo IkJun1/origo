@@ -1,4 +1,5 @@
 """Recorded contact vectors agree with actual CPU momentum changes."""
+# CPU baseline file: CPU per-substep contact records; Chrono counterparts are the tests/test_k0*_chrono_*.py files.
 import numpy as np
 import pytest
 
@@ -9,7 +10,7 @@ from systema.world import World
 
 @pytest.mark.parametrize('voxel,terrain', [(False,False),(True,False),(False,True),(True,True)])
 def test_ground_vector_includes_friction_and_full_substep_interval(voxel,terrain):
-    world=World()
+    world=World(mechanics='cpu')
     world.mechanics.gravity[:]=0.
     if terrain:
         world.enable_terrain(amplitude_m=0.)
@@ -30,7 +31,7 @@ def test_ground_vector_includes_friction_and_full_substep_interval(voxel,terrain
 
 @pytest.mark.parametrize('voxel', [False,True])
 def test_pair_contact_vector_has_equal_opposite_effects(voxel):
-    world=World()
+    world=World(mechanics='cpu')
     world.mechanics.gravity[:]=0.
     world.mechanics.ground_z=-100.
     a=world.add_body(Body('a',(64.,64.,3.),velocity=(5.,2.,0.),radius=.1),

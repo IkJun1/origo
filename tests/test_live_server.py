@@ -2,6 +2,7 @@
 from http.client import HTTPConnection
 from urllib.request import urlopen
 from urllib.error import HTTPError
+import os
 import json
 import threading
 import pytest
@@ -40,7 +41,7 @@ def test_living_observer_exposes_actual_rgb_and_terrain_map(live_server):
     status,raw=request(port,'GET','/api/state')
     state=json.loads(raw)
     assert status==200 and state['scene']=='living'
-    assert state['backend']=='cpu'
+    assert state['backend']==os.environ.get('SYSTEMA_MECHANICS','chrono')
     assert state['plants'] and state['animals']
     assert state['budgets']['carbon_kg']>0
     status,raw=request(port,'GET','/api/map')

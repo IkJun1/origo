@@ -1,4 +1,5 @@
 """Real executable 3D living-world prototype and reproducible artifact checks."""
+import os
 import json
 import numpy as np
 import pytest
@@ -14,7 +15,7 @@ def test_default_prototype_has_one_physically_consistent_living_world():
     sim=create_living_prototype(22)
     world=sim.world
     assert world.terrain is not None
-    assert world.mechanics_backend=='cpu'
+    assert world.mechanics_backend==os.environ.get('SYSTEMA_MECHANICS','chrono')   # the default engine (K02)
     assert sim.water is not None and sim.soil_water is not None
     assert sim.local_plants is not None and sim.hydrologic_cycle is not None
     assert sim.regional_climate is not None

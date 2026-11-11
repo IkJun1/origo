@@ -46,7 +46,7 @@ ZIP에는 로컬 경로·예외 메시지가 들어갈 수 있으니 공유 전�
 | `native` | reference + Cantera, Newton, Warp 1.17.0 |
 | `chrono` | micromamba Python 3.12 + Chrono 10.0.0, Cantera, Newton, Warp 1.17.0 |
 
-이미지 빌드에만 네트워크가 필요하고, 검증 컨테이너는 `--network none`으로 실행한다.
+`reference`·`native` 이미지에는 Chrono가 없어 `SYSTEMA_MECHANICS=cpu`로 CPU 기준선을 돌린다(`chrono` 이미지는 `chrono`). pip 기반 GitHub Actions(`ci.yml`)도 `cpu`다. 이미지 빌드에만 네트워크가 필요하고, 검증 컨테이너는 `--network none`으로 실행한다.
 
 ```bash
 docker build -f Dockerfile.validation --target chrono -t systema-validation:chrono-py312 .

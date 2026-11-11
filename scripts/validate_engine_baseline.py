@@ -24,7 +24,7 @@ def check(name, value, limit, **extra):
 
 
 def world(engine, ground='soil', tilt_deg=0.):
-    w = World(3)
+    w = World(3, mechanics='cpu')     # run() selects Chrono explicitly for the native side
     w.mechanics.ground_z = 0.
     w.mechanics.ground_material = ground
     theta = math.radians(tilt_deg)

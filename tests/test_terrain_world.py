@@ -85,7 +85,7 @@ def test_voxel_contact_uses_occupied_cubes_not_bounding_sphere():
 
 
 def test_ground_legacy_default_unchanged_and_native_terrain_fails_closed():
-    w=World(3)
+    w=World(3,mechanics='cpu')
     assert w.surface_at(1.,2.).height_m==0.
     assert w.mechanics.terrain_sampler is None
     w.enable_terrain()

@@ -7,7 +7,7 @@ from systema.native_terrain import build_terrain_mesh_patch
 
 
 def test_native_patch_bounded_deterministic_and_tracks_material():
-    w=World(23);terrain=w.enable_terrain(cell_m=16,amplitude_m=3.)
+    w=World(23,mechanics='cpu');terrain=w.enable_terrain(cell_m=16,amplitude_m=3.)
     b=Body('a',[100,100,2.],radius=.2)
     first=build_terrain_mesh_patch(terrain,[b],spacing_m=1.,margin_m=6)
     second=build_terrain_mesh_patch(terrain,[b],spacing_m=1.,margin_m=6)
@@ -25,7 +25,7 @@ def test_native_patch_bounded_deterministic_and_tracks_material():
 
 
 def test_large_or_invalid_terrain_patch_fails_before_native_allocation():
-    w=World(31);w.enable_terrain()
+    w=World(31,mechanics='cpu');w.enable_terrain()
     a=Body('a',[2,2,3]);b=Body('b',[1000,1000,3])
     with pytest.raises(ValueError,match='collision vertices'):
         build_terrain_mesh_patch(w.terrain,[a,b])
@@ -37,7 +37,7 @@ def test_large_or_invalid_terrain_patch_fails_before_native_allocation():
 
 def test_native_terrain_requires_declared_capability_and_keeps_cpu_on_failure():
     from systema.engines import MissingBackend
-    w=World(9);w.enable_terrain()
+    w=World(9,mechanics='cpu');w.enable_terrain()
     w.add_body(Body('ball',[4,4,3]))
     class Incomplete:
         def step(self,*args,**kwargs):pass

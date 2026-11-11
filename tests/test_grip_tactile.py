@@ -55,7 +55,9 @@ def test_tactile_invalid_sensor_value_cannot_escape_encoding():
 
 def test_feedback_agent_is_an_actual_separate_process_and_can_carry_tool():
     script=Path(__file__).resolve().parents[1]/'examples'/'agent_grip_feedback.py'
-    record=run_gripper_demo(steps=20,dt=.01,agent_script=script)
+    # 30 steps, not 20: at 0.2 s the tool's recoil off the soft actor crosses zero on both engines
+    # (CPU +4.3 mm, Chrono slightly negative); at 0.3 s CPU carries it 71.6 mm and Chrono 68.1 mm.
+    record=run_gripper_demo(steps=30,dt=.01,agent_script=script)
     assert record['passed']
     assert record['max_body_gripper_load_n']>0
     assert record['tool_displacement_m'][1]>1e-4

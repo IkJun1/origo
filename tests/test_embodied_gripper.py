@@ -64,15 +64,18 @@ def test_v4_strict_schema_never_allows_target_world_id_or_surface_force():
 
 
 def test_gripper_acts_through_real_out_of_process_sensory_loop():
-    report=run_gripper_demo(steps=20,dt=.01)
+    # 30 steps, not 20: at 0.2 s the tool's recoil off the soft actor crosses zero on both engines
+    # (CPU +4.3 mm, Chrono slightly negative); at 0.3 s CPU carries it 71.6 mm and Chrono 68.1 mm.
+    report=run_gripper_demo(steps=30,dt=.01)
     assert report['passed']
-    assert report['linked_steps']>=18
+    assert report['linked_steps']>=28
     assert report['tool_displacement_m'][1]>.0001
     assert report['grasped_body_count']==1
 
 
 def test_grasp_snapshot_roundtrip_and_deterministic_replay():
     sim=create_gripper_scene()
+    sim.world.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     port=BodyPort(sim.world,'actor')
     apply_action(port,action())
     before=sim.to_dict()

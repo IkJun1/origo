@@ -54,7 +54,7 @@ def contact_chrono():
 
 def make_world(monkeypatch):
     monkeypatch.setitem(sys.modules,'pychrono',contact_chrono())
-    world=World();world.mechanics.gravity=np.zeros(3)
+    world=World(mechanics='cpu');world.mechanics.gravity=np.zeros(3)
     world.add_body(Body('sphere',[3.,3.,.5],mass=1.,radius=.1))
     world.use_native_mechanics('chrono')
     return world
@@ -81,14 +81,14 @@ def test_pychrono_contact_reporter_snapshots_the_last_substep_unless_asked_for_a
     assert world._native_runtime.backend.contact_container.calls==3
 
 
-def test_native_contact_observation_transient_and_snapshot_requires_reenabling(monkeypatch):
+def test_native_contact_observation_transient_and_snapshot_restores_the_default_engine(monkeypatch):
     world=make_world(monkeypatch)
     world.step_mechanics(.01)
     saved=world.to_dict()
-    assert 'contact_observations' not in str(saved)
+    assert 'contact_observations' not in str(saved) and saved['mechanics_engine']=='chrono'
     restored=World.from_dict(saved)
     assert restored.native_contact_observations()==()
-    assert restored.mechanics_backend=='cpu'
+    assert restored.mechanics_backend=='chrono'      # the recorded default engine, rebuilt from World state
 
 
 def test_coupled_native_observe_only_runs_without_wear_or_sound(monkeypatch):
@@ -108,7 +108,7 @@ def test_coupled_native_observe_only_runs_without_wear_or_sound(monkeypatch):
 
 def test_native_observe_only_requires_actual_contact_reporting_before_fields(monkeypatch):
     api=fake_chrono();monkeypatch.setitem(sys.modules,'pychrono',api)
-    world=World();world.add_body(Body('sphere',[3.,3.,.5]))
+    world=World(mechanics='cpu');world.add_body(Body('sphere',[3.,3.,.5]))
     world.use_native_mechanics('chrono')
     sim=CoupledSimulator(world)
     with pytest.raises(RuntimeError,match='observer is unavailable'):

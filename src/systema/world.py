@@ -5,7 +5,7 @@ One global clock, deterministic weather keyed to region/day and seed.
 from __future__ import annotations
 from dataclasses import dataclass,field
 from pathlib import Path
-import hashlib,json,math
+import hashlib,json,math,os
 import copy
 import numpy as np
 from .ecology import Ecology,Animal
@@ -85,7 +85,10 @@ class Region:
         return cls(**d)
 
 class World:
-    def __init__(self,seed=42):
+    def __init__(self,seed=42,*,mechanics=None):
+        """mechanics: 'chrono' (authoritative engine) or 'cpu' (reference baseline). None reads
+        SYSTEMA_MECHANICS and defaults to 'chrono'; a missing Chrono install fails, never falls back.
+        """
         self.seed=int(seed)
         self.time=0.
         self.mechanics=Mechanics()
@@ -108,6 +111,11 @@ class World:
         self._geometry_edit_guards=[]  # external live biomass/geometry owners
         self._native_runtime=None  # opt-in authoritative engine, never serialized
         self.terrain:TerrainHeightfield|None=None  # optional global lazy C1 terrain
+        engine=os.environ.get('SYSTEMA_MECHANICS','chrono') if mechanics is None else mechanics
+        if engine not in ('cpu','chrono'):
+            raise ValueError("mechanics must be 'cpu' or 'chrono' (SYSTEMA_MECHANICS)")
+        if engine=='chrono':
+            self.use_native_mechanics('chrono')
 
     def use_native_mechanics(self, backend='chrono', *, factory=None):
         """Explicitly select an authoritative mechanics engine.
@@ -145,8 +153,6 @@ class World:
 
     def enable_terrain(self, *, cell_m=32., amplitude_m=4., base_height_m=0.):
         """Opt into one continuous terrain for mechanics, water, and regions."""
-        if self._native_runtime is not None:
-            raise RuntimeError('cannot enable terrain while native mechanics are active')
         self.terrain=TerrainHeightfield(self.seed,cell_m,amplitude_m,base_height_m)
         self.mechanics.terrain_sampler=self.terrain.sample
         for (x,y),region in self.regions.items():
@@ -157,8 +163,6 @@ class World:
         if (self.terrain is not None and
             (self.terrain.sediment_layer is not None or self.terrain.snowpack is not None)):
             raise RuntimeError('cannot drop terrain while sediment/snow owns its surface')
-        if self._native_runtime is not None:
-            raise RuntimeError('native terrain disabling must be explicit')
         self.terrain=None
         self.mechanics.terrain_sampler=None
 
@@ -795,6 +799,8 @@ class World:
     def to_dict(self):
         self._check_deformable_ownership()
         data=dict(version=self.model_version,seed=self.seed,time=self.time,
+                    # A custom (test) backend cannot be rebuilt from a snapshot: it restores on the CPU.
+                    mechanics_engine=('chrono' if getattr(self._native_runtime,'_default_chrono',False) else 'cpu'),
                     terrain=None if self.terrain is None else self.terrain.to_dict(),
                     mechanics=self.mechanics.to_dict(),
                     regions=[r.to_dict() for r in self.regions.values()],
@@ -815,7 +821,9 @@ class World:
     @classmethod
     def from_dict(cls,d):
         if d.get('version',1) not in (1,2,3):raise ValueError('unsupported model version')
-        x=cls(d['seed']);x.time=d['time'];x.mechanics=Mechanics.from_dict(d['mechanics'])
+        # Snapshots from before the engine field ran on the CPU (the native runtime was not saved).
+        x=cls(d['seed'],mechanics=d.get('mechanics_engine','cpu'))
+        x.time=d['time'];x.mechanics=Mechanics.from_dict(d['mechanics'])
         if d.get('terrain') is not None:
             x.terrain=TerrainHeightfield.from_dict(d['terrain'])
             if x.terrain.seed!=x.seed:

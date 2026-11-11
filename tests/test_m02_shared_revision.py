@@ -78,7 +78,7 @@ def test_surface_engraving_keeps_body_and_solid_revisions_equal():
 
 
 def test_deformable_boundary_is_shared_by_acoustics_and_observer():
-    world = World(6)
+    world = World(6, mechanics='cpu')   # CPU deformable owner without a contact material
     world.mechanics.ground_z = -100.
     world.add_deformable('wall', DynamicTetSolid(TetModel.cube(2, 2, 2, .1), 1e6, .2, 1000.), [64., 64.9, 0.])
     source, ear = (64.1, 66., .1), (64.1, 64., .1)

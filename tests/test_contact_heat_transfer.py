@@ -139,6 +139,7 @@ def test_same_contact_cannot_be_thermalized_twice():
 
 def test_checkpoint_replay_and_future_step_are_identical():
     sim=ground(.5)
+    sim.world.use_native_mechanics('cpu')  # CPU baseline: exact checkpoint replay (Chrono restarts within K2-rereg/K3-fea limits)
     source=sim.to_dict()
     a=sim.transactional_step(.01,mechanics_substeps=1)
     assert sim.to_dict()==source
