@@ -54,6 +54,8 @@
 - Chrono HHT의 자체 스텝 제어는 월드 좌표(~64 m)에서 수렴 판정이 깨져 스텝당 Newton 38,000회(260 ms)까지 간다 → `SetStepControl(False)`(우리가 스텝을 나눈다). 원점 근처에서는 문제 없음.
 - HHT는 가속도 이력을 들고 있어 (x, v)만으로 재시작하면 2e-6 m 어긋난다 → `DynamicTetSolid.native_acceleration_m_s2`에 저장(다른 상태 변경 시 버림).
 - Chrono에 직교이방성 3D(사면체) 재료 클래스는 없다(쉘·보만 있음). 대신 `ChContinuumElastic.GetStressStrainMatrix()`가 6×6 행렬의 참조라 직접 써 넣을 수 있고, `ChElementTetraCorot_4`가 그 행렬을 쓴다(2026-11-11 실측: D_zz ×10 → 정적 처짐 1/10.7, 정적만 확인). `SetYoungModulus`/`SetPoissonRatio`가 행렬을 다시 계산하므로 그 뒤에 써 넣는다.
+- Chrono 경로(`native_runtime`)는 `VoxelSolid.require_current`를 부르지 않는다 → 형상을 고치고 `refresh_body_geometry` 전에 스텝하면 CPU는 거부하지만 Chrono는 옛 질량·관성으로 새 형상을 돌린다(결함, `test_m02_shared_revision` 시험 측정에서 발견, 미수정).
+- 물체가 하나도 없는 World는 Chrono를 켤 수 없다(지면 판이 물체 범위로 만들어짐, `native ground needs at least one active body`).
 - FEA 시험은 느리다: 접촉하는 granite FEA 블록은 호출 1 ms당 하위 스텝 225회(4.4e-6 s), `tests/test_k03_chrono_fea.py` 약 50 s.
 - pychrono SWIG 재료 포인터(`int(mat.this)`)는 접촉 콜백 안 형상 재료와 일치하지 않는다 → 재료 id를 SMC 재료의 kn 칸(Hertz에서 안 씀)에 실어 보낸다. 빈 Python 접촉 콜백만으로도 SMC 비용이 2배라 교차 쌍이 있는 장면에서만 등록한다. `UseMaterialProperties(False)`로 바꾸면 kn이 실제 강성이 되므로 이 표지를 먼저 치워야 한다.
 
@@ -67,7 +69,8 @@
 
 ## 현재 작업
 
-- 없음. 엔진 후보는 [ARCHITECTURE](ARCHITECTURE.md) '엔진 후보 목록'(분야 개발 시작 시 결정).
+- **계획 A(World 기본을 Chrono로) 시험 측정** (2026-11-11, 커밋 안 한 임시 pytest 플러그인으로 World의 첫 역학 스텝을 Chrono로 전환): 1145개 중 176개 실패(64파일), CPU 기본은 전부 통과. 원인: 빈 장면에서 Chrono 시작 불가 44, 접촉 기록 계약 부재(접촉 목록·소산·중력 일 장부·접촉 열·마모/소리) 44, 잡기 30, 토사·눈 지형 18, 식물 충돌체 17, 변형체 재료 미지정 7, 동물 4, 트랜잭션 복제 3, CCD 1, 아래 결함 1, 회전 반올림(1.6e-12 > 1e-12) 1. 전환 뒤 실제로 Chrono로 스텝을 밟은 시험은 128개(50 통과)뿐이라 실행 시간 비교(3.1 s → 4.3 s)는 대표성이 없다. 사용자 판단 대기.
+- 엔진 후보는 [ARCHITECTURE](ARCHITECTURE.md) '엔진 후보 목록'(분야 개발 시작 시 결정).
 
 ## 다음 물리 작업 (진행표 기준)
 
