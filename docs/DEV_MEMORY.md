@@ -12,6 +12,7 @@
 - **엔진은 분야 개발을 시작할 때 후보 중에서 정한다, 라이선스는 허용·약한 카피레프트 기본** (2026-11-11 사용자 결정, 절차·방침은 ARCHITECTURE '엔진 선정 절차'). 이유: 분야들이 맞물려 있어 결합 조건이 보일 때 고르는 편이 정확하고, Chrono에서 문서에 없던 결함 6개가 연결 실험에서만 드러났다. 저장소는 비공개·우리 코드는 MIT라 GPL 의무는 배포 시에만 생기지만 처음부터 피한다. 허용 대안이 약한 분야는 식물 모델(WOFOST=EUPL, L-Py=CeCILL/GPL).
 - **변형체 엔진은 Chrono FEA로 간다** (2026-11-11 사용자 결정). 이유: 검증된 엔진을 직접 만들지 않는다. 강체–FEA 자동 접촉, 암시적 HHT(같은 정확도에서 28배 빠름). `DynamicTetSolid`은 World의 상태 소유자(스냅샷·revision 표면·카메라)로 남고 Chrono가 적분한다(강체와 같은 구조), CPU 적분은 검증 기준선. 비교 실측: 같은 사면체 메쉬 실측(2026-11-11): ① 정적 끝단 처짐 비율 1.0000(같은 선형 사면체), 1 m 외팔보 주기 25.37 ms로 일치 ② Chrono HHT는 주기당 50스텝(dt 5.1e-4 s)으로 진폭 유지 0.779(우리 0.766), 계산 1.1 s 대 우리 30.8 s(28배). Chrono 기본 암시적 Euler는 진동을 크게 감쇠(0.10)하니 HHT 필수 ③ Chrono는 강체–FEA 접촉이 자동(`ChContactSurfaceMesh`): granite 블록(사면체 192개)에 철구가 튀고(반발 0.947, 목표 0.83 — 보정 필요) 절점이 1.4e-6 m 변형. 다만 dt 1e-5 s에서 모의 1 s당 약 775 s(매 스텝 희소 LU) ④ 우리 명시적 풀이는 granite에서 안정 dt 4.5e-6 s이고 접촉이 없다(직접 만들어야 함). 반면 World 소유권·스냅샷·revision 표면·장부 연결은 이미 있다.
 - **Chrono 접촉은 SMC(Hertz)로 간다** (2026-11-11 사용자 결정). 이유: NSC는 미끄럼 접촉이 μ×미끄럼 속도로 뜨고 재료 강성을 쓰지 않는다. SMC는 미끄럼·반발·접촉 시간이 맞고 10 cm급 물체에서 더 빠르다. 정지 마찰이 없어 sleeping으로 막고, dt는 Hertz 접촉 시간으로 자동 선택한다.
+- **Chrono 접촉 기록은 C++ 누적기로 만든다** (2026-11-11). 이유: 하위 스텝×접촉마다 Python을 부르면 54개 쌓기에서 6.6배(기존 해석)·1.9배(최소 가산)였고, C++ 누적기는 1.11배. 대가: C++17 컴파일러가 의존성(`cxx-compiler`), 처음 쓸 때 약 2 s 빌드. SWIG `system.this`는 `shared_ptr<ChSystemSMC>*`.
 - **주 역학 엔진은 Chrono로 확정** (2026-11-11 사용자 결정). 이유: 검증된 엔진이 있으면 직접 구현하지 않는다. 강체 운동·접촉·관절은 Chrono가 권위 있게 적분하고, CPU 역학은 기준선·원장·롤백용으로 남긴다. 변형체(`DynamicTetSolid` vs Chrono FEA)는 K03 전에 비교 실험 후 결정. Newton은 독립 구형 실험, Cantera는 독립 반응기, preCICE는 모의 계약 수준. 한 강체를 두 엔진이 동시에 적분하지 않는다.
 - **개발 환경은 conda 단일 환경 `environment.yml`** (2026-11-11 사용자 결정). 이유: 주 엔진 Chrono가 conda로만 설치되므로 CPU 레퍼런스와 네이티브 엔진을 한 환경에 둔다. uv는 쓰지 않는다. 잠금 파일(conda-lock/pixi)은 아직 없다.
 - **동적 FEM(`DynamicTetSolid`)은 자기 질량·운동량·탄성에너지의 유일 소유자.** 같은 물체를 `Mechanics`에 중복 등록하지 않는다. 이유: 이중 지출·이중 적분 방지.
@@ -54,6 +55,8 @@
 - Chrono HHT의 자체 스텝 제어는 월드 좌표(~64 m)에서 수렴 판정이 깨져 스텝당 Newton 38,000회(260 ms)까지 간다 → `SetStepControl(False)`(우리가 스텝을 나눈다). 원점 근처에서는 문제 없음.
 - HHT는 가속도 이력을 들고 있어 (x, v)만으로 재시작하면 2e-6 m 어긋난다 → `DynamicTetSolid.native_acceleration_m_s2`에 저장(다른 상태 변경 시 버림).
 - Chrono에 직교이방성 3D(사면체) 재료 클래스는 없다(쉘·보만 있음). 대신 `ChContinuumElastic.GetStressStrainMatrix()`가 6×6 행렬의 참조라 직접 써 넣을 수 있고, `ChElementTetraCorot_4`가 그 행렬을 쓴다(2026-11-11 실측: D_zz ×10 → 정적 처짐 1/10.7, 정적만 확인). `SetYoungModulus`/`SetPoissonRatio`가 행렬을 다시 계산하므로 그 뒤에 써 넣는다.
+- Chrono SMC는 감쇠 때문에 인력이 된 법선 힘을 0으로 자른다 → 겹친 채 힘이 0인 접촉이 있고, 그때 남은 Hertz 탄성 에너지는 운동에너지로 돌아오지 않는다(소산). 접촉 일은 하위 스텝 전후 점 속도 평균으로 적분해야 한다(끝 속도만 쓰면 충돌 일이 10~24% 어긋남). Bullet 상자 접촉 manifold가 하위 스텝마다 바뀌어 탄성 추정이 흔들리므로 쌍별로 음수 잔액을 이월한다.
+- 누적기 `.so`는 소스·Chrono 버전·컴파일러 경로 해시로 캐시된다. 컴파일러를 바꾸면 새로 빌드되고 옛 파일은 남는다(`~/.cache/systema`).
 - FEA 시험은 느리다: 접촉하는 granite FEA 블록은 호출 1 ms당 하위 스텝 225회(4.4e-6 s), `tests/test_k03_chrono_fea.py` 약 50 s.
 - pychrono SWIG 재료 포인터(`int(mat.this)`)는 접촉 콜백 안 형상 재료와 일치하지 않는다 → 재료 id를 SMC 재료의 kn 칸(Hertz에서 안 씀)에 실어 보낸다. 빈 Python 접촉 콜백만으로도 SMC 비용이 2배라 교차 쌍이 있는 장면에서만 등록한다. `UseMaterialProperties(False)`로 바꾸면 kn이 실제 강성이 되므로 이 표지를 먼저 치워야 한다.
 
@@ -61,13 +64,13 @@
 
 - Linux x86_64, Docker 29.9. conda 도구는 `~/.local/bin/micromamba`(셸 초기화 안 함, `MAMBA_ROOT_PREFIX=~/micromamba`). 실행: `micromamba run -n world-simulator python ...`.
 - `world-simulator` 환경에서 Chrono 10.0.0·Cantera 3.2.0·Newton 1.7.0이 로컬로 동작한다. `run_validation.py --profile full` 93개 작업 통과, skipped 0.
-- 전체 pytest 약 80초(실제 Chrono SMC 시험 약 25초 포함), full 검증 약 3분.
+- 전체 pytest 약 130초(실제 Chrono 시험 포함), full 검증 약 3분.
 - pychrono는 버전 메타데이터가 없어 검증 ZIP의 버전이 null이다.
 - 저장소의 `uv.lock`, `.venv/`는 이전 uv 환경의 잔재(미추적). 쓰지 않는다.
 
 ## 현재 작업
 
-- **계획 A 진행 중** (K02 진행표 'World 기본 역학을 Chrono로 전환'). 측정법: 커밋하지 않는 임시 pytest 플러그인이 World의 첫 역학 스텝을 Chrono로 바꾼다(명시적 CPU 선택은 유지). 처음 176/1145 실패 → 연결부 정리 뒤 146/1147. 남은 원인: 접촉 기록 계약 60, 잡기 31, 식물 충돌체 21, 토사·눈 18, 트랜잭션 복제 6, 동물 4, CPU 전용 변형체 시험 4(CPU 솔버 실패 주입·짝 임펄스·비트 단위 재시작), CCD 1, 회전 반올림 1(1.6e-12 > 1e-12). 앞을 막던 원인을 고치면 그 뒤 원인이 드러나 수가 줄지 않을 수 있다(빈 장면 44건 해소 → 실패 30건만 감소). 다음: 접촉 기록 계약.
+- **계획 A 진행 중** (K02 진행표 'World 기본 역학을 Chrono로 전환'). 측정법: 커밋하지 않는 임시 pytest 플러그인이 World의 첫 역학 스텝을 Chrono로 바꾼다(명시적 CPU 선택은 유지). 처음 176/1145 실패 → 연결부 정리 뒤 146/1147. 남은 원인: 접촉 기록 계약 60, 잡기 31, 식물 충돌체 21, 토사·눈 18, 트랜잭션 복제 6, 동물 4, CPU 전용 변형체 시험 4(CPU 솔버 실패 주입·짝 임펄스·비트 단위 재시작), CCD 1, 회전 반올림 1(1.6e-12 > 1e-12). 앞을 막던 원인을 고치면 그 뒤 원인이 드러나 수가 줄지 않을 수 있다(빈 장면 44건 해소 → 실패 30건만 감소). 접촉 기록 계약 끝(K2-rec). 다음: 접촉 기록을 쓰는 단계의 Chrono 거부 해제.
 - 엔진 후보는 [ARCHITECTURE](ARCHITECTURE.md) '엔진 후보 목록'(분야 개발 시작 시 결정).
 
 ## 다음 물리 작업 (진행표 기준)

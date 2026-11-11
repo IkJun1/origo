@@ -14,6 +14,89 @@ from .engine_sync import GeometrySync
 from .engines import ChronoCompoundBodies, MissingBackend, deformable_bounds
 from .units import positive
 from .native_contacts import NativeContactObservation
+from .materials import get_material
+from .mechanics import Contact
+
+GROUND_NAMES = ('', '__systema_ground__')
+
+
+def _point_velocity(state, point):
+    position, velocity, angular_velocity = state
+    return velocity + np.cross(angular_velocity, point - position)
+
+
+def _hertz_modulus(material_a, material_b):
+    a, b = get_material(material_a), get_material(material_b)
+    return 1./((1 - a.poisson**2)/a.young + (1 - b.poisson**2)/b.young)
+
+
+def contact_records(world, sums, start, dt, last_substep, elastic_before, sleeping=frozenset()):
+    """CPU-meaning Contact records from per-call Chrono pair sums (NUMERICS K2-rec).
+
+    ``start`` maps body id to (position, velocity, angular velocity) before the call.
+    Dissipation is minus the contact work sum F.(u_b - u_a)h integrated by Chrono substep, minus
+    the change of Hertz elastic energy (8/15)E*sqrt(R)d^2.5 held in overlaps at the call ends. SMC clamps an attractive normal force to zero, so elastic
+    energy still held when the force vanishes or the pair separates is dissipated, not returned.
+    The elastic estimate jitters as Bullet's contact manifold changes, so a negative balance is
+    carried per pair and netted against later calls; what is left when the pair ends is a
+    numerical gain. Tangential spring energy is not counted.
+    Returns (records, {pair: (elastic J, carry J, point, normal, material_a, material_b)}).
+    """
+    bodies = world.mechanics.bodies
+    records, elastic = [], {}
+
+    def book(key, on_a, impulse, point, normal, approach, material_a, material_b, loss, overlap, substep):
+        loss = max(loss, 0.)
+        world.mechanics.contact_dissipation_j += loss
+        contact = Contact(key[0], key[1], impulse, point, normal, approach, material_a, material_b,
+                          dissipated_energy_j=loss, penetration_m=overlap)
+        world.mechanics._record_contact(contact, on_a, dt, substep)
+        records.append(contact)
+
+    for name_a, name_b, v in sums:
+        if name_a.startswith('deformable:') or name_b.startswith('deformable:'):
+            # shortcut: FEA contacts stay as observations only (CPU never recorded them);
+            # record them when a consumer needs deformable contact work.
+            continue
+        a = None if name_a in GROUND_NAMES else name_a
+        b = None if name_b in GROUND_NAMES else name_b
+        if a is None and b is None:
+            continue
+        weighted = v[14] > 0.
+        on_b = v[0:3].copy()
+        point = v[4:7]/v[14] if weighted else v[15:18]/v[21]
+        normal = v[7:10] if weighted else v[18:21]
+        normal = normal/np.linalg.norm(normal)
+        if a is None:              # CPU keeps the body as `a` and the ground normal pointing into it
+            a, b, on_a = b, None, on_b
+        else:
+            on_a, normal = -on_b, (normal if b is not None else -normal)
+        toward_b = normal if b is not None else -normal
+        u0 = lambda key: np.zeros(3) if key is None else _point_velocity(start[key], point)
+        approach = float((u0(b) - u0(a))@toward_b)
+        work = float(v[22])
+        material_a = world.mechanics.contact_material(bodies[a], point)
+        material_b = (world.mechanics.contact_material(bodies[b], point) if b is not None
+                      else world.surface_at(point[0], point[1]).material)
+        stored = (8/15*_hertz_modulus(material_a, material_b)*float(v[10])
+                  if int(v[12]) == last_substep else 0.)
+        before, carry = elastic_before.get((a, b), (0., 0.))[:2]
+        loss = -work - (stored - before) + carry
+        elastic[(a, b)] = (stored, min(loss, 0.), point, normal, material_a, material_b)
+        book((a, b), on_a, float(v[3]), point, normal, approach, material_a, material_b,
+             loss, float(v[13]), int(v[12]))
+    for key, held in elastic_before.items():
+        if key in elastic:
+            continue
+        if key[0] in sleeping or key[1] in sleeping:
+            elastic[key] = held      # a sleeping body is frozen with its overlap
+        elif key[0] in bodies and (key[1] is None or key[1] in bodies):
+            # Separated at a call boundary while still holding overlap energy (see above).
+            stored, carry, point, normal, material_a, material_b = held
+            if stored + carry < 0:
+                world.mechanics.contact_numerical_gain_j += -(stored + carry)
+            book(key, np.zeros(3), 0., point, normal, 0., material_a, material_b, stored + carry, 0., 0)
+    return records, elastic
 
 
 def _pose_fingerprint(world):
@@ -41,9 +124,10 @@ class NativeMechanicsRuntime:
     Factory receives the World and returns a backend providing ``step(dt,
     loads, substeps)`` and ``states()``. Every result must contain complete
     position, velocity, quaternion and angular velocity for every World body.
-    A bad result is rejected *before* modifying any World body. Native contact
-    observations are retained separately from CPU impact impulses and must not
-    be used for wear/sound without calibration.
+    A bad result is rejected *before* modifying any World body. A step returns
+    CPU-meaning ``Contact`` records built from per-substep backend sums
+    (``contact_records``); end-of-call ``NativeContactObservation`` snapshots
+    are kept separately for observers.
     """
     def __init__(self, world, factory=None):
         self._default_chrono = factory is None
@@ -61,6 +145,7 @@ class NativeMechanicsRuntime:
         self.rebuild_count = 0
         self.step_count = 0
         self.last_contact_observations = ()
+        self._elastic = {}
         self.synchronize(world)
 
     def _check_capabilities(self, world, backend):
@@ -118,7 +203,11 @@ class NativeMechanicsRuntime:
         for key, solid in world.mechanics.voxel_shapes.items():
             solid.require_current(world.mechanics.bodies[key])
         self.synchronize(world,horizon_s=dt)
-        loads = {key: (b.force.copy(), b.torque.copy()) for key,b in world.mechanics.bodies.items()}
+        mechanics = world.mechanics
+        loads = {key: (b.force.copy(), b.torque.copy()) for key,b in mechanics.bodies.items()}
+        start = {key: (b.position.copy(), b.velocity.copy(), b.angular_velocity.copy())
+                 for key,b in mechanics.bodies.items()}
+        energy_before = mechanics._accounted_energy_j()
         try:
             self.backend.step(dt, loads=loads, substeps=int(substeps))
             raw = self.backend.states()
@@ -161,11 +250,26 @@ class NativeMechanicsRuntime:
                     setattr(body,name,value)
                 body.force[:]=0
                 body.torque[:]=0
-            world.mechanics.last_contacts=[]
+            for key, body in mechanics.bodies.items():
+                if body.static:
+                    continue
+                travel = body.position - start[key][0]
+                force, torque = loads[key]
+                mechanics.external_load_work_j += float(
+                    force@travel + torque@(start[key][2] + body.angular_velocity)*(.5*dt))
+                mechanics.gravity_work_j += float(body.mass*(mechanics.gravity@travel))
+            mechanics.last_contacts = []
+            records, self._elastic = contact_records(
+                world, getattr(self.backend, 'contact_sums', ()), start, dt,
+                getattr(self.backend, 'last_substeps', 1) - 1, self._elastic,
+                getattr(self.backend, 'sleeping', frozenset()))
+            mechanics.last_step_diagnostics = dict(
+                max_penetration_m=max((c.penetration_m for c in records), default=0.),
+                energy_gain_j=mechanics._accounted_energy_j() - energy_before)
             self.last_contact_observations=observations
             self.last_pose=_pose_fingerprint(world)
             self.step_count += 1
-            return []  # Keep CPU impulse contacts distinct from native force observations.
+            return records
         except Exception:
             # Native state may have advanced; never reuse it after an error.
             self._invalidate()

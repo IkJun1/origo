@@ -216,6 +216,13 @@ class ChronoCompoundBodies:
         self._reporter=create_reporter(c, lambda *values: None) if container is not None else None
         self.contact_reporting_available=(self._reporter is not None
                                           and callable(getattr(container,'ReportAllContacts',None)))
+        # Per-pair impulse sums over each call (K2-rec). Contract stubs have no native system pointer.
+        self.contact_records=None
+        if hasattr(self.system,'this'):
+            from .chrono_accumulator import ContactAccumulator
+            self.contact_records=ContactAccumulator(self.system)
+        self.contact_sums=()
+        self.sleeping=frozenset()
 
     def _material(self, name):
         material=self.contact_materials.get(name)
@@ -475,16 +482,25 @@ class ChronoCompoundBodies:
                 cb.EmptyAccumulator(idx)
                 cb.AccumulateForce(idx, self.c.ChVector3d(*force), cb.GetPos(), False)
                 cb.AccumulateTorque(idx, self.c.ChVector3d(*torque), False)
+        records=self.contact_records
+        if records is not None:
+            records.clear()
         for step_index in range(substeps):
             self.system.DoStepDynamics(h)
             if self._pair_error is not None:
                 raise RuntimeError('Chrono pair-coefficient callback failed') from self._pair_error
+            if records is not None:
+                records.report(h,step_index)
             if self.report_every_substep or step_index==substeps-1:
                 self._report_contacts(h,step_index,observations)
-        for cb in self.map.values():
+        sleeping=[]
+        for key,cb in self.map.items():
             if getattr(cb,'IsSleeping',lambda:False)():
                 # Chrono keeps the last velocity of a frozen body; it is at rest.
                 cb.SetPosDt(self.c.ChVector3d(0.,0.,0.));cb.SetAngVelParent(self.c.ChVector3d(0.,0.,0.))
+                sleeping.append(key)
+        self.sleeping=frozenset(sleeping)
+        self.contact_sums=tuple(records.fetch()) if records is not None else ()
         self.contact_observations=tuple(observations)
 
     def states(self):

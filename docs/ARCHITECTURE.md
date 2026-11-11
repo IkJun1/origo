@@ -139,7 +139,7 @@ observe(sensor,sim_time)->rgb/audio/tactile   # C에는 정답 없음
 
 ## 외부 엔진 통합 원칙
 
-- 주 역학 엔진은 Chrono 10.x SMC(Hertz 접촉)로 정했다(K02에서 주 경로로 전환 중, [NUMERICS](NUMERICS.md) 1절). Newton 1.7+은 독립 실험용, Cantera는 독립 반응기, preCICE는 모의 계약 수준이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·접촉 관찰·거리 관절까지 연결되어 있고, 네이티브 접촉 반력은 관찰 전용이다(CPU 충격량과 단위가 다름).
+- 주 역학 엔진은 Chrono 10.x SMC(Hertz 접촉)로 정했다(K02에서 주 경로로 전환 중, [NUMERICS](NUMERICS.md) 1절). Newton 1.7+은 독립 실험용, Cantera는 독립 반응기, preCICE는 모의 계약 수준이다. 한 강체를 두 엔진이 동시에 적분하지 않는다. 지금은 Chrono 경로가 구·복셀 등록·거리 관절·접촉 기록까지 연결되어 있다. 접촉 기록은 C++ 누적기(`chrono_accumulator.cpp`, 처음 쓸 때 환경의 Chrono 헤더로 컴파일해 `~/.cache/systema`에 둠)가 하위 스텝마다 접촉 힘과 일을 쌍별로 더하고, `native_runtime.contact_records`가 CPU `Contact`와 같은 의미의 기록과 장부로 바꾼다. 호출 끝 `NativeContactObservation`은 관찰용으로 따로 남는다.
 - 결정된 엔진: 강체·접촉·관절은 Chrono SMC, 변형체는 Chrono FEA(사용자 결정). 원칙: 검증된 엔진이 있으면 물리를 직접 구현하지 않고, 우리는 결합(장부·소유권·시간·센서 경계)을 만든다.
 
 **엔진 선정 절차** (사용자 결정): 후보는 아래 목록에 두고, 각 분야의 개발을 시작할 때 그 분야 엔진을 정한다. 정할 때는 기준을 먼저 적은 작은 연결 실험(상태 읽기·쓰기, 스텝 제어, 정확도, 비용, 이미 정한 엔진과의 결합)으로 확정한다. **라이선스:** MIT·BSD·Apache·공공 영역과 수정 없이 라이브러리로 쓰는 LGPL·MPL은 허용한다. GPL·AGPL·EUPL은 대안이 없을 때만 엔진별 사용자 승인을 받는다.
