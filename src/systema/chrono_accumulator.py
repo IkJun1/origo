@@ -70,7 +70,7 @@ def library():
 
 class ContactAccumulator:
     """One accumulator per Chrono system; `report` once per substep, `fetch` once per call."""
-    WIDTH = 23
+    WIDTH = 29
 
     def __init__(self, system):
         self.lib = library()
@@ -88,7 +88,7 @@ class ContactAccumulator:
             raise RuntimeError('Chrono contact accumulator failed')
 
     def fetch(self):
-        """[(name_a, name_b, values[23])] with Chrono physics-item names ('' = none)."""
+        """[(name_a, name_b, values[29])] with Chrono physics-item names ('' = none)."""
         n = self.lib.acc_size(self.handle)
         values = np.zeros((n, self.WIDTH))
         if n:

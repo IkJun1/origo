@@ -22,11 +22,13 @@ using namespace chrono;
 
 namespace {
 
-// J[3] force-on-B impulse, Jn normal impulse, P[3] point x |Fn|h, N[3] normal x |Fn|h,
-// U5 sum sqrt(R) delta^2.5 at the last reported substep, count, last substep, max overlap,
-// W sum |Fn|h (weight of P and N), unweighted point sum[3], normal sum[3] and report count
-// (for pairs that overlap with zero clamped force), contact work on the pair sum F_B.(u_B-u_A)h.
-constexpr int kValues = 23;
+// 0-2 force-on-B impulse, 3 normal impulse, 4-6 A's surface point x |Fn|h, 7-9 normal x |Fn|h,
+// 10 sum sqrt(R) delta^2.5 at the last reported substep, 11 substeps touched, 12 last substep,
+// 13 max overlap, 14 W = sum |Fn|h, 15-17 unweighted A point sum, 18-20 unweighted normal sum,
+// 21 report count (unweighted sums serve pairs that overlap with zero clamped force),
+// 22 contact work on the pair sum F_B.(u_B-u_A)h, 23-25 B's surface point x |Fn|h,
+// 26-28 unweighted B point sum.
+constexpr int kValues = 29;
 
 struct BodyState {
     ChVector3d x, v, w;
@@ -94,7 +96,8 @@ class Accumulator : public ChContactContainer::ReportContactCallback {
         ChVector3d f = (plane * force) * sign;  // world-frame force on the slot's B
         double fn = force.x() * h;
         double w = std::abs(fn);
-        ChVector3d mid = (pA + pB) * 0.5;
+        const ChVector3d& onA = sign > 0 ? pA : pB;  // each slot side keeps its own surface point
+        const ChVector3d& onB = sign > 0 ? pB : pA;
         double overlap = std::max(-distance, 0.);
         if (s.last_substep != substep) {
             s.v[10] = 0.;  // elastic term describes only the latest substep the pair touched
@@ -103,8 +106,10 @@ class Accumulator : public ChContactContainer::ReportContactCallback {
         }
         for (int i = 0; i < 3; ++i) {
             s.v[i] += f[i] * h;
-            s.v[4 + i] += mid[i] * w;
+            s.v[4 + i] += onA[i] * w;
             s.v[7 + i] += n[i] * w;
+            s.v[23 + i] += onB[i] * w;
+            s.v[26 + i] += onB[i];
         }
         s.v[3] += fn;
         s.v[10] += std::sqrt(std::max(eff_radius, 0.)) * std::pow(overlap, 2.5);
@@ -112,7 +117,7 @@ class Accumulator : public ChContactContainer::ReportContactCallback {
         s.v[13] = std::max(s.v[13], overlap);
         s.v[14] += w;
         for (int i = 0; i < 3; ++i) {
-            s.v[15 + i] += mid[i];
+            s.v[15 + i] += onA[i];
             s.v[18 + i] += n[i];
         }
         s.v[21] += 1.;

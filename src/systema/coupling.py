@@ -2224,8 +2224,6 @@ class CoupledSimulator:
         """
         if not (self.contact_heat_fractions or self.contact_grid_heat_links):
             return 0.
-        if self.world._native_runtime is not None:
-            raise RuntimeError('contact heat requires CPU audited impulses')
         m=self.world.mechanics
         planned_body={key:0. for key in self.contact_heat_fractions}
         planned_grid={}
@@ -2414,11 +2412,12 @@ class CoupledSimulator:
         """
         from .fem import TetModel
         window=self._last_contact_window
-        if self.world._native_runtime is not None or window is None:
-            raise RuntimeError('a successful discrete CPU contact window is required')
-        start,end,contacts,poses=window
-        if end<=start or end!=self.world.time or contacts is not self.world.mechanics.last_contacts:
-            raise RuntimeError('CPU contact window is stale')
+        if window is None:
+            raise RuntimeError('a successful discrete contact window is required')
+        start,end,contacts,poses,engine=window
+        if (end<=start or end!=self.world.time or contacts is not self.world.mechanics.last_contacts
+                or engine is not self.world._native_runtime):
+            raise RuntimeError('contact window is stale or came from another mechanics engine')
         body=self.world.mechanics.bodies.get(body_id)
         solid=self.world.geometry.get(body_id)
         pose=poses.get(body_id)
@@ -2506,18 +2505,26 @@ class CoupledSimulator:
         native=self.world._native_runtime
         if self.grasp_heat_links and (native is not None or ballistic_ccd):
             raise RuntimeError('grasp heat requires CPU spring mechanics')
-        if (self.contact_heat_fractions or self.contact_grid_heat_links) and (native is not None or ballistic_ccd):
+        heat_links=bool(self.contact_heat_fractions or self.contact_grid_heat_links)
+        if heat_links and ballistic_ccd:
             raise RuntimeError('contact heat requires CPU discrete impulse-resolved mechanics')
         if native_contact_mode not in ('reject','observe_only'):
             raise ValueError('native_contact_mode must be reject or observe_only')
+        # Contact consumers (sound, wear, heat, excavation, structure window) need CPU-meaning
+        # Contact records: CPU mechanics or a native backend with per-substep records (K2-rec).
+        consumers=native is None
         if native is not None:
             if self.plant_colliders:
                 raise RuntimeError('plant collider growth and carbon sync require CPU mechanics')
             if self.physical_animals:
                 raise RuntimeError('physical animal controller needs CPU mechanics')
-            if native_contact_mode!='observe_only':
-                raise RuntimeError('native rigid backend has no calibrated per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
             self._run_stage('native_preflight',native.synchronize,self.world)
+            recorded=getattr(native.backend,'contact_records',None) is not None
+            consumers=recorded and native_contact_mode!='observe_only'
+            if not recorded and native_contact_mode!='observe_only':
+                raise RuntimeError('native rigid backend has no calibrated per-contact impulse callback: coupled contact wear/sound is unsupported; use cpu')
+            if heat_links and not consumers:
+                raise RuntimeError('contact heat requires CPU discrete impulse-resolved mechanics')
             if not getattr(native.backend,'contact_reporting_available',False):
                 raise RuntimeError('native contact observer is unavailable; coupled step rejected before field mutation')
         if ballistic_ccd:
@@ -2569,11 +2576,11 @@ class CoupledSimulator:
                                      dt,substeps=mechanics_substeps)
         # Impacts create measurable pressure transients. Sound selection is a
         # reduced-order source model, not elastic modal vibration analysis.
-        for contact in contacts:
+        for contact in (contacts if consumers else ()):
             if contact.impulse>.02 and abs(contact.relative_speed)>.5:
                 source=contact.point
                 self.world.emit(source,120.+30.*min(contact.impulse,20.),min(.2,contact.impulse*.01),.035)
-        if native is None:
+        if consumers:
             if self.grasp_heat_links:
                 self._run_stage('grasp_heat',self._grasp_heat_step,dt)
             if self.contact_heat_fractions or self.contact_grid_heat_links:
@@ -2589,12 +2596,12 @@ class CoupledSimulator:
         # fabricate impact impulse, sound amplitude or mechanical wear.
         observed = self.world.native_contact_observations() if native is not None else ()
         self.world.time+=dt
-        self.diagnostics.mechanics_contacts+=len(observed) if native is not None else len(contacts)
+        self.diagnostics.mechanics_contacts+=len(contacts) if consumers else len(observed)
         self.diagnostics.steps+=1
-        if native is None and not ballistic_ccd:
+        if consumers and not ballistic_ccd:
             poses={key:(body,body.position.copy(),body.orientation.copy(),body.geometry_revision)
                    for key,body in self.world.mechanics.bodies.items() if body.static}
-            self._last_contact_window=(contact_window_start,self.world.time,contacts,poses)
+            self._last_contact_window=(contact_window_start,self.world.time,contacts,poses,native)
         return self.diagnostics
     def to_dict(self):
         return dict(version=11,world=self.world.to_dict(),

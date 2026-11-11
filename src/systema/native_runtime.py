@@ -16,6 +16,7 @@ from .units import positive
 from .native_contacts import NativeContactObservation
 from .materials import get_material
 from .mechanics import Contact
+from .voxel_contacts import rotation_matrix
 
 GROUND_NAMES = ('', '__systema_ground__')
 
@@ -23,6 +24,24 @@ GROUND_NAMES = ('', '__systema_ground__')
 def _point_velocity(state, point):
     position, velocity, angular_velocity = state
     return velocity + np.cross(angular_velocity, point - position)
+
+
+def _own_surface_local(world, key, surface_point):
+    """Body-local contact point; on a voxel body, coordinates within 1e-6 m of a grid plane snap onto it.
+
+    shortcut: Bullet places box contact points ~1e-7 m off the face; within 1e-6 m the point is moved
+    onto the voxel face so FEM surface loads (1e-10 m) accept it. Revisit if a backend reports
+    larger offsets, e.g. with collision margins on.
+    """
+    body = world.mechanics.bodies[key]
+    local = rotation_matrix(body.orientation).T@(surface_point - body.position)
+    solid = world.mechanics.voxel_shapes.get(key)
+    if solid is not None:
+        grid = (local - solid.origin)/solid.pitch
+        plane = np.rint(grid)
+        near = np.abs(grid - plane)*solid.pitch <= 1e-6    # every axis: an interior plane may be nearest
+        local[near] = (solid.origin + plane*solid.pitch)[near]
+    return local
 
 
 def _hertz_modulus(material_a, material_b):
@@ -43,15 +62,15 @@ def contact_records(world, sums, start, dt, last_substep, elastic_before, sleepi
     Returns (records, {pair: (elastic J, carry J, point, normal, material_a, material_b)}).
     """
     bodies = world.mechanics.bodies
-    records, elastic = [], {}
+    records, elastic = world.mechanics.last_contacts, {}   # CPU returns this same list
 
-    def book(key, on_a, impulse, point, normal, approach, material_a, material_b, loss, overlap, substep):
+    def book(key, on_a, impulse, point, normal, approach, material_a, material_b, loss, overlap):
         loss = max(loss, 0.)
         world.mechanics.contact_dissipation_j += loss
         contact = Contact(key[0], key[1], impulse, point, normal, approach, material_a, material_b,
                           dissipated_energy_j=loss, penetration_m=overlap)
-        world.mechanics._record_contact(contact, on_a, dt, substep)
-        records.append(contact)
+        world.mechanics._record_contact(contact, on_a, dt, 0)   # one sample spans the whole call; appends
+        return contact
 
     for name_a, name_b, v in sums:
         if name_a.startswith('deformable:') or name_b.startswith('deformable:'):
@@ -64,11 +83,13 @@ def contact_records(world, sums, start, dt, last_substep, elastic_before, sleepi
             continue
         weighted = v[14] > 0.
         on_b = v[0:3].copy()
-        point = v[4:7]/v[14] if weighted else v[15:18]/v[21]
+        surface_a = v[4:7]/v[14] if weighted else v[15:18]/v[21]
+        surface_b = v[23:26]/v[14] if weighted else v[26:29]/v[21]
+        point = .5*(surface_a + surface_b)
         normal = v[7:10] if weighted else v[18:21]
         normal = normal/np.linalg.norm(normal)
         if a is None:              # CPU keeps the body as `a` and the ground normal pointing into it
-            a, b, on_a = b, None, on_b
+            a, b, on_a, surface_a = b, None, on_b, surface_b
         else:
             on_a, normal = -on_b, (normal if b is not None else -normal)
         toward_b = normal if b is not None else -normal
@@ -83,8 +104,12 @@ def contact_records(world, sums, start, dt, last_substep, elastic_before, sleepi
         before, carry = elastic_before.get((a, b), (0., 0.))[:2]
         loss = -work - (stored - before) + carry
         elastic[(a, b)] = (stored, min(loss, 0.), point, normal, material_a, material_b)
-        book((a, b), on_a, float(v[3]), point, normal, approach, material_a, material_b,
-             loss, float(v[13]), int(v[12]))
+        contact = book((a, b), on_a, float(v[3]), point, normal, approach, material_a, material_b,
+                       loss, float(v[13]))
+        # Each body's local point is on its own surface, as structure loads need (FEM boundary 1e-10 m).
+        contact.point_a_local = _own_surface_local(world, a, surface_a)
+        if b is not None:
+            contact.point_b_local = _own_surface_local(world, b, surface_b)
     for key, held in elastic_before.items():
         if key in elastic:
             continue
@@ -95,7 +120,7 @@ def contact_records(world, sums, start, dt, last_substep, elastic_before, sleepi
             stored, carry, point, normal, material_a, material_b = held
             if stored + carry < 0:
                 world.mechanics.contact_numerical_gain_j += -(stored + carry)
-            book(key, np.zeros(3), 0., point, normal, 0., material_a, material_b, stored + carry, 0., 0)
+            book(key, np.zeros(3), 0., point, normal, 0., material_a, material_b, stored + carry, 0.)
     return records, elastic
 
 
