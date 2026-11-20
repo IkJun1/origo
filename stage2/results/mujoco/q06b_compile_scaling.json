@@ -1,0 +1,93 @@
+{
+ "meta": {
+  "engine": "mujoco",
+  "version": "4.0.1",
+  "threads": 1
+ },
+ "rows": [
+  {
+   "bodies": 250,
+   "nv": 1500,
+   "size": "default",
+   "compile_ms": 10.298450011759996,
+   "narena_MB": 182.452224
+  },
+  {
+   "bodies": 250,
+   "nv": 1500,
+   "size": "<size memory=\"1G\"/>",
+   "compile_ms": 9.68744931742549,
+   "narena_MB": 1073.741824
+  },
+  {
+   "bodies": 500,
+   "nv": 3000,
+   "size": "default",
+   "compile_ms": 34.01122009381652,
+   "narena_MB": 530.579456
+  },
+  {
+   "bodies": 500,
+   "nv": 3000,
+   "size": "<size memory=\"1G\"/>",
+   "compile_ms": 33.561727963387966,
+   "narena_MB": 1073.741824
+  },
+  {
+   "bodies": 1000,
+   "nv": 6000,
+   "size": "default",
+   "compile_ms": 142.55589758977294,
+   "narena_MB": 1767.899136
+  },
+  {
+   "bodies": 1000,
+   "nv": 6000,
+   "size": "<size memory=\"1G\"/>",
+   "compile_ms": 142.23313331604004,
+   "narena_MB": 1073.741824
+  },
+  {
+   "bodies": 2000,
+   "nv": 12000,
+   "size": "default",
+   "compile_ms": 586.5473439916968,
+   "narena_MB": 6402.605056
+  },
+  {
+   "bodies": 2000,
+   "nv": 12000,
+   "size": "<size memory=\"1G\"/>",
+   "compile_ms": 589.9104471318424,
+   "narena_MB": 1073.741824
+  },
+  {
+   "bodies": 4000,
+   "nv": 24000,
+   "size": "default",
+   "compile_ms": 2703.4121467731893,
+   "narena_MB": 24312.283136
+  },
+  {
+   "bodies": 4000,
+   "nv": 24000,
+   "size": "<size memory=\"1G\"/>",
+   "compile_ms": 2668.9570108428597,
+   "narena_MB": 1073.741824
+  },
+  {
+   "bodies": 5200,
+   "nv": 31200,
+   "size": "default",
+   "compile_ms": 4612.301867920905,
+   "narena_MB": 40587.231232
+  },
+  {
+   "bodies": 5200,
+   "nv": 31200,
+   "size": "<size memory=\"1G\"/>",
+   "compile_ms": 4587.40766113624,
+   "narena_MB": 1073.741824
+  }
+ ]
+}

@@ -1,0 +1,280 @@
+{
+ "meta": {
+  "criteria": "e<=0.15 for targets 0.1/0.05; bounce height within 30% for 0.5",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.02,
+   "e_target": 0.5,
+   "e_measured": 0.48449739813804626,
+   "bounce_h_err": -0.061049044132232666,
+   "max_pen_mm": 33.66396713256836,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.02,
+   "e_target": 0.1,
+   "e_measured": 0.05925466865301132,
+   "bounce_h_err": -0.6488884091377258,
+   "max_pen_mm": 33.66396713256836,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.02,
+   "e_target": 0.05,
+   "e_measured": 0.0,
+   "bounce_h_err": -1.0,
+   "max_pen_mm": 33.66396713256836,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.01,
+   "e_target": 0.5,
+   "e_measured": 0.49886277318000793,
+   "bounce_h_err": -0.004543721675872803,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.01,
+   "e_target": 0.1,
+   "e_measured": 0.09873201698064804,
+   "bounce_h_err": -0.025198817253112793,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.01,
+   "e_target": 0.05,
+   "e_measured": 0.05019569396972656,
+   "bounce_h_err": 0.007843017578125,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.005,
+   "e_target": 0.5,
+   "e_measured": 0.4988630414009094,
+   "bounce_h_err": -0.004542648792266846,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.005,
+   "e_target": 0.1,
+   "e_measured": 0.09823353588581085,
+   "bounce_h_err": -0.035017192363739014,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.005,
+   "e_target": 0.05,
+   "e_measured": 0.04820077493786812,
+   "bounce_h_err": -0.07067418098449707,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.002,
+   "e_target": 0.5,
+   "e_measured": 0.49886253476142883,
+   "bounce_h_err": -0.004544675350189209,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.002,
+   "e_target": 0.1,
+   "e_measured": 0.09793425351381302,
+   "bounce_h_err": -0.04088824987411499,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.002,
+   "e_target": 0.05,
+   "e_measured": 0.04779329523444176,
+   "bounce_h_err": -0.08632040023803711,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.001,
+   "e_target": 0.5,
+   "e_measured": 0.5004339218139648,
+   "bounce_h_err": 0.0017364025115966797,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.001,
+   "e_target": 0.1,
+   "e_measured": 0.10077966749668121,
+   "bounce_h_err": 0.01565420627593994,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 2.0,
+   "dt": 0.001,
+   "e_target": 0.05,
+   "e_measured": 0.05081571638584137,
+   "bounce_h_err": 0.03289484977722168,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.02,
+   "e_target": 0.5,
+   "e_measured": 0.48449739813804626,
+   "bounce_h_err": -0.061049044132232666,
+   "max_pen_mm": 33.66396713256836,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.02,
+   "e_target": 0.1,
+   "e_measured": 0.05925466865301132,
+   "bounce_h_err": -0.6488884091377258,
+   "max_pen_mm": 33.66396713256836,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.02,
+   "e_target": 0.05,
+   "e_measured": 0.0,
+   "bounce_h_err": -1.0,
+   "max_pen_mm": 33.66396713256836,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.01,
+   "e_target": 0.5,
+   "e_measured": 0.49886277318000793,
+   "bounce_h_err": -0.004543721675872803,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.01,
+   "e_target": 0.1,
+   "e_measured": 0.09873201698064804,
+   "bounce_h_err": -0.025198817253112793,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.01,
+   "e_target": 0.05,
+   "e_measured": 0.05019569396972656,
+   "bounce_h_err": 0.007843017578125,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.005,
+   "e_target": 0.5,
+   "e_measured": 0.4988630414009094,
+   "bounce_h_err": -0.004542648792266846,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.005,
+   "e_target": 0.1,
+   "e_measured": 0.09823353588581085,
+   "bounce_h_err": -0.035017192363739014,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.005,
+   "e_target": 0.05,
+   "e_measured": 0.04820077493786812,
+   "bounce_h_err": -0.07067418098449707,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.002,
+   "e_target": 0.5,
+   "e_measured": 0.49886253476142883,
+   "bounce_h_err": -0.004544675350189209,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.002,
+   "e_target": 0.1,
+   "e_measured": 0.09793425351381302,
+   "bounce_h_err": -0.04088824987411499,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.002,
+   "e_target": 0.05,
+   "e_measured": 0.04779329523444176,
+   "bounce_h_err": -0.08632040023803711,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.001,
+   "e_target": 0.5,
+   "e_measured": 0.5004339218139648,
+   "bounce_h_err": 0.0017364025115966797,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.001,
+   "e_target": 0.1,
+   "e_measured": 0.10077966749668121,
+   "bounce_h_err": 0.01565420627593994,
+   "max_pen_mm": 0.0,
+   "ok": true
+  },
+  {
+   "bounce_threshold": 0.2,
+   "dt": 0.001,
+   "e_target": 0.05,
+   "e_measured": 0.05081571638584137,
+   "bounce_h_err": 0.03289484977722168,
+   "max_pen_mm": 0.0,
+   "ok": true
+  }
+ ]
+}

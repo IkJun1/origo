@@ -1,0 +1,29 @@
+{
+ "meta": {
+  "criteria": "Fn mean within 15%, slide within 10%",
+  "engine": "mujoco",
+  "version": "4.0.1",
+  "threads": 1
+ },
+ "rows": [
+  {
+   "dt": 0.001,
+   "contact": "stiff",
+   "strokes": 100,
+   "sim_s": 100.0,
+   "wall_s": 0.836162484716624,
+   "rtf": 120.19195053226947,
+   "ms_per_stroke": 8.36162484716624,
+   "Fn_static": 19.907902573767455,
+   "Fn_mean": 20.63870461596339,
+   "Fn_std": 37.412583409221405,
+   "Fn_err": 0.03193523079816951,
+   "slide_m": 18.594493270700095,
+   "slide_cmd_m": 20.0,
+   "slide_err": -0.07027533646499529,
+   "frac_steps_no_contact": 0.7458325416745832,
+   "nan": false,
+   "ok": true
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "meta": {
+  "criteria": "RTF>=4 (rigid only + contact read, no sensors, Python control loop included in neither)",
+  "engine": "mujoco",
+  "version": "4.0.1",
+  "threads": 1
+ },
+ "rows": [
+  {
+   "dt": 0.005,
+   "threads": 0,
+   "sim_s": 0.5,
+   "build_s": 4.8399426667019725,
+   "nbody": 5273,
+   "nv": 31320,
+   "ms_step": 1.8524923920631409,
+   "ms_contact_read": 0.013423883356153965,
+   "rtf_physics_plus_read": 2.6796486347579753,
+   "ncon_mean": 222.53,
+   "awake_bodies_mean": 273.0,
+   "nan": false,
+   "ok": false,
+   "warnings": 1
+  }
+ ]
+}

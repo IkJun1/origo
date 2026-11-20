@@ -1,0 +1,53 @@
+{
+ "meta": {
+  "engine": "jolt via pybind11 (jolt_mini)",
+  "note": "no agents; sticks as boxes"
+ },
+ "rows": [
+  {
+   "dt": 0.002,
+   "threads": 1,
+   "ms_step_inside": 0.23916073733319837,
+   "ms_python_loop_total": 0.257758597843349,
+   "ms_contacts_numpy": 0.013770944128433863,
+   "ms_poses_numpy": 0.0034472305948535604,
+   "ms_overhead": 0.018597860510150593,
+   "contact_points": 837.5413333333333,
+   "rtf": 7.759198012147344,
+   "save_ms": 1.4967978931963444,
+   "restore_ms": 1.2664343230426311,
+   "state_MB": 0.738812,
+   "restore_ok": true
+  },
+  {
+   "dt": 0.002,
+   "threads": 8,
+   "ms_step_inside": 0.13190872967243195,
+   "ms_python_loop_total": 0.1533149372165402,
+   "ms_contacts_numpy": 0.016612940467894077,
+   "ms_poses_numpy": 0.0036228137711683908,
+   "ms_overhead": 0.021406207544108234,
+   "contact_points": 837.5413333333333,
+   "rtf": 13.045043335700708,
+   "save_ms": 0.9016711264848709,
+   "restore_ms": 0.7090028375387192,
+   "state_MB": 0.738812,
+   "restore_ok": true
+  },
+  {
+   "dt": 0.001,
+   "threads": 8,
+   "ms_step_inside": 0.13068721691767377,
+   "ms_python_loop_total": 0.1516886840884884,
+   "ms_contacts_numpy": 0.016287092740337055,
+   "ms_poses_numpy": 0.0036679812086125216,
+   "ms_overhead": 0.02100146717081467,
+   "contact_points": 834.3736666666666,
+   "rtf": 6.592449568727517,
+   "save_ms": 0.6573027931153774,
+   "restore_ms": 0.7706698961555958,
+   "state_MB": 0.738672,
+   "restore_ok": true
+  }
+ ]
+}

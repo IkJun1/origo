@@ -1,0 +1,83 @@
+diff --git a/Jolt/Physics/Constraints/ContactConstraintManager.cpp b/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+index efb7aee..d1d8479 100644
+--- a/Jolt/Physics/Constraints/ContactConstraintManager.cpp
++++ b/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+@@ -2034,4 +2034,36 @@ bool ContactConstraintManager::RestoreState(StateRecorder &inStream, const State
+ 	return success;
+ }
+ 
++void ContactConstraintManager::GetLastContactImpulses(Array<LastContactImpulse> &outImpulses) const
++{
++	outImpulses.clear();
++	const ManifoldCache &cache = mCache[mCacheWriteIdx ^ 1];
++	Array<const BPKeyValue *> all_bp;
++	cache.GetAllBodyPairsSorted(all_bp);
++	for (const BPKeyValue *bp_kv : all_bp)
++	{
++		Array<const MKeyValue *> all_m;
++		cache.GetAllManifoldsSorted(bp_kv->GetValue(), all_m);
++		for (const MKeyValue *m_kv : all_m)
++		{
++			const CachedManifold &cm = m_kv->GetValue();
++			LastContactImpulse li;
++			li.mBodyA = bp_kv->GetKey().mBodyA;
++			li.mBodyB = bp_kv->GetKey().mBodyB;
++			li.mNormalInB = cm.mContactNormal;
++			li.mFrictionLambda[0] = cm.mFrictionLambda[0];
++			li.mFrictionLambda[1] = cm.mFrictionLambda[1];
++			li.mAngularFrictionLambda = cm.mAngularFrictionLambda;
++			li.mNumPoints = min<uint>(cm.mNumContactPoints, MaxContactPoints);
++			for (uint i = 0; i < li.mNumPoints; ++i)
++			{
++				li.mPosition1[i] = cm.mContactPoints[i].mPosition1;
++				li.mPosition2[i] = cm.mContactPoints[i].mPosition2;
++				li.mNonPenetrationLambda[i] = cm.mContactPoints[i].mNonPenetrationLambda;
++			}
++			outImpulses.push_back(li);
++		}
++	}
++}
++
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Constraints/ContactConstraintManager.h b/Jolt/Physics/Constraints/ContactConstraintManager.h
+index d76f3fc..13e80e0 100644
+--- a/Jolt/Physics/Constraints/ContactConstraintManager.h
++++ b/Jolt/Physics/Constraints/ContactConstraintManager.h
+@@ -65,6 +65,23 @@ public:
+ 	/// Get the max number of contact constraints that are allowed
+ 	uint32						GetMaxConstraints() const											{ return mMaxConstraints; }
+ 
++	/// stage2 patch: applied impulses of the last step, read from the contact cache (Jolt does not expose them otherwise).
++	/// Positions are in the center of mass space of body 1 / body 2, the normal is in the center of mass space of body 2.
++	/// Friction lambdas are along the tangents t1 = n.GetNormalizedPerpendicular(), t2 = n.Cross(t1) with n the world space normal.
++	struct LastContactImpulse
++	{
++		BodyID					mBodyA;
++		BodyID					mBodyB;
++		Float3					mNormalInB;
++		float					mFrictionLambda[2];
++		float					mAngularFrictionLambda;
++		uint					mNumPoints;
++		Float3					mPosition1[4];
++		Float3					mPosition2[4];
++		float					mNonPenetrationLambda[4];			// = MaxContactPoints (declared below)
++	};
++	void						GetLastContactImpulses(Array<LastContactImpulse> &outImpulses) const;
++
+ 	/// Check with the listener if inBody1 and inBody2 could collide, returns false if not
+ 	inline ValidateResult		ValidateContactPoint(const Body &inBody1, const Body &inBody2, RVec3Arg inBaseOffset, const CollideShapeResult &inCollisionResult) const
+ 	{
+diff --git a/Jolt/Physics/PhysicsSystem.h b/Jolt/Physics/PhysicsSystem.h
+index b244a51..c25a7fd 100644
+--- a/Jolt/Physics/PhysicsSystem.h
++++ b/Jolt/Physics/PhysicsSystem.h
+@@ -81,6 +81,9 @@ public:
+ 	void						SetCombineRestitution(ContactConstraintManager::CombineFunction inCombineRestitution) { mContactManager.SetCombineRestitution(inCombineRestitution); }
+ 	ContactConstraintManager::CombineFunction GetCombineRestitution() const					{ return mContactManager.GetCombineRestitution(); }
+ 
++	/// stage2 patch: read access to the contact manager (applied contact impulses)
++	const ContactConstraintManager &GetContactManager() const						{ return mContactManager; }
++
+ 	/// Set/get the shape filter that will be used during simulation. This can be used to exclude shapes within a body from colliding with each other.
+ 	/// E.g. if you have a high detail and a low detail collision model, you can attach them to the same body in a StaticCompoundShape and use the ShapeFilter
+ 	/// to exclude the high detail collision model when simulating and exclude the low detail collision model when casting rays. Note that in this case

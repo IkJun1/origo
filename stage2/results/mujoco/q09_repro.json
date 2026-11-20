@@ -1,0 +1,87 @@
+{
+ "meta": {
+  "dt": 0.002,
+  "criteria": "bitwise equal qpos+qvel after 2 s",
+  "engine": "mujoco",
+  "version": "4.0.1",
+  "threads": 1
+ },
+ "rows": [
+  {
+   "case": "continuous, rerun",
+   "hash": "da223798a7c90291",
+   "equal": true,
+   "rtf": 0.6675370527095724
+  },
+  {
+   "case": "save/restore INTEGRATION (warmstart \ud3ec\ud568)",
+   "hash": "a0dd47a4977e239a",
+   "equal": false
+  },
+  {
+   "case": "save/restore PHYSICS (warmstart \uc5c6\uc74c)",
+   "hash": "3406777906f38274",
+   "equal": false
+  },
+  {
+   "case": "threads 4",
+   "hash": "da223798a7c90291",
+   "equal": true
+  },
+  {
+   "case": "threads 8",
+   "hash": "da223798a7c90291",
+   "equal": true
+  },
+  {
+   "case": "threads 8 + save/restore INTEGRATION",
+   "hash": "a0dd47a4977e239a",
+   "equal": false
+  },
+  {
+   "case": "mj_copyData in-process",
+   "hash": "da223798a7c90291",
+   "equal": true
+  },
+  {
+   "case": "sleep off: save/restore INTEGRATION",
+   "hash": "a2b99e752105eea9",
+   "equal": true
+  },
+  {
+   "case": "sleep off: threads 8 + save/restore",
+   "hash": "a2b99e752105eea9",
+   "equal": true
+  },
+  {
+   "case": "sleep off: change + save/restore",
+   "hash": "58b66055fbe910f3",
+   "equal": true
+  },
+  {
+   "case": "change, rerun",
+   "hash": "9a9ab43d1ceb2355",
+   "equal": true
+  },
+  {
+   "case": "change + save/restore INTEGRATION",
+   "hash": "96e9284928ac0d4d",
+   "equal": false
+  },
+  {
+   "case": "change + threads 8",
+   "hash": "9a9ab43d1ceb2355",
+   "equal": true
+  },
+  {
+   "case": "separate process, threads 0",
+   "hash": "da223798a7c90291",
+   "equal": true
+  },
+  {
+   "case": "separate process, threads 8",
+   "hash": "da223798a7c90291",
+   "equal": true
+  }
+ ]
+}

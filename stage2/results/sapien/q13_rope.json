@@ -1,0 +1,70 @@
+{
+ "meta": {
+  "criteria": "rope: no NaN, energy increase <=0.1%/s; bond: releases when load reaches capstan strength (+-15%)",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "part": "rope",
+   "dt": 0.01,
+   "nan": false,
+   "energy_increase_rate_per_s": 132.17480527872954,
+   "rtf": 94.90116701409768,
+   "tip_z": -17.004615783691406,
+   "wrap_angle": 0.0,
+   "links": 62,
+   "ok": false,
+   "bond_strength_N": 0.0,
+   "released_at_load_N": 0.0,
+   "bond_peak_N": 0.2086162567138672,
+   "bond_ok": true
+  },
+  {
+   "part": "rope",
+   "dt": 0.005,
+   "nan": false,
+   "energy_increase_rate_per_s": 93.24588668927038,
+   "rtf": 47.35674848654434,
+   "tip_z": -16.545581817626953,
+   "wrap_angle": 0.0,
+   "links": 62,
+   "ok": false,
+   "bond_strength_N": 0.0,
+   "released_at_load_N": 0.0,
+   "bond_peak_N": 5.833114755660063,
+   "bond_ok": true
+  },
+  {
+   "part": "rope",
+   "dt": 0.002,
+   "nan": false,
+   "energy_increase_rate_per_s": 0.14421348626278313,
+   "rtf": 17.86131062030471,
+   "tip_z": 0.41265788674354553,
+   "wrap_angle": 5.688498868878971,
+   "links": 62,
+   "ok": false,
+   "bond_strength_N": 323.77305230853784,
+   "released_at_load_N": 422.5238332626419,
+   "bond_peak_N": 323.80223274230957,
+   "bond_ok": false
+  },
+  {
+   "part": "rope",
+   "dt": 0.001,
+   "nan": false,
+   "energy_increase_rate_per_s": 0.03126725519937325,
+   "rtf": 8.913682413402988,
+   "tip_z": 0.4428369402885437,
+   "wrap_angle": 5.720894342159808,
+   "links": 62,
+   "ok": false,
+   "bond_strength_N": 329.3867394503592,
+   "released_at_load_N": 336.7979410879922,
+   "bond_peak_N": 329.9415111541748,
+   "bond_ok": true
+  }
+ ]
+}

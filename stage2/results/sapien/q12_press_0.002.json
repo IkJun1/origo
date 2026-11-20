@@ -1,0 +1,28 @@
+{
+ "meta": {
+  "criteria": "Fn mean within 15%, slide within 10%",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "dt": 0.002,
+   "strokes": 100,
+   "sim_s": 100.0,
+   "wall_s": 1.0602070149034262,
+   "rtf": 94.79280799623318,
+   "ms_per_stroke": 10.602070149034262,
+   "Fn_static": 19.91001314483583,
+   "Fn_mean": 23.917462632542616,
+   "Fn_std": 2.850950763168222,
+   "Fn_err": 0.19587313162713071,
+   "slide_m": 17.21291160583496,
+   "slide_cmd_m": 20.0,
+   "slide_err": -0.139354407787323,
+   "frac_steps_no_contact": 0.0,
+   "nan": false,
+   "ok": false
+  }
+ ]
+}

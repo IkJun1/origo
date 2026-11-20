@@ -1,0 +1,34 @@
+{
+ "meta": {
+  "dt": 0.002,
+  "enhanced_determinism": true,
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "cuts": 100,
+   "pieces": 101,
+   "handles_resolved": true,
+   "cut_ms_median": 0.5263055209070444,
+   "cut_ms_max": 1.247623935341835,
+   "mass_rel_err_ours": 4.440892098500626e-16,
+   "mass_rel_err_engine": 0.0050243615796752295,
+   "pack_bytes": 5252,
+   "ok": false
+  },
+  {
+   "restore": "unpack_same_scene",
+   "restored_bitwise": true,
+   "continued_500_bitwise": false,
+   "max_abs_diff": 0.006932772696018219
+  },
+  {
+   "restore": "rebuild_from_records_then_unpack",
+   "restored_bitwise": true,
+   "continued_500_bitwise": false,
+   "max_abs_diff": 0.009184595197439194
+  }
+ ]
+}

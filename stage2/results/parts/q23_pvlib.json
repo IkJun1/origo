@@ -1,0 +1,15 @@
+{
+ "meta": {},
+ "rows": [
+  {
+   "zenith": 50.11162202403697,
+   "azimuth": 194.34024051024002,
+   "zenith_err_deg": 2.024036966474796e-06,
+   "azimuth_err_deg": 5.102400280065922e-07,
+   "bitwise_repeat": true,
+   "ms_per_call": 1.17096018735363,
+   "pvlib": "0.16.1",
+   "ok": true
+  }
+ ]
+}

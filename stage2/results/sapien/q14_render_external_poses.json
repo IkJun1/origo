@@ -1,0 +1,38 @@
+{
+ "meta": {
+  "note": "poses pushed from Python per 8-camera batch",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "res": 128,
+   "readback": "cpu",
+   "fps": 875.2834728373213,
+   "ms_set_pose_273_per_batch": 0.055513726241451546,
+   "ok": false
+  },
+  {
+   "res": 128,
+   "readback": "cuda",
+   "fps": 1028.2557624654787,
+   "ms_set_pose_273_per_batch": 0.05369076742841333,
+   "ok": true
+  },
+  {
+   "res": 256,
+   "readback": "cpu",
+   "fps": 649.217571207527,
+   "ms_set_pose_273_per_batch": 0.06356603566905841,
+   "ok": false
+  },
+  {
+   "res": 256,
+   "readback": "cuda",
+   "fps": 957.1555096329297,
+   "ms_set_pose_273_per_batch": 0.053050162858377915,
+   "ok": false
+  }
+ ]
+}

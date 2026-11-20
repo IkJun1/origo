@@ -1,0 +1,142 @@
+{
+ "meta": {
+  "criteria": "heat = KE loss +-10% while sliding; heat <= 1e-6 J at rest",
+  "engine": "mujoco",
+  "version": "4.0.1",
+  "threads": 1
+ },
+ "rows": [
+  {
+   "variant": "default",
+   "dt": 0.005,
+   "v0": 2.0,
+   "KE_loss_J": 42.40000000000001,
+   "heat_J": 42.42925956004438,
+   "ratio": 1.0006900839633106,
+   "dT_K": 0.0025333926176286346,
+   "ms_heat_and_record_per_step": 0.06440642330040611,
+   "ok": true
+  },
+  {
+   "variant": "default",
+   "dt": 0.005,
+   "v0": 0.0,
+   "KE_loss_J": -4.215369891909223e-26,
+   "heat_J": 3.28338564333243e-33,
+   "ratio": null,
+   "dT_K": 1.960464320117285e-37,
+   "ms_heat_and_record_per_step": 0.07154848086230035,
+   "ok": true
+  },
+  {
+   "variant": "default",
+   "dt": 0.002,
+   "v0": 2.0,
+   "KE_loss_J": 42.40000000000001,
+   "heat_J": 39.77340020794026,
+   "ratio": 0.938051891696704,
+   "dT_K": 0.0023748149156878587,
+   "ms_heat_and_record_per_step": 0.05627383602162198,
+   "ok": true
+  },
+  {
+   "variant": "default",
+   "dt": 0.002,
+   "v0": 0.0,
+   "KE_loss_J": -4.1109532553221487e-25,
+   "heat_J": 6.0854905441415714e-33,
+   "ratio": null,
+   "dT_K": 3.633562541283479e-37,
+   "ms_heat_and_record_per_step": 0.07078062370419497,
+   "ok": true
+  },
+  {
+   "variant": "default",
+   "dt": 0.001,
+   "v0": 2.0,
+   "KE_loss_J": 42.40000000000001,
+   "heat_J": 39.35451346812983,
+   "ratio": 0.928172487455892,
+   "dT_K": 0.002349803765711119,
+   "ms_heat_and_record_per_step": 0.056244457744902866,
+   "ok": true
+  },
+  {
+   "variant": "default",
+   "dt": 0.001,
+   "v0": 0.0,
+   "KE_loss_J": -4.707854154587154e-25,
+   "heat_J": 2.1622865569507994e-32,
+   "ratio": null,
+   "dT_K": 1.2910715052249814e-36,
+   "ms_heat_and_record_per_step": 0.07053845711573868,
+   "ok": true
+  },
+  {
+   "variant": "stiff_ell100",
+   "dt": 0.005,
+   "v0": 2.0,
+   "KE_loss_J": 42.40000000000001,
+   "heat_J": 39.439548671241845,
+   "ratio": 0.9301780346990999,
+   "dT_K": 0.0023548811005040505,
+   "ms_heat_and_record_per_step": 0.053566827924544994,
+   "ok": true
+  },
+  {
+   "variant": "stiff_ell100",
+   "dt": 0.005,
+   "v0": 0.0,
+   "KE_loss_J": -1.0364235598693768e-24,
+   "heat_J": 0.0,
+   "ratio": null,
+   "dT_K": 0.0,
+   "ms_heat_and_record_per_step": 0.0709795789093873,
+   "ok": true
+  },
+  {
+   "variant": "stiff_ell100",
+   "dt": 0.002,
+   "v0": 2.0,
+   "KE_loss_J": 42.40000000000001,
+   "heat_J": 42.68695799817065,
+   "ratio": 1.0067678773153452,
+   "dT_K": 0.0025487794362413804,
+   "ms_heat_and_record_per_step": 0.05257522935668624,
+   "ok": true
+  },
+  {
+   "variant": "stiff_ell100",
+   "dt": 0.002,
+   "v0": 0.0,
+   "KE_loss_J": -1.222426173342715e-25,
+   "heat_J": 0.0,
+   "ratio": null,
+   "dT_K": 0.0,
+   "ms_heat_and_record_per_step": 0.07059639878571028,
+   "ok": true
+  },
+  {
+   "variant": "stiff_ell100",
+   "dt": 0.001,
+   "v0": 2.0,
+   "KE_loss_J": 42.40000000000001,
+   "heat_J": 39.60986491704506,
+   "ratio": 0.9341949272887983,
+   "dT_K": 0.002365050448832401,
+   "ms_heat_and_record_per_step": 0.051940238161596416,
+   "ok": true
+  },
+  {
+   "variant": "stiff_ell100",
+   "dt": 0.001,
+   "v0": 0.0,
+   "KE_loss_J": -1.0123916920572072e-24,
+   "heat_J": 0.0,
+   "ratio": null,
+   "dT_K": 0.0,
+   "ms_heat_and_record_per_step": 0.07155615008677765,
+   "ok": true
+  }
+ ]
+}

@@ -1,0 +1,90 @@
+{
+ "meta": {
+  "dt": 0.005,
+  "engine": "mujoco",
+  "version": "4.0.1",
+  "threads": 1
+ },
+ "rows": [
+  {
+   "test": "cost",
+   "n": 0,
+   "sleep": false,
+   "ms_per_step": 0.0007467344403266907,
+   "awake": 1,
+   "time_to_sleep_s": null
+  },
+  {
+   "test": "cost",
+   "n": 0,
+   "sleep": true,
+   "ms_per_step": 0.000726867001503706,
+   "awake": 1,
+   "time_to_sleep_s": null
+  },
+  {
+   "test": "cost",
+   "n": 200,
+   "sleep": false,
+   "ms_per_step": 0.35892555955797434,
+   "awake": 201,
+   "time_to_sleep_s": null
+  },
+  {
+   "test": "cost",
+   "n": 200,
+   "sleep": true,
+   "ms_per_step": 0.014015508349984884,
+   "awake": 1,
+   "time_to_sleep_s": 0.16000000000000006
+  },
+  {
+   "test": "cost",
+   "n": 5000,
+   "sleep": false,
+   "ms_per_step": 11.823225360130891,
+   "awake": 5001,
+   "time_to_sleep_s": null
+  },
+  {
+   "test": "cost",
+   "n": 5000,
+   "sleep": true,
+   "ms_per_step": 0.38918990991078317,
+   "awake": 1,
+   "time_to_sleep_s": 0.16000000000000006
+  },
+  {
+   "test": "1_hit",
+   "asleep_before": 4,
+   "delay_ms": 4.999999999999893,
+   "ok": true
+  },
+  {
+   "test": "4_resleep",
+   "awake_after_5s": 2,
+   "tree_asleep": [
+    1,
+    0,
+    2,
+    -11
+   ],
+   "ok": true
+  },
+  {
+   "test": "2_support_moved_by_qpos",
+   "B_z": 0.049885675804171914,
+   "ok": true
+  },
+  {
+   "test": "3_xfrc_on_sleeping",
+   "C_dx": 0.9402097327640866,
+   "ok": true
+  },
+  {
+   "test": "3_qfrc_on_sleeping",
+   "C_dx": 0.9402097327640866,
+   "ok": true
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "meta": {
+  "criteria": ">=960 frames/s, GPU memory <= 6 GB",
+  "renderer": "SAPIEN default rasterizer (Vulkan)",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "res": 128,
+   "readback": "cpu",
+   "frames": 4848,
+   "fps": 968.2162375399504,
+   "ms_per_frame": 1.0328271322331941,
+   "gpu_proc_mib": 167,
+   "gpu_total_mib": 539,
+   "gpu_total_before_mib": 407,
+   "ok": true
+  },
+  {
+   "res": 128,
+   "readback": "cuda",
+   "frames": 5312,
+   "fps": 1061.7772120713532,
+   "ms_per_frame": 0.9418171614826466,
+   "gpu_proc_mib": 323,
+   "gpu_total_mib": 700,
+   "gpu_total_before_mib": 407,
+   "ok": true
+  },
+  {
+   "res": 256,
+   "readback": "cpu",
+   "frames": 3400,
+   "fps": 679.4934283022059,
+   "ms_per_frame": 1.4716845790526885,
+   "gpu_proc_mib": 451,
+   "gpu_total_mib": 822,
+   "gpu_total_before_mib": 407,
+   "ok": false
+  },
+  {
+   "res": 256,
+   "readback": "cuda",
+   "frames": 4848,
+   "fps": 968.4134719297725,
+   "ms_per_frame": 1.032616778871616,
+   "gpu_proc_mib": 451,
+   "gpu_total_mib": 822,
+   "gpu_total_before_mib": 407,
+   "ok": true
+  }
+ ]
+}

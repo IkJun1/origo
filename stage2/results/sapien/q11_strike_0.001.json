@@ -1,0 +1,234 @@
+{
+ "meta": {
+  "criteria": "same as mujoco/q11_strike.py; grip force estimated from drive spring stretch",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "scenario": "knap",
+   "dt": 0.001,
+   "speed": 3.0,
+   "angle": 0.0,
+   "grip_limit": 2000.0,
+   "hit": true,
+   "hit_err_mm": 0.0004978081806493662,
+   "v_hit": 3.059349736792595,
+   "v_err": 0.01978324559753175,
+   "grip_peak_N": {
+    "L": 95.69999694824219,
+    "R": 182.39999389648438
+   },
+   "torque_peak_Nm": {
+    "L": 30.88,
+    "R": 57.36
+   },
+   "released": {
+    "L": 0.768,
+    "R": 0.768
+   },
+   "max_pen_mm": 0.06923824548721313,
+   "drift_before_hit_mm": {
+    "L": 0.0,
+    "R": 1.523138933294313
+   },
+   "nan": false,
+   "ok": false
+  },
+  {
+   "scenario": "knap",
+   "dt": 0.001,
+   "speed": 5.0,
+   "angle": 0.4,
+   "grip_limit": 2000.0,
+   "hit": true,
+   "hit_err_mm": 1.3696675654285317,
+   "v_hit": 5.390527610877776,
+   "v_err": 0.07810552217555533,
+   "grip_peak_N": {
+    "L": 125.69999694824219,
+    "R": 462.3999938964844
+   },
+   "torque_peak_Nm": {
+    "L": 104.95,
+    "R": 203.44
+   },
+   "released": {
+    "L": 0.704,
+    "R": 0.704
+   },
+   "max_pen_mm": 0.07707593613304198,
+   "drift_before_hit_mm": {
+    "L": 0.0,
+    "R": 12.90470280866829
+   },
+   "nan": false,
+   "ok": false
+  },
+  {
+   "scenario": "knap",
+   "dt": 0.001,
+   "speed": 3.0,
+   "angle": 0.0,
+   "grip_limit": 100.0,
+   "hit": true,
+   "hit_err_mm": 0.0004978081806493662,
+   "v_hit": 3.059349736792595,
+   "v_err": 0.01978324559753175,
+   "grip_peak_N": {
+    "L": 95.69999694824219,
+    "R": 182.39999389648438
+   },
+   "torque_peak_Nm": {
+    "L": 30.88,
+    "R": 57.36
+   },
+   "released": {
+    "L": 0.768,
+    "R": 0.768
+   },
+   "max_pen_mm": 0.06923824548721313,
+   "drift_before_hit_mm": {
+    "L": 0.0,
+    "R": 1.523138933294313
+   },
+   "nan": false,
+   "ok": false
+  },
+  {
+   "scenario": "knap",
+   "dt": 0.001,
+   "speed": 5.0,
+   "angle": 0.4,
+   "grip_limit": 100.0,
+   "hit": true,
+   "hit_err_mm": 0.0004979943281139993,
+   "v_hit": 3.507274186212048,
+   "v_err": -0.29854516275759047,
+   "grip_peak_N": {
+    "L": 141.1999969482422,
+    "R": 100.4000015258789
+   },
+   "torque_peak_Nm": {
+    "L": 80.82,
+    "R": 9.77
+   },
+   "released": {
+    "R": 0.638,
+    "L": 0.737
+   },
+   "max_pen_mm": 0.028446665965020657,
+   "drift_before_hit_mm": {
+    "L": 0.0,
+    "R": 6.028201253148174
+   },
+   "nan": false,
+   "ok": false
+  },
+  {
+   "scenario": "anvil",
+   "dt": 0.001,
+   "speed": 3.0,
+   "angle": 0.0,
+   "grip_limit": 2000.0,
+   "hit": true,
+   "hit_err_mm": 4.232073360791155e-06,
+   "v_hit": 3.0594268986777253,
+   "v_err": 0.019808966225908442,
+   "grip_peak_N": {
+    "R": 341.1000061035156
+   },
+   "torque_peak_Nm": {
+    "R": 82.29
+   },
+   "released": {
+    "R": 0.768
+   },
+   "max_pen_mm": 0.037913210690021515,
+   "drift_before_hit_mm": {
+    "R": 0.9679707029459232
+   },
+   "nan": false,
+   "ok": true
+  },
+  {
+   "scenario": "anvil",
+   "dt": 0.001,
+   "speed": 5.0,
+   "angle": 0.4,
+   "grip_limit": 2000.0,
+   "hit": true,
+   "hit_err_mm": 1.6871403959944507e-05,
+   "v_hit": 5.389910852380565,
+   "v_err": 0.077982170476113,
+   "grip_peak_N": {
+    "R": 812.7999877929688
+   },
+   "torque_peak_Nm": {
+    "R": 338.15
+   },
+   "released": {
+    "R": 0.704
+   },
+   "max_pen_mm": 0.027646958187688142,
+   "drift_before_hit_mm": {
+    "R": 13.181629323717578
+   },
+   "nan": false,
+   "ok": false
+  },
+  {
+   "scenario": "anvil",
+   "dt": 0.001,
+   "speed": 3.0,
+   "angle": 0.0,
+   "grip_limit": 100.0,
+   "hit": true,
+   "hit_err_mm": 4.232073360791155e-06,
+   "v_hit": 3.0594268986777253,
+   "v_err": 0.019808966225908442,
+   "grip_peak_N": {
+    "R": 341.1000061035156
+   },
+   "torque_peak_Nm": {
+    "R": 82.29
+   },
+   "released": {
+    "R": 0.768
+   },
+   "max_pen_mm": 0.037913210690021515,
+   "drift_before_hit_mm": {
+    "R": 0.9679707029459232
+   },
+   "nan": false,
+   "ok": true
+  },
+  {
+   "scenario": "anvil",
+   "dt": 0.001,
+   "speed": 5.0,
+   "angle": 0.4,
+   "grip_limit": 100.0,
+   "hit": true,
+   "hit_err_mm": 4.232073360791155e-06,
+   "v_hit": 3.514494029297767,
+   "v_err": -0.29710119414044667,
+   "grip_peak_N": {
+    "R": 100.0
+   },
+   "torque_peak_Nm": {
+    "R": 11.96
+   },
+   "released": {
+    "R": 0.638
+   },
+   "max_pen_mm": 0.1247988548129797,
+   "drift_before_hit_mm": {
+    "R": 6.197651503559039
+   },
+   "nan": false,
+   "ok": false
+  }
+ ]
+}

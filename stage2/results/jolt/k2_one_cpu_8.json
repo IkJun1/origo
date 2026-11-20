@@ -1,0 +1,22 @@
+{
+ "meta": {
+  "engine": "jolt (jolt_mini, tight_nocache) + sapien 3.0.3 render-only"
+ },
+ "rows": [
+  {
+   "mode": "one",
+   "read": "cpu",
+   "threads": 8,
+   "sim_s": 10.0,
+   "frames": 301,
+   "renders_x_cams": 2408,
+   "rtf": 2.570277405233528,
+   "ms_physics_per_sim_s": 68.85606194846332,
+   "ms_render_per_sim_s": 320.0419600587338,
+   "pose_bitwise_equal": true,
+   "gpu_proc_mib": 167,
+   "gpu_total_mib": 503,
+   "ok": false
+  }
+ ]
+}

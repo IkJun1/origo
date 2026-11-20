@@ -1,0 +1,25 @@
+{
+ "meta": {
+  "criteria": "RTF>=4 (rigid only + contact read, no sensors)",
+  "engine": "sapien",
+  "version": "3.0.3",
+  "physx": "105.1-physx-5.3.1.patch0"
+ },
+ "rows": [
+  {
+   "dt": 0.002,
+   "workers": 8,
+   "sim_s": 3.0,
+   "build_s": 0.166053278837353,
+   "ms_step": 0.7022144033884009,
+   "ms_contact_read": 1.565736164028446,
+   "rtf_physics_plus_read": 0.8818534357554197,
+   "rtf_physics_only": 2.848132978118056,
+   "contact_points_mean": 809.5093333333333,
+   "sleepers_asleep": 5000,
+   "awake_below_ground": 1,
+   "nan": false,
+   "ok": false
+  }
+ ]
+}

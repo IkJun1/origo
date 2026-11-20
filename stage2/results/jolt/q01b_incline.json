@@ -1,0 +1,17 @@
+{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
+  {"variant": "default", "dt": 0.02, "creep_m_s": 1.96654e-07, "ok": true},
+  {"variant": "default", "dt": 0.01, "creep_m_s": 3.8734e-07, "ok": true},
+  {"variant": "default", "dt": 0.005, "creep_m_s": 2.71721e-10, "ok": true},
+  {"variant": "default", "dt": 0.002, "creep_m_s": 2.59076e-10, "ok": true},
+  {"variant": "default", "dt": 0.001, "creep_m_s": 4.82588e-11, "ok": true},
+  {"variant": "tight", "dt": 0.02, "creep_m_s": 1.92197e-07, "ok": true},
+  {"variant": "tight", "dt": 0.01, "creep_m_s": 3.84612e-07, "ok": true},
+  {"variant": "tight", "dt": 0.005, "creep_m_s": 1.2089e-10, "ok": true},
+  {"variant": "tight", "dt": 0.002, "creep_m_s": 1.87406e-10, "ok": true},
+  {"variant": "tight", "dt": 0.001, "creep_m_s": 2.32718e-11, "ok": true},
+  {"variant": "tight_iter20", "dt": 0.02, "creep_m_s": 1.41621e-10, "ok": true},
+  {"variant": "tight_iter20", "dt": 0.01, "creep_m_s": 7.75065e-10, "ok": true},
+  {"variant": "tight_iter20", "dt": 0.005, "creep_m_s": 2.2915e-11, "ok": true},
+  {"variant": "tight_iter20", "dt": 0.002, "creep_m_s": 8.29996e-11, "ok": true},
+  {"variant": "tight_iter20", "dt": 0.001, "creep_m_s": 1.76504e-10, "ok": true}
+]}

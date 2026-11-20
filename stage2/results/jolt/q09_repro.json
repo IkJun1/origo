@@ -1,0 +1,13 @@
+{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
+  {"case": "rerun", "hash": 13565086114835383367, "equal": true, "rtf": 7.8041},
+  {"case": "threads 4", "hash": 13565086114835383367, "equal": true},
+  {"case": "threads 8", "hash": 13565086114835383367, "equal": true},
+  {"case": "save/restore same system (rollback)", "hash": 13565086114835383367, "equal": true},
+  {"case": "save/restore new system (CreateBodyWithID)", "hash": 13565086114835383367, "equal": true},
+  {"case": "threads 8 + save/restore new system", "hash": 13565086114835383367, "equal": true},
+  {"case": "change rerun", "hash": 7887627188038878054, "equal": true},
+  {"case": "change + save/restore new system", "hash": 7887627188038878054, "equal": true},
+  {"case": "change + threads 8", "hash": 7887627188038878054, "equal": true},
+  {"case": "separate process threads 1", "equal": true},
+  {"case": "separate process threads 8", "equal": true}
+]}

@@ -1,0 +1,14 @@
+{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
+  {"variant": "default", "dt": 0.005, "v0": 2, "KE_loss_J": 42.4, "heat_J": 42.4, "ratio": 1, "ms_heat_per_step": 0.000766701, "ok": true},
+  {"variant": "default", "dt": 0.005, "v0": 0, "KE_loss_J": -1.84852e-17, "heat_J": 3.34814e-15, "ratio": 0, "ms_heat_per_step": 0.000419801, "ok": true},
+  {"variant": "default", "dt": 0.002, "v0": 2, "KE_loss_J": 42.4, "heat_J": 42.4001, "ratio": 1, "ms_heat_per_step": 0.000405639, "ok": true},
+  {"variant": "default", "dt": 0.002, "v0": 0, "KE_loss_J": -2.48046e-18, "heat_J": 1.90798e-15, "ratio": 0, "ms_heat_per_step": 0.000403189, "ok": true},
+  {"variant": "default", "dt": 0.001, "v0": 2, "KE_loss_J": 42.4, "heat_J": 42.4001, "ratio": 1, "ms_heat_per_step": 0.000400779, "ok": true},
+  {"variant": "default", "dt": 0.001, "v0": 0, "KE_loss_J": -1.00506e-18, "heat_J": 2.31549e-16, "ratio": 0, "ms_heat_per_step": 0.000407183, "ok": true},
+  {"variant": "tight", "dt": 0.005, "v0": 2, "KE_loss_J": 42.4, "heat_J": 42.3999, "ratio": 0.999999, "ms_heat_per_step": 0.000407129, "ok": true},
+  {"variant": "tight", "dt": 0.005, "v0": 0, "KE_loss_J": -5.21926e-18, "heat_J": 2.01661e-17, "ratio": 0, "ms_heat_per_step": 0.000405704, "ok": true},
+  {"variant": "tight", "dt": 0.002, "v0": 2, "KE_loss_J": 42.4, "heat_J": 42.4001, "ratio": 1, "ms_heat_per_step": 0.000413883, "ok": true},
+  {"variant": "tight", "dt": 0.002, "v0": 0, "KE_loss_J": -5.85087e-19, "heat_J": 2.22422e-19, "ratio": 0, "ms_heat_per_step": 0.000409356, "ok": true},
+  {"variant": "tight", "dt": 0.001, "v0": 2, "KE_loss_J": 42.4, "heat_J": 42.4001, "ratio": 1, "ms_heat_per_step": 0.000407149, "ok": true},
+  {"variant": "tight", "dt": 0.001, "v0": 0, "KE_loss_J": -2.46346e-18, "heat_J": 1.06653e-18, "ratio": 0, "ms_heat_per_step": 0.000406759, "ok": true}
+]}

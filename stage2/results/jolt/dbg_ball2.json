@@ -1,0 +1,8 @@
+{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
+  {"lift_m": 0, "damping": 0.05, "vh_max_first_0.2s": 6.67771e-06, "drift_m_s": 0.0778197},
+  {"lift_m": 0, "damping": 0, "vh_max_first_0.2s": 6.71028e-06, "drift_m_s": 0.084327},
+  {"lift_m": 0.01, "damping": 0.05, "vh_max_first_0.2s": 6.63728e-06, "drift_m_s": 0.0757178},
+  {"lift_m": 0.01, "damping": 0, "vh_max_first_0.2s": 6.67559e-06, "drift_m_s": 0.0821394},
+  {"lift_m": -0.0005, "damping": 0.05, "vh_max_first_0.2s": 6.68486e-06, "drift_m_s": 0.0779766},
+  {"lift_m": -0.0005, "damping": 0, "vh_max_first_0.2s": 6.73178e-06, "drift_m_s": 0.0844617}
+]}
