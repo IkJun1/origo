@@ -51,12 +51,13 @@
 
 ## 진행 순서
 
-현재 **2단계를 마쳤고 3단계(아키텍처 설계) 시작 전**이다. 엔진은 2026-11-13에 정했다(Jolt + SAPIEN 렌더러, ENGINE_MEASUREMENTS 10절). 단계를 마치면 이 절에 결과 문서 경로를 적는다.
+현재 **3단계를 마쳤고 4단계(걸어 다니는 뼈대) 시작 전**이다. 엔진은 2026-11-13에 정했다(Jolt + SAPIEN 렌더러, ENGINE_MEASUREMENTS 10절). 단계를 마치면 이 절에 결과 문서 경로를 적는다.
 
 - 0단계 결과: [REQUIREMENTS.md](REQUIREMENTS.md) (2026-11-12 확정)
 - 0단계 보충: [MANIPULATION_LEVELS.md](MANIPULATION_LEVELS.md) (2026-11-12 확정)
 - 1단계 결과: [ENGINE_SURVEY.md](ENGINE_SURVEY.md) (2026-11-12~13 조사, 12절은 2026-11-13 사용자 결정. 2단계는 MuJoCo CPU와 PhysX(SAPIEN)를 먼저 잰다)
 - 2단계 결과: [ENGINE_MEASUREMENTS.md](ENGINE_MEASUREMENTS.md) (2026-11-13 실측: MuJoCo, SAPIEN, 그리고 사용자 결정으로 추가한 Jolt. 측정 코드는 `stage2/`. 엔진 결정은 10절, 결정 뒤 확인은 3.9절, 7절 2~6항은 10.1절 위임 결정)
+- 3단계 결과: [ARCHITECTURE.md](ARCHITECTURE.md) (2026-11-20 위임 결정 A1~A23은 11절. 새로 잰 숫자는 10절, 측정 코드는 `stage3/`. 4단계는 9.1절 순서로 12절의 미검증 가정부터 확인한다)
 
 0. **요구사항 고정 (코드 없음)**
    - 아래 항목을 사용자에게 추천값과 근거를 붙여 묻는다.
@@ -109,7 +110,7 @@ legacy 코드를 재사용할지는 2단계 측정 결과를 보고 정한다. �
   - 셸에 `conda` 명령이 없다. `/home/ikjun/micromamba/envs/world-simulator/bin/python`을 직접 쓰거나 `~/.local/bin/micromamba run -n world-simulator python ...`을 쓴다.
   - 설치된 것: pychrono 10.0.0, Cantera 3.2.0, Newton 1.7.0. 의존성 정의는 `legacy/environment.yml`.
   - `systema` editable 설치가 `legacy/src`를 가리킨다. legacy 시험은 `legacy/`에서 `python -m pytest -q`로 돈다(CPU 역학은 `SYSTEMA_MECHANICS=cpu`).
-- 환경은 conda 단일 환경을 썼다(Chrono가 conda로만 설치됨). uv와 `.venv`는 쓰지 않는다. 새 엔진이 다른 설치 방식을 요구하면 0~2단계에서 다시 정한다.
+- 환경은 conda 단일 환경을 썼다(Chrono가 conda로만 설치됨). uv와 `.venv`는 쓰지 않는다. 4단계부터 쓸 새 환경 `ws-a`와 Jolt 빌드는 [ARCHITECTURE.md](ARCHITECTURE.md) 9.3절에 정했다(만든 뒤 이 절을 고친다).
 - GitHub Actions는 계정 사용 한도 때문에 쓰지 않는다. 검증은 로컬(필요하면 Docker)에서 한다.
 - `main`에 직접 커밋·푸시한다. 위험한 구조 변경이나 병렬 작업만 브랜치를 쓴다.
   - 커밋 명령: `git -c user.name="IKJUN LIM" -c user.email="120614924+IkJun1@users.noreply.github.com" commit`
