@@ -39,7 +39,7 @@ struct BodySpec {
 	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...)
 	int motion = 2; int layer = L::MOVING; float friction = 0.5f, restitution = 0.0f, rolling = 0.0f;
 	float mass = 0; std::array<float, 9> inertia{};          // 질량 중심 기준 관성(외부에서 계산해 덮어씀, A1)
-	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1;   // group: 개체 번호(그 개체 몸과 부딪치지 않음)
+	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0;   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체
 	double pos[3] = {0, 0, 0}; float rot[4] = {1, 0, 0, 0}; // 만들 때 자세(w x y z). 저장 때 현재 자세로 갱신
 };
 // 구속 표의 한 행. 설정은 몸체 질량 중심 좌표로 바꿔 둔다(복원 때 같은 구속이 된다)
@@ -57,7 +57,7 @@ struct Command {   // 제어 틱마다 바뀌는 구동기 명령(몸통 기준 
 struct Agent {
 	uint32 torso, upper[2], fore[2], hand[2]; int base = -1; int grip[2] = {-1, -1};
 	float shoulder[2][3];                                   // 어깨 점(몸통 몸체 좌표)
-	float vmax = 1.4f; Command cmd; uint8 sat[2] = {0, 0};
+	float vmax = 1.4f; Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
 };
 struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손
 struct PairState {     // 접촉 사건 누적(3.1절)
@@ -69,13 +69,14 @@ struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는�
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };
 
-// 같은 개체 번호를 가진 몸체끼리는 부딪치지 않는다: 개체 몸과 그 개체가 쥔 물체(3.5절)
+// 개체 몸(sub 0)은 같은 개체의 몸·쥔 물체와 부딪치지 않는다(3.5절). 같은 개체가 두 손에 쥔 물체끼리는 부딪친다(몸돌 치기)
 struct AgentGroupFilter : public GroupFilter {
-	bool CanCollide(const CollisionGroup &a, const CollisionGroup &b) const override { return a.GetGroupID() == CollisionGroup::cInvalidGroup || a.GetGroupID() != b.GetGroupID(); }
+	bool CanCollide(const CollisionGroup &a, const CollisionGroup &b) const override {
+		return a.GetGroupID() == CollisionGroup::cInvalidGroup || a.GetGroupID() != b.GetGroupID() || (a.GetSubGroupID() != 0 && b.GetSubGroupID() != 0); }
 };
 struct World {
 	Ref<AgentGroupFilter> group_filter;   // init_jolt 뒤에 만든다(Jolt 할당자)
-	void set_group(uint32 id, int g);
+	void set_group(uint32 id, int g, int sub = 0);
 	struct BPLI : public BroadPhaseLayerInterface {
 		uint GetNumBroadPhaseLayers() const override { return 2; }
 		BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer l) const override { return BroadPhaseLayer(l == L::STATIC ? 0 : 1); }

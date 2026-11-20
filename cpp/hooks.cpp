@@ -49,6 +49,7 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			float fn = F.Length(); if (fn > prm.Fmax) { F *= prm.Fmax / fn; ag.sat[h] = 1; }
 			float P = F.Dot(v - vt); if (P > prm.Pmax) { F *= prm.Pmax / P; ag.sat[h] = 1; }
 			hand->AddForce(F); torso->AddForce(-F, sh);   // 작용·반작용(A11)
+			F.StoreFloat3(reinterpret_cast<Float3 *>(ag.force[h]));
 			// 손목: 명시적 회전 PD 토크(J-10과 같은 이유로 구속 모터 대신), 토크 상한
 			Quat qe = (qt * Quat(ag.cmd.q[h][1], ag.cmd.q[h][2], ag.cmd.q[h][3], ag.cmd.q[h][0]).Normalized()) * hand->GetRotation().Conjugated();
 			if (qe.GetW() < 0) qe = -qe;

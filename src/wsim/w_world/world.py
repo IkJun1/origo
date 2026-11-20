@@ -59,6 +59,10 @@ class World:
             V, F = box_mesh(size); m, com, I = box_props(size, rho)
             params = [*size, min(0.002, 0.5 * min(size))]; jk = ka.BOX; mind = 2 * min(size)
             self.geom.add(obj, material, V, F)
+        elif kind == 'sphere':
+            r = float(size); m = rho * 4 / 3 * np.pi * r ** 3; com = np.zeros(3); I = np.eye(3) * 0.4 * m * r * r
+            params = [r]; jk = ka.SPHERE; mind = 2 * r
+            self.geom.parts[obj] = dict(material=material, primitive=('sphere', r), rev=0)
         elif kind == 'capsule':
             h, r = size; m = rho * (np.pi * r * r * 2 * h + 4 / 3 * np.pi * r ** 3); _, com, I = capsule_props(h, r, m)
             params = [h, r]; jk = ka.CAPSULE; mind = 2 * r

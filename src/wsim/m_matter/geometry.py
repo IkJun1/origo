@@ -62,3 +62,14 @@ class GeometryStore:
         world.set_shape(body, np.concatenate([[0.0], np.asarray(V, np.float32).ravel()]).astype(np.float32), float(m1), I.astype(np.float32))
         p.update(V=np.asarray(V, float), F=np.asarray(F, np.int64), rev=p['rev'] + 1)
         return p['rev']
+
+
+def cut_convex(V, F, n, d):
+    """볼록 메시를 평면 n·x = d로 자르고 n·x <= d 쪽을 돌려준다(배정밀도). 볼록체를 평면으로 자르면 조각도 볼록이다(ARCHITECTURE 3.2절)."""
+    V = np.asarray(V, float); n = np.asarray(n, float); s = V @ n - d
+    E = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1), axis=0)
+    a, b = s[E[:, 0]], s[E[:, 1]]; x = (a < 0) != (b < 0)
+    t = (a[x] / (a[x] - b[x]))[:, None]
+    P = np.concatenate([V[s <= 0], V[E[x, 0]] + t * (V[E[x, 1]] - V[E[x, 0]])])
+    h = hull_mesh(P)
+    return h.vertices, h.faces

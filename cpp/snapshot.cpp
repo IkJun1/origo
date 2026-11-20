@@ -34,7 +34,7 @@ std::string World::save() {
 		for (int k = 0; k < 3; ++k) s.pos[k] = p[k];
 		s.rot[0] = q.GetW(); s.rot[1] = q.GetX(); s.rot[2] = q.GetY(); s.rot[3] = q.GetZ();
 		o.put(s.id); o.put(s.kind); o.vec(s.p); o.put(s.motion); o.put(s.layer); o.put(s.friction); o.put(s.restitution); o.put(s.rolling);
-		o.put(s.mass); o.put(s.inertia); o.put(s.allow_sleep); o.put(s.linear_cast); o.put(s.rev); o.put(s.object); o.put(s.group); o.put(s.pos); o.put(s.rot);
+		o.put(s.mass); o.put(s.inertia); o.put(s.allow_sleep); o.put(s.linear_cast); o.put(s.rev); o.put(s.object); o.put(s.group); o.put(s.sub); o.put(s.pos); o.put(s.rot);
 	}
 	o.put(uint64(cons.size()));
 	for (auto &c : cons) {
@@ -61,7 +61,7 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	uint64 nb = in.get<uint64>();
 	for (uint64 i = 0; i < nb; ++i) {
 		BodySpec s; s.id = in.get<uint32>(); s.kind = in.get<int>(); s.p = in.vec<float>(); s.motion = in.get<int>(); s.layer = in.get<int>(); s.friction = in.get<float>(); s.restitution = in.get<float>(); s.rolling = in.get<float>();
-		s.mass = in.get<float>(); s.inertia = in.get<std::array<float, 9>>(); s.allow_sleep = in.get<bool>(); s.linear_cast = in.get<bool>(); s.rev = in.get<uint32>(); s.object = in.get<int64_t>(); s.group = in.get<int>();
+		s.mass = in.get<float>(); s.inertia = in.get<std::array<float, 9>>(); s.allow_sleep = in.get<bool>(); s.linear_cast = in.get<bool>(); s.rev = in.get<uint32>(); s.object = in.get<int64_t>(); s.group = in.get<int>(); s.sub = in.get<int>();
 		auto pos = in.get<std::array<double, 3>>(); auto rot = in.get<std::array<float, 4>>(); std::copy(pos.begin(), pos.end(), s.pos); std::copy(rot.begin(), rot.end(), s.rot);
 		uint32 rev = s.rev; w->add_body(s, EActivation::Activate, true); w->bodies[s.id].rev = rev;
 	}

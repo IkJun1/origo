@@ -63,7 +63,7 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	if (s.kind == HEIGHTFIELD) { s.motion = int(EMotionType::Static); s.layer = L::STATIC; s.rot[0] = std::cos(0.25f * JPH_PI); s.rot[1] = std::sin(0.25f * JPH_PI); s.rot[2] = s.rot[3] = 0; }
 	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), Quat(s.rot[1], s.rot[2], s.rot[3], s.rot[0]).Normalized(), EMotionType(s.motion), ObjectLayer(s.layer));
 	b.mFriction = s.friction; b.mRestitution = s.restitution; b.mLinearDamping = 0; b.mAngularDamping = 0;   // J-4
-	if (s.group >= 0) b.mCollisionGroup = CollisionGroup(group_filter, CollisionGroup::GroupID(s.group), 0);
+	if (s.group >= 0) b.mCollisionGroup = CollisionGroup(group_filter, CollisionGroup::GroupID(s.group), CollisionGroup::SubGroupID(s.sub));
 	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
 	set_mass(s, b);
 	Body *body = with_id ? bi().CreateBodyWithID(BodyID(s.id), b) : bi().CreateBody(b);
@@ -196,12 +196,12 @@ void World::grip(int k, int h) {
 	RVec3 P = bi().GetCenterOfMassPosition(hand);
 	ag.grip[h] = add_constraint(C_FIXED, ag.hand[h], best, {float(P.GetX()), float(P.GetY()), float(P.GetZ())}, prm.grip_F, prm.grip_T);
 	ConSpec &c = cons[ag.grip[h]]; c.agent = k; c.hand = h;
-	set_group(best, k);
+	set_group(best, k, 1);
 }
 
-void World::set_group(uint32 id, int g) {
-	bodies.at(id).group = g;
-	bi().SetCollisionGroup(BodyID(id), g < 0 ? CollisionGroup() : CollisionGroup(group_filter, CollisionGroup::GroupID(g), 0));
+void World::set_group(uint32 id, int g, int sub) {
+	bodies.at(id).group = g; bodies.at(id).sub = sub;
+	bi().SetCollisionGroup(BodyID(id), g < 0 ? CollisionGroup() : CollisionGroup(group_filter, CollisionGroup::GroupID(g), CollisionGroup::SubGroupID(sub)));
 }
 
 void World::release(int k, int h, int reason) {   // reason: 0 놓기 명령, 1 상한 초과, 2 물체 제거

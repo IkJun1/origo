@@ -103,7 +103,7 @@ struct PyWorld {
 		return o;
 	}
 	std::vector<uint32> ids() const { std::vector<uint32> v; for (auto &kv : w->bodies) v.push_back(kv.first); std::sort(v.begin(), v.end(), [](uint32 a, uint32 b) { return BodyID(a).GetIndex() < BodyID(b).GetIndex(); }); return v; }
-	py::dict spec(uint32 id) { auto &s = w->bodies.at(id); py::dict d; d["kind"] = s.kind; d["p"] = s.p; d["motion"] = s.motion; d["layer"] = s.layer; d["mass"] = s.mass; d["inertia"] = std::vector<float>(s.inertia.begin(), s.inertia.end()); d["rev"] = s.rev; d["object"] = s.object; d["rolling"] = s.rolling; return d; }
+	py::dict spec(uint32 id) { auto &s = w->bodies.at(id); py::dict d; d["kind"] = s.kind; d["p"] = s.p; d["motion"] = s.motion; d["layer"] = s.layer; d["mass"] = s.mass; d["inertia"] = std::vector<float>(s.inertia.begin(), s.inertia.end()); d["rev"] = s.rev; d["object"] = s.object; d["rolling"] = s.rolling; d["friction"] = s.friction; d["restitution"] = s.restitution; d["allow_sleep"] = s.allow_sleep; d["linear_cast"] = s.linear_cast; return d; }
 	py::dict timers() { py::dict d; d["jolt_s"] = w->t_jolt; d["hook_s"] = w->t_hook; d["read_s"] = w->t_read; return d; }
 	void add_impulse(uint32 id, F32 J, F64 P) { w->bi().AddImpulse(BodyID(id), Vec3(J.at(0), J.at(1), J.at(2)), RVec3(P.at(0), P.at(1), P.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
@@ -135,6 +135,14 @@ PYBIND11_MODULE(_core, m) {
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
 		.def("add_impulse", &PyWorld::add_impulse).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
+		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
+			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();
+			Mat44 Ii = mp->GetLocalSpaceInverseInertia(); Mat44 I = Ii.Inversed3x3(); py::array_t<double> o({py::ssize_t(3), py::ssize_t(3)});
+			for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) o.mutable_data()[r * 3 + c] = I(r, c);
+			Vec3 com = b->GetShape()->GetCenterOfMass();
+			return py::make_tuple(1.0 / mp->GetInverseMass(), o, std::vector<float>{com.GetX(), com.GetY(), com.GetZ()}); })
+		.def("hand_forces", [](PyWorld &s) { py::array_t<float> o({py::ssize_t(s.w->agents.size()), py::ssize_t(2), py::ssize_t(3)}); for (size_t k = 0; k < s.w->agents.size(); ++k) std::copy(&s.w->agents[k].force[0][0], &s.w->agents[k].force[0][0] + 6, o.mutable_data() + k * 6); return o; })
+		.def("set_rev", [](PyWorld &s, uint32 id, uint32 rev) { s.w->bodies.at(id).rev = rev; })   // 얼렸다가 되살린 몸체가 같은 revision을 갖게
 		.def("set_group", [](PyWorld &s, uint32 id, int g) { s.w->set_group(id, g); })
 		.def("is_active", [](PyWorld &s, uint32 id) { return s.w->bi().IsActive(BodyID(id)); })
 		.def("deactivate", [](PyWorld &s, uint32 id) { s.w->bi().DeactivateBody(BodyID(id)); })
