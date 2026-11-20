@@ -1,0 +1,133 @@
+// wsim._core: 매 스텝 도는 일(ARCHITECTURE 4.3절). Jolt 객체는 이 모듈 밖으로 나가지 않는다.
+#pragma once
+#include <Jolt/Jolt.h>
+#include <Jolt/RegisterTypes.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
+#include <Jolt/Physics/StateRecorderImpl.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Constraints/ContactConstraintManager.h>
+#include <array>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace JPH;
+
+namespace L { static constexpr ObjectLayer STATIC = 0, MOVING = 1, AGENT = 2, NUM = 3; }   // 개체 몸끼리는 부딪치지 않는다
+
+// 몸체 표의 한 행(5절): 같은 몸체를 같은 ID로 다시 만드는 데 필요한 전부
+enum Kind : int { BOX = 0, SPHERE = 1, CAPSULE = 2, HULL = 3, HEIGHTFIELD = 4 };
+struct BodySpec {
+	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...)
+	int motion = 2; int layer = L::MOVING; float friction = 0.5f, restitution = 0.0f, rolling = 0.0f;
+	float mass = 0; std::array<float, 9> inertia{};          // 질량 중심 기준 관성(외부에서 계산해 덮어씀, A1)
+	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1;   // group: 개체 번호(그 개체 몸과 부딪치지 않음)
+	double pos[3] = {0, 0, 0}; float rot[4] = {1, 0, 0, 0}; // 만들 때 자세(w x y z). 저장 때 현재 자세로 갱신
+};
+// 구속 표의 한 행. 설정은 몸체 질량 중심 좌표로 바꿔 둔다(복원 때 같은 구속이 된다)
+enum CKind : int { C_FIXED = 0, C_POINT = 1, C_HINGE = 2, C_BASE = 3 };
+struct ConSpec {
+	int kind = 0; uint32 a = 0, b = 0; std::vector<float> p; bool alive = true;
+	float fmax = 0, tmax = 0; int agent = -1, hand = -1;   // 쥐기: 유지 상한(10 ms 창 평균), 누구의 손
+	std::deque<std::array<float, 6>> win;                  // 쥐기 창 버퍼(스텝별 위치·회전 충격량)
+	Ref<Constraint> c;
+};
+struct Command {   // 제어 틱마다 바뀌는 구동기 명령(몸통 기준 좌표)
+	float v[3] = {0, 0, 0};                                 // 몸통 목표 속도 vx vy (몸 기준), 회전 속도
+	float x[2][3] = {}, q[2][4] = {{1, 0, 0, 0}, {1, 0, 0, 0}}, xv[2][3] = {}, stiff[2] = {0, 0}, ff[2][3] = {};
+};
+struct Agent {
+	uint32 torso, upper[2], fore[2], hand[2]; int base = -1; int grip[2] = {-1, -1};
+	float shoulder[2][3];                                   // 어깨 점(몸통 몸체 좌표)
+	float vmax = 1.4f; Command cmd; uint8 sat[2] = {0, 0};
+};
+struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손
+struct PairState {     // 접촉 사건 누적(3.1절)
+	int64_t start = 0; int quiet = 0; double jn = 0, jwin = 0, work = 0, slip = 0, v0 = 0;
+	double p[3] = {0, 0, 0}, n[3] = {0, 0, 0}; std::deque<float> win;
+};
+struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.010f;
+	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
+};
+
+// 같은 개체 번호를 가진 몸체끼리는 부딪치지 않는다: 개체 몸과 그 개체가 쥔 물체(3.5절)
+struct AgentGroupFilter : public GroupFilter {
+	bool CanCollide(const CollisionGroup &a, const CollisionGroup &b) const override { return a.GetGroupID() == CollisionGroup::cInvalidGroup || a.GetGroupID() != b.GetGroupID(); }
+};
+struct World {
+	Ref<AgentGroupFilter> group_filter;   // init_jolt 뒤에 만든다(Jolt 할당자)
+	void set_group(uint32 id, int g);
+	struct BPLI : public BroadPhaseLayerInterface {
+		uint GetNumBroadPhaseLayers() const override { return 2; }
+		BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer l) const override { return BroadPhaseLayer(l == L::STATIC ? 0 : 1); }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+		const char *GetBroadPhaseLayerName(BroadPhaseLayer l) const override { return l.GetValue() == 0 ? "STATIC" : "MOVING"; }
+#endif
+	} bpli;
+	struct OVBPF : public ObjectVsBroadPhaseLayerFilter {
+		bool ShouldCollide(ObjectLayer a, BroadPhaseLayer b) const override { return !(a == L::STATIC && b.GetValue() == 0); }
+	} ovbpf;
+	struct OLPF : public ObjectLayerPairFilter {
+		bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override { return !(a == L::STATIC && b == L::STATIC) && !(a == L::AGENT && b == L::AGENT); }
+	} olpf;
+	std::unique_ptr<TempAllocatorImpl> temp; std::unique_ptr<JobSystem> jobs; std::unique_ptr<PhysicsSystem> ps;
+	float dt; int threads; uint max_bodies; int64_t tick = 0; Params prm;
+	std::map<uint32, BodySpec> bodies;                     // 열쇠 = 몸체 번호(인덱스·순번)
+	std::vector<ConSpec> cons; std::vector<Agent> agents; std::map<uint32, BodyPart> parts;
+	std::map<uint64, PairState> pairs;                      // 열쇠 = (작은 인덱스 << 32) | 큰 인덱스
+	std::vector<double> fwork; std::vector<uint32> fwork_ids; // 몸체 인덱스별 마찰 일 누적(다음 advance가 비움)
+	std::vector<uint8> motion_ix; std::vector<float> rolling_ix; std::vector<int> agent_ix, part_ix;   // 훅이 쓰는 인덱스별 표(지도 검색을 피한다)
+	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
+	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
+	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘) 합
+	std::vector<double> ev_start, ev_end, ev_release;        // 이번 advance의 사건
+	int steps_in_advance = 0; double t_jolt = 0, t_hook = 0, t_read = 0;
+	Array<ContactConstraintManager::LastContactImpulse> li;
+
+	World(float dt, int threads, uint max_bodies);
+	BodyInterface &bi() { return ps->GetBodyInterfaceNoLock(); }
+	// 몸체·형상
+	uint32 add_body(BodySpec s, EActivation act, bool with_id = false);
+	RefConst<Shape> make_shape(const BodySpec &s) const;
+	void remove_body(uint32 id);
+	void set_shape(uint32 id, const std::vector<float> &hull, float mass, const std::array<float, 9> &inertia);
+	void set_mass(BodySpec &s, BodyCreationSettings &b) const;
+	std::vector<float> triangles(uint32 id) const;          // 그 revision의 충돌 형상 삼각형(몸체 좌표, 9 float/삼각형)
+	std::vector<float> heights(uint32 id) const;            // 높이장의 실제(양자화된) 표본
+	// 구속
+	int add_constraint(int kind, uint32 a, uint32 b, const std::vector<float> &world_params, float fmax = 0, float tmax = 0);
+	Ref<Constraint> make_constraint(const ConSpec &c);
+	void remove_constraint(int h);
+	// 개체
+	int add_agent(const Agent &a);
+	void grip(int agent, int hand);
+	void release(int agent, int hand, int reason);
+	// 진행
+	void advance(int n);
+	void actuate();
+	void hook();
+	void add_fwork(BodyID b, double w) { uint32 i = b.GetIndex(); if (fwork[i] == 0) fwork_ids.push_back(b.GetIndexAndSequenceNumber()); fwork[i] += w; }
+	// 저장·복원(snapshot.cpp)
+	std::string save();
+	static std::unique_ptr<World> restore(const std::string &bytes, int threads);
+};
+std::string format_fingerprint();

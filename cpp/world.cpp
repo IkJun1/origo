@@ -1,0 +1,215 @@
+// 세계 설정, 몸체·형상, 구속, 개체 등록
+#include "core.h"
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Body/BodyLockMulti.h>
+#include <stdexcept>
+
+static void init_jolt() {
+	static bool done = false;
+	if (done) return;
+	RegisterDefaultAllocator(); Factory::sInstance = new Factory(); RegisterTypes(); done = true;
+}
+
+World::World(float dt_, int threads_, uint max_bodies_) : dt(dt_), threads(threads_), max_bodies(max_bodies_) {
+	if (!(dt > 0) || !std::isfinite(dt)) throw std::invalid_argument("dt must be finite and > 0");
+	init_jolt(); group_filter = new AgentGroupFilter;
+	temp = std::make_unique<TempAllocatorImpl>(256 * 1024 * 1024);
+	if (threads <= 1) jobs = std::make_unique<JobSystemSingleThreaded>(cMaxPhysicsJobs);
+	else jobs = std::make_unique<JobSystemThreadPool>(cMaxPhysicsJobs, cMaxPhysicsBarriers, threads - 1);
+	ps = std::make_unique<PhysicsSystem>();
+	ps->Init(max_bodies, 0, 65536, 65536, bpli, ovbpf, olpf);
+	ps->SetGravity(Vec3(0, 0, -9.81f));
+	PhysicsSettings s = ps->GetPhysicsSettings();          // tight_nocache(EM 3.9, LESSONS_LEARNED 3절)
+	s.mPenetrationSlop = 0.0005f; s.mMinVelocityForRestitution = 0.01f;
+	s.mBodyPairCacheMaxDeltaPositionSq = 0.0f; s.mBodyPairCacheCosMaxDeltaRotationDiv2 = 1.0f;
+	ps->SetPhysicsSettings(s);
+	v_pre.resize(max_bodies); w_pre.resize(max_bodies); fwork.assign(max_bodies, 0.0);
+	motion_ix.assign(max_bodies, 0); rolling_ix.assign(max_bodies, 0.0f); agent_ix.assign(max_bodies, -1); part_ix.assign(max_bodies, -1);
+}
+
+RefConst<Shape> World::make_shape(const BodySpec &s) const {
+	const auto &p = s.p;
+	ShapeSettings::ShapeResult r;
+	switch (s.kind) {
+	case BOX: r = BoxShapeSettings(Vec3(p[0], p[1], p[2]), p[3]).Create(); break;
+	case SPHERE: r = SphereShapeSettings(p[0]).Create(); break;
+	case CAPSULE: {   // Jolt 캡슐 축은 Y. 몸체 좌표의 z축으로 돌려 둔다
+		RefConst<Shape> cap = CapsuleShapeSettings(p[0], p[1]).Create().Get();
+		r = RotatedTranslatedShapeSettings(Vec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), cap).Create(); break; }
+	case HULL: {
+		Array<Vec3> pts; for (size_t i = 1; i + 2 < p.size(); i += 3) pts.push_back(Vec3(p[i], p[i + 1], p[i + 2]));
+		r = ConvexHullShapeSettings(pts, p[0]).Create(); break; }
+	case HEIGHTFIELD: {   // Jolt 높이장은 Y-up(J-8). 몸체를 X축 +90°로 돌리고 행 순서를 뒤집어 넣는다
+		int n = int(p[0]); float cell = p[1]; std::vector<float> h(size_t(n) * n);
+		for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) h[size_t(j) * n + i] = p[2 + size_t(n - 1 - j) * n + i];
+		HeightFieldShapeSettings ss(h.data(), Vec3(-0.5f * cell * (n - 1), 0, -0.5f * cell * (n - 1)), Vec3(cell, 1, cell), n);
+		ss.mBlockSize = 4; r = ss.Create(); break; }
+	default: throw std::invalid_argument("unknown shape kind");
+	}
+	if (r.HasError()) throw std::runtime_error("shape: " + std::string(r.GetError().c_str()));
+	return r.Get();
+}
+
+void World::set_mass(BodySpec &s, BodyCreationSettings &b) const {
+	if (s.motion == int(EMotionType::Static) || s.mass <= 0) return;
+	b.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
+	b.mMassPropertiesOverride.mMass = s.mass;
+	Mat44 I = Mat44::sIdentity(); for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) I(r, c) = s.inertia[r * 3 + c];
+	b.mMassPropertiesOverride.mInertia = I;
+}
+
+uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
+	if (s.kind == HEIGHTFIELD) { s.motion = int(EMotionType::Static); s.layer = L::STATIC; s.rot[0] = std::cos(0.25f * JPH_PI); s.rot[1] = std::sin(0.25f * JPH_PI); s.rot[2] = s.rot[3] = 0; }
+	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), Quat(s.rot[1], s.rot[2], s.rot[3], s.rot[0]).Normalized(), EMotionType(s.motion), ObjectLayer(s.layer));
+	b.mFriction = s.friction; b.mRestitution = s.restitution; b.mLinearDamping = 0; b.mAngularDamping = 0;   // J-4
+	if (s.group >= 0) b.mCollisionGroup = CollisionGroup(group_filter, CollisionGroup::GroupID(s.group), 0);
+	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
+	set_mass(s, b);
+	Body *body = with_id ? bi().CreateBodyWithID(BodyID(s.id), b) : bi().CreateBody(b);
+	if (!body) throw std::runtime_error("body limit reached");
+	s.id = body->GetID().GetIndexAndSequenceNumber();
+	bi().AddBody(body->GetID(), s.motion == int(EMotionType::Static) ? EActivation::DontActivate : act);
+	bodies[s.id] = s; uint32 ix = body->GetID().GetIndex(); motion_ix[ix] = uint8(s.motion); rolling_ix[ix] = s.rolling;
+	return s.id;
+}
+
+void World::remove_body(uint32 id) {
+	auto it = bodies.find(id); if (it == bodies.end()) throw std::invalid_argument("no such body");
+	for (size_t a = 0; a < agents.size(); ++a) for (int h = 0; h < 2; ++h) if (agents[a].grip[h] >= 0 && cons[agents[a].grip[h]].b == id) release(int(a), h, 2);
+	BodyID b(id); AABox box = bi().GetTransformedShape(b).GetWorldSpaceBounds(); box.ExpandBy(Vec3::sReplicate(0.01f));
+	bi().RemoveBody(b); bi().DestroyBody(b); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1;
+	bi().ActivateBodiesInAABox(box, {}, {});   // J-6: 받침을 지우면 위의 잠든 몸체를 깨운다
+}
+
+void World::set_shape(uint32 id, const std::vector<float> &hull, float mass, const std::array<float, 9> &inertia) {
+	BodySpec &s = bodies.at(id); s.kind = HULL; s.p = hull; s.mass = mass; s.inertia = inertia; ++s.rev;
+	BodyID b(id); AABox before = bi().GetTransformedShape(b).GetWorldSpaceBounds();
+	bi().SetShape(b, make_shape(s), false, EActivation::Activate);
+	BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), b);
+	MassProperties mp; mp.mMass = mass; mp.mInertia = Mat44::sIdentity();
+	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = inertia[r * 3 + c];
+	lk.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
+	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});   // 작아진 형상 위의 잠든 몸체(J-6)
+}
+
+std::vector<float> World::triangles(uint32 id) const {
+	RefConst<Shape> sh = ps->GetBodyInterfaceNoLock().GetShape(BodyID(id));
+	// 몸체 좌표. 감싼 형상(돌린 캡슐)은 잎 형상을 모아 각각 꺼낸다(감싼 형상에 바로 부르면 Jolt가 거부한다)
+	AllHitCollisionCollector<TransformedShapeCollector> leaves;
+	sh->CollectTransformedShapes(AABox::sBiggest(), sh->GetCenterOfMass(), Quat::sIdentity(), Vec3::sOne(), SubShapeIDCreator(), leaves, {});
+	std::vector<float> out; Float3 buf[3 * 256];
+	for (auto &ts : leaves.mHits) {
+		Shape::GetTrianglesContext ctx; ts.GetTrianglesStart(ctx, AABox::sBiggest(), RVec3::sZero());
+		for (;;) { int n = ts.GetTrianglesNext(ctx, 256, buf); if (n == 0) break; for (int i = 0; i < 3 * n; ++i) out.insert(out.end(), {buf[i].x, buf[i].y, buf[i].z}); }
+	}
+	return out;
+}
+
+std::vector<float> World::heights(uint32 id) const {   // 세계 행 순서(행 = y, 열 = x)로 되돌려 준다
+	const BodySpec &s = bodies.at(id); int n = int(s.p[0]);
+	auto *hf = static_cast<const HeightFieldShape *>(ps->GetBodyInterfaceNoLock().GetShape(BodyID(id)).GetPtr());
+	std::vector<float> local(size_t(n) * n), out(size_t(n) * n);
+	hf->GetHeights(0, 0, n, n, local.data(), n);
+	for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) out[size_t(n - 1 - j) * n + i] = local[size_t(j) * n + i];
+	return out;
+}
+
+// world_params: fixed/point(점 xyz), hinge(점 xyz, 축 xyz, 최소각, 최대각), base(점 xyz). 몸체 질량 중심 좌표로 바꿔 저장한다
+int World::add_constraint(int kind, uint32 a, uint32 b, const std::vector<float> &w, float fmax, float tmax) {
+	ConSpec c; c.kind = kind; c.a = a; c.b = b; c.fmax = fmax; c.tmax = tmax;
+	auto inv = [&](uint32 id) { return bi().GetCenterOfMassTransform(BodyID(id)).InversedRotationTranslation(); };
+	RVec3 P(w.at(0), w.at(1), w.at(2)); RMat44 Ta = kind == C_BASE ? RMat44::sIdentity() : inv(a), Tb = inv(b);   // 몸통 구속의 첫 몸체는 세계
+	Vec3 pa = Vec3(Ta * P), pb = Vec3(Tb * P);
+	c.p = {pa.GetX(), pa.GetY(), pa.GetZ(), pb.GetX(), pb.GetY(), pb.GetZ()};
+	Vec3 X = Vec3::sAxisX(), Y = Vec3::sAxisY();
+	if (kind == C_HINGE) { X = Vec3(w.at(3), w.at(4), w.at(5)).Normalized(); Y = X.GetNormalizedPerpendicular(); }
+	for (const RMat44 *T : {&Ta, &Tb}) { Vec3 x = T->Multiply3x3(X), y = T->Multiply3x3(Y); c.p.insert(c.p.end(), {x.GetX(), x.GetY(), x.GetZ(), y.GetX(), y.GetY(), y.GetZ()}); }
+	if (kind == C_HINGE) c.p.insert(c.p.end(), {w.at(6), w.at(7)});
+	c.c = make_constraint(c); ps->AddConstraint(c.c);
+	cons.push_back(c); return int(cons.size()) - 1;
+}
+
+Ref<Constraint> World::make_constraint(const ConSpec &c) {
+	const auto &p = c.p; Vec3 pa(p[0], p[1], p[2]), pb(p[3], p[4], p[5]), xa(p[6], p[7], p[8]), ya(p[9], p[10], p[11]), xb(p[12], p[13], p[14]), yb(p[15], p[16], p[17]);
+	TwoBodyConstraintSettings *s = nullptr; Ref<TwoBodyConstraintSettings> keep;
+	if (c.kind == C_FIXED) { auto *f = new FixedConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mAxisX1 = xa; f->mAxisY1 = ya; f->mAxisX2 = xb; f->mAxisY2 = yb; s = f; }
+	else if (c.kind == C_POINT) { auto *f = new PointConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; s = f; }
+	else if (c.kind == C_HINGE) { auto *f = new HingeConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mHingeAxis1 = xa; f->mNormalAxis1 = ya; f->mHingeAxis2 = xb; f->mNormalAxis2 = yb; f->mLimitsMin = p[18]; f->mLimitsMax = p[19]; s = f; }
+	else {   // 몸통: 세계에 대해 z 이동과 x·y 회전을 고정, x·y 이동과 z 회전은 힘 상한이 있는 속도 구동(I05)
+		auto *f = new SixDOFConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPosition1 = pa; f->mPosition2 = pb;
+		using A = SixDOFConstraintSettings::EAxis;
+		f->MakeFixedAxis(A::TranslationZ); f->MakeFixedAxis(A::RotationX); f->MakeFixedAxis(A::RotationY);
+		f->mMotorSettings[A::TranslationX].SetForceLimit(prm.torso_force); f->mMotorSettings[A::TranslationY].SetForceLimit(prm.torso_force);
+		f->mMotorSettings[A::RotationZ].SetTorqueLimit(prm.torso_force); s = f;
+	}
+	keep = s;
+	BodyID ids[2] = {BodyID(c.a), BodyID(c.b)};
+	if (c.kind == C_BASE) { BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), ids[1]); Ref<Constraint> r = s->Create(Body::sFixedToWorld, lk.GetBody());
+		auto *six = static_cast<SixDOFConstraint *>(r.GetPtr()); using A = SixDOFConstraintSettings::EAxis;
+		for (auto ax : {A::TranslationX, A::TranslationY, A::RotationZ}) six->SetMotorState(ax, EMotorState::Velocity);
+		return r; }
+	BodyLockMultiWrite lk(ps->GetBodyLockInterfaceNoLock(), ids, 2);
+	return s->Create(*lk.GetBody(0), *lk.GetBody(1));
+}
+
+void World::remove_constraint(int h) {
+	ConSpec &c = cons.at(h); if (!c.alive) return;
+	ps->RemoveConstraint(c.c); c.c = nullptr; c.alive = false; c.win.clear();
+}
+
+int World::add_agent(const Agent &a) {
+	agents.push_back(a); int k = int(agents.size()) - 1;
+	uint32 ids[7] = {a.torso, a.upper[0], a.upper[1], a.fore[0], a.fore[1], a.hand[0], a.hand[1]};
+	for (int i = 0; i < 7; ++i) { parts[ids[i]] = {k, i}; agent_ix[BodyID(ids[i]).GetIndex()] = k; part_ix[BodyID(ids[i]).GetIndex()] = i; }
+	touch.assign(agents.size() * 96 * 2, 0.0f);
+	return k;
+}
+
+// 쥐기(3.5절): 직전 스텝에 손과 충격량이 있었거나 손바닥 면에서 5 mm 안인 동적 물체 중 손바닥 중심에 가장 가까운 것
+void World::grip(int k, int h) {
+	Agent &ag = agents.at(k); if (ag.grip[h] >= 0) return;
+	BodyID hand(ag.hand[h]); RMat44 T = bi().GetCenterOfMassTransform(hand);
+	RVec3 palm = T * Vec3(prm.palm[0], prm.palm[1], prm.palm[2]);
+	std::map<uint32, bool> cand;
+	ps->GetContactManager().GetLastContactImpulses(li);
+	for (auto &c : li) {
+		float jn = 0; for (uint i = 0; i < c.mNumPoints; ++i) jn += c.mNonPenetrationLambda[i];
+		if (jn <= 0) continue;
+		if (c.mBodyA == hand) cand[c.mBodyB.GetIndexAndSequenceNumber()] = true;
+		if (c.mBodyB == hand) cand[c.mBodyA.GetIndexAndSequenceNumber()] = true;
+	}
+	// 5 mm 안: 손 상자를 면마다 5 mm 키워 겹침을 본다. mMaxSeparationDistance는 2 mm 틈도 놓쳤다(J-13)
+	// shortcut: 키운 상자의 모서리는 대각선으로 5 mm보다 조금 더 닿는다. 손 형상이 상자가 아니게 되면 바꾼다
+	const BodySpec &hs = bodies.at(ag.hand[h]);
+	Vec3 scale(1 + prm.grip_reach / hs.p[0], 1 + prm.grip_reach / hs.p[1], 1 + prm.grip_reach / hs.p[2]);
+	CollideShapeSettings cs; AllHitCollisionCollector<CollideShapeCollector> hits;
+	ps->GetNarrowPhaseQuery().CollideShape(bi().GetShape(hand).GetPtr(), scale, T, cs, RVec3::sZero(), hits);
+	for (auto &hh : hits.mHits) cand[hh.mBodyID2.GetIndexAndSequenceNumber()] = true;
+	uint32 best = 0; double bd = 1e30;
+	for (auto &kv : cand) {
+		auto it = bodies.find(kv.first); if (it == bodies.end() || it->second.motion != int(EMotionType::Dynamic) || it->second.layer == L::AGENT) continue;
+		double d = (bi().GetCenterOfMassPosition(BodyID(kv.first)) - palm).Length();
+		if (d < bd) { bd = d; best = kv.first; }
+	}
+	if (bd > 1e29) return;
+	RVec3 P = bi().GetCenterOfMassPosition(hand);
+	ag.grip[h] = add_constraint(C_FIXED, ag.hand[h], best, {float(P.GetX()), float(P.GetY()), float(P.GetZ())}, prm.grip_F, prm.grip_T);
+	ConSpec &c = cons[ag.grip[h]]; c.agent = k; c.hand = h;
+	set_group(best, k);
+}
+
+void World::set_group(uint32 id, int g) {
+	bodies.at(id).group = g;
+	bi().SetCollisionGroup(BodyID(id), g < 0 ? CollisionGroup() : CollisionGroup(group_filter, CollisionGroup::GroupID(g), 0));
+}
+
+void World::release(int k, int h, int reason) {   // reason: 0 놓기 명령, 1 상한 초과, 2 물체 제거
+	Agent &ag = agents.at(k); int g = ag.grip[h]; if (g < 0) return;
+	ConSpec &c = cons[g];
+	ev_release.insert(ev_release.end(), {double(tick), double(k), double(h), double(c.b), double(reason)});
+	ps->GetBodyInterfaceNoLock().ActivateBody(BodyID(c.b));
+	remove_constraint(g); ag.grip[h] = -1;
+	bool still = false; for (int o = 0; o < 2; ++o) if (ag.grip[o] >= 0 && cons[ag.grip[o]].b == c.b) still = true;
+	if (!still) set_group(c.b, -1);
+}

@@ -7,3 +7,7 @@ htmlcov/
 output/
 *.egg-info/
 verification_results/
+build/
+src/wsim/_core*.so
+bench/history.jsonl
+bench/out/

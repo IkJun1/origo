@@ -110,11 +110,17 @@ legacy 코드를 재사용할지는 2단계 측정 결과를 보고 정한다. �
   - 셸에 `conda` 명령이 없다. `/home/ikjun/micromamba/envs/world-simulator/bin/python`을 직접 쓰거나 `~/.local/bin/micromamba run -n world-simulator python ...`을 쓴다.
   - 설치된 것: pychrono 10.0.0, Cantera 3.2.0, Newton 1.7.0. 의존성 정의는 `legacy/environment.yml`.
   - `systema` editable 설치가 `legacy/src`를 가리킨다. legacy 시험은 `legacy/`에서 `python -m pytest -q`로 돈다(CPU 역학은 `SYSTEMA_MECHANICS=cpu`).
-- 환경은 conda 단일 환경을 썼다(Chrono가 conda로만 설치됨). uv와 `.venv`는 쓰지 않는다. 4단계부터 쓸 새 환경 `ws-a`와 Jolt 빌드는 [ARCHITECTURE.md](ARCHITECTURE.md) 9.3절에 정했다(만든 뒤 이 절을 고친다).
+- 환경은 conda 단일 환경을 썼다(Chrono가 conda로만 설치됨). uv와 `.venv`는 쓰지 않는다.
+- **4단계부터의 환경 `ws-a`**(설계 근거는 [ARCHITECTURE.md](ARCHITECTURE.md) 9.3절). 정의는 저장소 루트 `environment.yml`이다. 위의 `world-simulator` 환경과 legacy 시험은 그대로 둔다.
+  - 만들기: `~/.local/bin/micromamba create -y -f environment.yml`
+  - C++ 코어 빌드(Jolt v5.6.0 tarball을 SHA-256으로 고정해 받고 `stage2/jolt/patches/contact_impulses.patch`를 적용한다. 결과 `src/wsim/_core*.so`, 둘 다 git 밖):
+    `PATH=~/micromamba/envs/ws-a/bin:$PATH cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$HOME/micromamba/envs/ws-a/bin/python && PATH=~/micromamba/envs/ws-a/bin:$PATH cmake --build build -j 18`
+  - 시험: `~/micromamba/envs/ws-a/bin/python -m pytest -q`(패키지 설치 없이 `pyproject.toml`의 `pythonpath`로 찾는다). P08 속도 시험만: `~/micromamba/envs/ws-a/bin/python bench/p03.py`(결과는 `bench/history.jsonl`에 덧붙고 git 밖이다)
+  - 커밋 전에 P08을 돌린다(아래 커밋 관례). git 훅으로 강제하지는 않는다(같은 폴더를 쓰는 다른 세션의 커밋을 막지 않으려고).
 - GitHub Actions는 계정 사용 한도 때문에 쓰지 않는다. 검증은 로컬(필요하면 Docker)에서 한다.
 - `main`에 직접 커밋·푸시한다. 위험한 구조 변경이나 병렬 작업만 브랜치를 쓴다.
   - 커밋 명령: `git -c user.name="IKJUN LIM" -c user.email="120614924+IkJun1@users.noreply.github.com" commit`
   - 메시지 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`를 붙인다.
-  - 기능 단위로 커밋하고 푸시한다.
+  - 기능 단위로 커밋하고 푸시한다. 4단계부터는 커밋마다 P08(`bench/p03.py`)을 돌려 기록을 남긴다.
 - 단위는 SI만 쓴다(온도 K, 각도 rad). 우수 좌표계, Z-up, 자세는 단위 쿼터니언. 시간 기준은 실제 계산을 마친 월드 시간이다(배속을 요청했다고 시간을 더하지 않는다).
 - 사용자와의 대화는 한국어로 한다.

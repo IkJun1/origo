@@ -1,0 +1,19 @@
+# ws-a: 4단계부터 쓰는 단일 환경(ARCHITECTURE 9.3절). 만들기: README '환경과 관례'
+name: ws-a
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - cmake=4.4.5
+  - ninja=1.13.2
+  - pip:
+      - sapien==3.0.3
+      - numpy==2.5.4
+      - manifold3d==3.5.5
+      - trimesh==5.2.1
+      - scipy==1.18.1
+      - landlab==2.11.0
+      - pvlib==0.16.1
+      - pybind11==2.13.6
+      - pytest
