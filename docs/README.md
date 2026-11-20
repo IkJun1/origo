@@ -51,13 +51,14 @@
 
 ## 진행 순서
 
-현재 **3단계를 마쳤고 4단계(걸어 다니는 뼈대) 시작 전**이다. 엔진은 2026-11-13에 정했다(Jolt + SAPIEN 렌더러, ENGINE_MEASUREMENTS 10절). 단계를 마치면 이 절에 결과 문서 경로를 적는다.
+현재 **4단계(걸어 다니는 뼈대)를 마쳤고 5단계(실험 주도 개발, EXP01부터) 시작 전**이다. 엔진은 2026-11-13에 정했다(Jolt + SAPIEN 렌더러, ENGINE_MEASUREMENTS 10절). 단계를 마치면 이 절에 결과 문서 경로를 적는다.
 
 - 0단계 결과: [REQUIREMENTS.md](REQUIREMENTS.md) (2026-11-12 확정)
 - 0단계 보충: [MANIPULATION_LEVELS.md](MANIPULATION_LEVELS.md) (2026-11-12 확정)
 - 1단계 결과: [ENGINE_SURVEY.md](ENGINE_SURVEY.md) (2026-11-12~13 조사, 12절은 2026-11-13 사용자 결정. 2단계는 MuJoCo CPU와 PhysX(SAPIEN)를 먼저 잰다)
 - 2단계 결과: [ENGINE_MEASUREMENTS.md](ENGINE_MEASUREMENTS.md) (2026-11-13 실측: MuJoCo, SAPIEN, 그리고 사용자 결정으로 추가한 Jolt. 측정 코드는 `stage2/`. 엔진 결정은 10절, 결정 뒤 확인은 3.9절, 7절 2~6항은 10.1절 위임 결정)
 - 3단계 결과: [ARCHITECTURE.md](ARCHITECTURE.md) (2026-11-20 위임 결정 A1~A23은 11절. 새로 잰 숫자는 10절, 측정 코드는 `stage3/`. 4단계는 9.1절 순서로 12절의 미검증 가정부터 확인한다)
+- 4단계 결과: 코드 `cpp/`·`src/wsim/`, 시험 `tests/`(59개 통과), 속도 `bench/p03.py`. P08은 가짜 부하를 넣고 실시간 4.16~4.36배로 통과(여유 5~10%). 가정 16개의 결과는 [ARCHITECTURE.md](ARCHITECTURE.md) 12절 마지막 열(틀림: 7 타일 비용, 10 관찰자 4배속, 16 스텝 훅 예산 일부), 속도·구현 상태는 13절, 위임 결정 A24~A32는 11절 (2026-11-20)
 
 0. **요구사항 고정 (코드 없음)**
    - 아래 항목을 사용자에게 추천값과 근거를 붙여 묻는다.
