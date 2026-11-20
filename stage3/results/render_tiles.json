@@ -1,0 +1,42 @@
+{
+ "meta": {
+  "engine": "sapien 3.0.3 render-only",
+  "cams": 8,
+  "res": 128,
+  "read": "cuda"
+ },
+ "rows": [
+  {
+   "mode": "none",
+   "tiles": 0,
+   "fps": 1037.2312721202206
+  },
+  {
+   "mode": "tile1",
+   "tiles": 1,
+   "boxes_in_biggest": 5000,
+   "fps": 2059.3128860546503,
+   "ms_rebuild_tile": 0.876762016559951,
+   "ms_next_frame_8cams": 8.571110010962002,
+   "gpu_proc_mib": 323
+  },
+  {
+   "mode": "tile16",
+   "tiles": 16,
+   "boxes_in_biggest": 359,
+   "fps": 2054.487299499102,
+   "ms_rebuild_tile": 0.13360349112190306,
+   "ms_next_frame_8cams": 7.358471499173902,
+   "gpu_proc_mib": 323
+  },
+  {
+   "mode": "tile64",
+   "tiles": 64,
+   "boxes_in_biggest": 100,
+   "fps": 2049.7162029534493,
+   "ms_rebuild_tile": 0.08999300189316273,
+   "ms_next_frame_8cams": 7.575642492156476,
+   "gpu_proc_mib": 323
+  }
+ ]
+}
