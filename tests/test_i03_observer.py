@@ -1,0 +1,52 @@
+"""I03: 관찰자(별도 프로세스) — 정지·재생·배속·저장·복원·찌르기. 찌르기는 상한 있는 충격량이고 기록돼 재생하면 같은 결과(A 등급).
+창 모드는 Xvfb에서 SAPIEN 뷰어로 돌려 캐릭터 시점 화면을 저장한다(사람이 볼 수 있게 bench/out/observer_*.png)."""
+import os, shutil, subprocess, sys, time
+import numpy as np
+import pytest
+from conftest import run, ROOT
+from wsim.w_world.world import World
+from wsim.w_world.runner import Runner
+from wsim.i_interface.observer import POKE_N_S
+
+
+def test_observer_pause_speed_poke_save():
+    from conftest import small_world
+    w = small_world.__wrapped__()
+    r = Runner(w, render=False, sound=False, b_procs=False, fake=None,
+               observer=dict(mode='offscreen', fps=30.0, script=[(3, 'space'), (40, 'space'), (45, 'n'), (50, 'g'), (55, 'k')]))
+    try:
+        t = time.perf_counter(); r.run(2.0, realtime=True); wall = time.perf_counter() - t
+        assert wall > 2.0                                             # 실시간 진행 + 정지 구간
+        assert r.speed == 2.0 and r.saved is not None
+        assert len(w.inputs) == 1 and np.linalg.norm(w.inputs[0][2]) <= POKE_N_S * (1 + 1e-6)
+    finally:
+        r.close()
+
+
+def test_poke_log_replays_bitwise(small_world):
+    w = small_world; run(w, 10); s0 = w.save()
+    b = w.agents[0]['hand'][1]; w.poke(b, [1.0, 0, 0.5], [0, 0, 1.0]); run(w, 60, 0.1)
+    w2 = World.restore(s0, threads=4); w2.pending = list(w.inputs); run(w2, 60, 0.1)
+    assert w2.state_hash() == w.state_hash()
+
+
+def test_observer_restore_goes_back():
+    from conftest import small_world
+    w = small_world.__wrapped__()
+    r = Runner(w, render=False, sound=False, b_procs=False, fake=None, observer=dict(mode='offscreen', fps=60.0, script=[(2, 'k'), (40, 'l')]))
+    try:
+        r.run(1.0, realtime=True)
+        assert r.w is not w and r.w.clock.tick < 100 * 5                   # 저장한 틱으로 돌아갔다
+    finally:
+        r.close()
+
+
+@pytest.mark.skipif(shutil.which('xvfb-run') is None, reason='Xvfb 없음')
+def test_observer_window_character_view():
+    out = os.path.join(ROOT, 'bench', 'out'); os.makedirs(out, exist_ok=True)
+    r = subprocess.run(['xvfb-run', '-a', sys.executable, os.path.join(ROOT, 'tests', 'observer_window.py'), out], capture_output=True, text=True, timeout=600)
+    assert 'ok' in r.stdout, r.stdout[-2000:] + r.stderr[-3000:]
+    from PIL import Image
+    for name in ('observer_free.png', 'observer_char.png'):
+        img = np.asarray(Image.open(os.path.join(out, name)))
+        assert img.std() > 3, name                                          # 무언가 그렸다

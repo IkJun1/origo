@@ -23,12 +23,27 @@ def busy(ms):
     while time.perf_counter() < t: pass
 
 
+def package(w):
+    """렌더·관찰자 프로세스에 보낼 전체 장면: 칸별 (revision, 충돌 형상 삼각형), 지형(세계 좌표), 색, 개체 몸통 칸."""
+    c = w.core; ids = np.array(c.ids(), np.uint32)
+    meshes = {int(slot(b)): (c.spec(b)['rev'], c.triangles(b)) for b in ids if b != w.terrain_body}
+    torso = [int(slot(a['torso'])) for a in w.agents]
+    from ..m_matter import materials
+    from ..o_optics.scene import quat_mat
+    colors = {int(slot(o['body'])): materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] is not None}
+    for a in w.agents:
+        for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
+    X = c.poses64(np.array([w.terrain_body], np.uint32))[0]          # 높이장 몸체는 X축 +90°로 돌아 있다(J-8): 세계 좌표로 옮긴다
+    terrain = (c.triangles(w.terrain_body).astype(float) @ quat_mat(X[None, 3:7])[0].T + X[:3]).astype(np.float32)
+    return dict(terrain=terrain, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors)
+
+
 class Timers(dict):
     def add(self, k, dt): self[k] = self.get(k, 0.0) + dt
 
 
 class Runner:
-    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS):
+    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0):
         self.delay_ctl = delay_ticks // PERIODS['control']
         self.w = world; self.t = Timers(); self.ctx = mp.get_context('spawn'); self.procs = []
         n = len(world.agents)
@@ -47,6 +62,11 @@ class Runner:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
             p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); self.procs.append(p); self.rconn = a
             a.send(self.package())
+        self.oconn = None; self.paused = False; self.speed = None; self.saved = None
+        if observer:
+            a, b = self.ctx.Pipe(); from ..i_interface import observer as O
+            p = self.ctx.Process(target=O.main, args=(self.bus.args(), b), kwargs=observer, daemon=True); p.start(); self.procs.append(p); self.oconn = a
+            a.send(self.package())
         if sound:
             a, b = self.ctx.Pipe(); from ..a_acoustics import sound as S
             p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); self.procs.append(p); self.sconn = a
@@ -54,17 +74,22 @@ class Runner:
         if b_procs:
             from ..i_interface import b_mock
             for k in range(n):
-                a, b = self.ctx.Pipe(); p = self.ctx.Process(target=b_mock.main, args=(k, b, self.bus.args() if render else None, render), daemon=True); p.start(); self.procs.append(p); self.bconn.append(a)
+                a, b = self.ctx.Pipe(); p = self.ctx.Process(target=b_mock.main, args=(k, b, self.bus.args() if render else None, render, corrupt_every), daemon=True); p.start(); self.procs.append(p); self.bconn.append(a)
         t0 = time.perf_counter()
-        while (render and not self.bus.ctr[RENDER_READY]) or (sound and not self.bus.ctr[SOUND_READY]):
+        while (render and not self.bus.ctr[RENDER_READY]) or (sound and not self.bus.ctr[SOUND_READY]) or (observer and not self.bus.ctr[OBS_READY]):
             if time.perf_counter() - t0 > 300: raise RuntimeError('render/sound process did not start')
             time.sleep(0.01)
 
     def package(self):
-        c = self.w.core
-        meshes = {slot(b): (c.spec(b)['rev'], c.triangles(b)) for b in self.ids if b != self.w.terrain_body}
-        torso = [slot(a['torso']) for a in self.w.agents]
-        return dict(terrain=c.triangles(self.w.terrain_body), meshes=meshes, torso_slots=torso)
+        return package(self.w)
+
+    def mesh_changed(self, bodies):
+        """형상이 바뀌었거나 새로 생긴 몸체의 메시를 렌더에 보낸다(revision 규칙 5: 메시를 먼저, revision은 다음 프레임에)."""
+        if not self.render: return
+        for b in bodies:
+            m = ('mesh', int(slot(b)), self.w.core.spec(b)['rev'], self.w.core.triangles(b))
+            self.rconn.send(m)
+            if self.oconn: self.oconn.send(m)
 
     def _fake(self, name, ms):
         t = time.perf_counter(); busy(ms); self.t.add('fake_' + name, time.perf_counter() - t)
@@ -87,7 +112,40 @@ class Runner:
         self.bus.ctr[WRITTEN] = tick; self.frame_tick = tick
         self.t.add('frame_export', time.perf_counter() - t1)
 
+    def observer_commands(self):
+        """관찰자 명령(제어 틱 경계): 정지·배속·저장·복원·찌르기. 찌르기는 상한을 건 충격량이고 기록돼 재생된다."""
+        from ..i_interface.observer import POKE_N_S
+        from .world import World
+        while self.oconn is not None and self.oconn.poll():
+            m = self.oconn.recv()
+            if m[0] == 'pause': self.paused = m[1]
+            elif m[0] == 'speed': self.speed = float(m[1])
+            elif m[0] == 'save': self.saved = self.w.save()
+            elif m[0] == 'restore' and self.saved is not None:
+                self.restore(self.saved)
+            elif m[0] == 'poke':
+                b = int(self.ids[np.nonzero((self.ids & 0x7FFFFF) == m[1])[0][0]]) if (self.ids & 0x7FFFFF == m[1]).any() else None
+                if b is None: continue
+                J = np.asarray(m[2], np.float32); n = np.linalg.norm(J)
+                if n > POKE_N_S: J *= POKE_N_S / n
+                self.w.poke(b, J, np.asarray(m[3], float))
+
+    def restore(self, blob):
+        """세계를 스냅숏으로 바꾸고 렌더·관찰자에 전체 장면을 다시 보낸다(5절 복원 절차 7)."""
+        from .world import World
+        periodic = self.w.periodic
+        self.w = World.restore(blob, self.w.threads); self.w.periodic = periodic; self.w.on_frame.append(self._frame)
+        self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True
+        # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다
+        for cn in self.bconn:
+            for _ in self.queue: cn.recv_bytes()
+        self.queue.clear()
+        pkg = self.package()
+        if self.render: self.rconn.send(('reset', pkg))
+        if self.oconn: self.oconn.send(('reset', pkg))
+
     def control_tick(self):
+        self.observer_commands()
         w = self.w; k = w.clock.tick; n = len(w.agents)
         t = time.perf_counter()
         # 1) 감각 묶음 S_k를 보낸다(B가 있으면)
@@ -121,9 +179,16 @@ class Runner:
         if self.sound: self.sconn.send((w.clock.tick, n_ev))
         self.t.add('control_tick_total', time.perf_counter() - t3)
 
-    def run(self, sim_s):
-        n = int(round(sim_s / 0.01)); t0 = time.perf_counter()
-        for _ in range(n): self.control_tick()
+    def run(self, sim_s, realtime=False):
+        """모의 sim_s초. realtime이면 관찰자의 배속(기본 1배)에 맞춰 벽시계를 따르고, 정지 중에는 틱을 진행하지 않는다."""
+        n = int(round(sim_s / 0.01)); t0 = time.perf_counter(); done = 0; sim0 = 0.0; wall0 = t0
+        while done < n:
+            if realtime:
+                self.observer_commands()
+                if self.paused: time.sleep(0.005); wall0 = time.perf_counter(); sim0 = 0.0; continue
+                ahead = sim0 / (self.speed or 1.0) - (time.perf_counter() - wall0)
+                if ahead > 0: time.sleep(ahead)
+            self.control_tick(); done += 1; sim0 += 0.01
         if self.render:
             while self.bus.ctr[RENDERED] < self.bus.ctr[WRITTEN]: time.sleep(0)
         return time.perf_counter() - t0

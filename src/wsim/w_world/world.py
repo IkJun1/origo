@@ -36,6 +36,8 @@ class World:
         self.events = dict(start=[], end=[], release=[])
         self.last_touch = None; self.last_sat = None; self.fwork = {}
         self.rng = np.random.default_rng(seed)
+        self.inputs = []             # 외부 입력 기록(관찰자 찌르기): (틱, 몸체, 충격량, 점). 재생할 수 있다
+        self.pending = []
         if _core_world is not None:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
@@ -80,10 +82,17 @@ class World:
         k, ids = ka.add_agent(self.core, x, y, yaw, terrain.height_at(self.H, x, y))
         self.agents.append(ids); return k
 
+    def poke(self, body, J, point, tick=None):
+        """힘 기반 조작(I03): 다음 제어 틱 시작에 충격량을 건다. 상한은 호출한 쪽(관찰자)이 건다."""
+        self.pending.append((self.clock.tick if tick is None else tick, int(body), np.asarray(J, np.float32), np.asarray(point, float)))
+
     # ---- 진행 ----
     def control_tick(self, commands=None):
         """한 제어 틱(5 스텝). 시각 경계(16틱)에서 나눠 돌려 프레임 시각이 정확하다."""
         if commands is not None: self.core.set_commands(np.asarray(commands, np.float32))
+        due = [p for p in self.pending if p[0] <= self.clock.tick]; self.pending = [p for p in self.pending if p[0] > self.clock.tick]
+        for _, b, J, P in due:
+            self.core.add_impulse(b, J, P); self.inputs.append((self.clock.tick, b, J, P))
         n = PERIODS['control']; k0 = self.clock.tick
         cuts = sorted(set(self.clock.boundaries(n, PERIODS['frame']) + [k0 + n]))
         touch = None; steps = 0; self.fwork = {}
@@ -115,7 +124,8 @@ class World:
         if self.clock.tick % PERIODS['control']: raise RuntimeError('save only at control tick boundary')
         py = dict(version=SNAPSHOT_VERSION, fingerprint=_core.FINGERPRINT, seed=self.seed, hull_radius=self.hull_radius, linear_cast=self.linear_cast_small,
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
-                  terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state)
+                  terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
+                  inputs=self.inputs, pending=self.pending)
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -125,7 +135,7 @@ class World:
         w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], _core_world=_core.World.restore(d['core'], threads))
         w.clock.tick = py['tick']; w.ledger.load(py['ledger']); w.geom.parts = py['geom']; w.objects = py['objects']; w.agents = py['agents']
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
-        w.rng.bit_generator.state = py['rng']
+        w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         return w
 
     def state_hash(self):

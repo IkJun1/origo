@@ -25,18 +25,24 @@ def main(bus_args, conn, e_every=0):
     bus.ctr[RENDER_READY] = 1
     frames = 0; last = None
     while not bus.ctr[STOP]:
-        while conn.poll():                                   # 형상 갱신: (slot, rev, 삼각형)
-            s, rev, tris = conn.recv(); rs.set_mesh(s, rev, tris)
+        while conn.poll():                                   # ('mesh', 칸, rev, 삼각형) 또는 ('reset', 전체 장면)
+            m = conn.recv()
+            if m[0] == 'mesh': rs.set_mesh(*m[1:])
+            else:
+                rs = RenderScene(m[1], bus.n_slots); torso = m[1]['torso_slots']; last = None
+                cams = [rs.scene.add_camera(f'eye{k}', bus.res, bus.res, bs.CAMERA['fov'], 0.05, 200.0) for k in range(bus.n_cams)]
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
         tick = int(bus.ctr[WRITTEN]); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
         merge = last is None or (tick // MERGE_TICKS) != (last // MERGE_TICKS)
-        try:
-            rs.update(P, R, A, merge)
-        except RuntimeError:
-            while not conn.poll(0.01):                       # 낡은 형상을 그리지 않는다: 새 메시를 기다린다
-                if bus.ctr[STOP]: return
-            s, rev, tris = conn.recv(); rs.set_mesh(s, rev, tris); rs.update(P, R, A, merge)
+        while True:                                          # 낡은 형상을 그리지 않는다: 새 메시가 올 때까지 같은 프레임을 기다린다
+            try:
+                rs.update(P, R, A, merge); break
+            except RuntimeError:
+                while not conn.poll(0.01):
+                    if bus.ctr[STOP]: bus.close(); return
+                m = conn.recv()
+                if m[0] == 'mesh': rs.set_mesh(*m[1:])
         last = tick
         for k, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다
             c.set_local_pose(sapien.Pose(P[torso[k], :3] + eye, P[torso[k], 3:7]))

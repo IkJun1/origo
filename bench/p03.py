@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path[:0] = [os.path.join(ROOT, 'src'), HERE]
 import p03_scene
 from wsim.w_world.runner import Runner
-from wsim.o_optics.bus import E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_GPU, RENDER_US, RENDER_FRAMES, RENDER_MAX_US
+from wsim.o_optics.bus import E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_GPU, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, OBS_GPU, OBS_FRAMES
 
 TARGET = 4.0
 BUDGET = dict(jolt=300, contact_read=34, step_hook=60, ctl=40, fake_shape_events=50, fake_water=28, fake_heat=20, fake_fire=20, fake_air=75, fake_sound_rays=30, frame=13)
@@ -24,22 +24,27 @@ def kicker(w, rng):
 
 def once(a):
     w, info = p03_scene.build(threads=a.threads)
-    r = Runner(w, render=not a.no_render, sound=True, b_procs=not a.no_b, e_every=30 if not a.no_render else 0, fake=None if a.no_fake else p03_scene_fake(), delay_ticks=a.delay)
+    r = Runner(w, render=not a.no_render, sound=True, b_procs=not a.no_b, e_every=30 if not a.no_render else 0, fake=None if a.no_fake else p03_scene_fake(), delay_ticks=a.delay,
+               observer=dict(mode=a.observer) if a.observer else None)
     r.kicks = kicker(w, np.random.default_rng(7))
-    r.run(1.0); r.t.clear(); r.bus.ctr[[RENDER_US, RENDER_FRAMES, RENDER_MAX_US]] = 0
-    wall = r.run(a.sim)
+    r.run(1.0)
+    while a.observer and r.bus.ctr[OBS_FRAMES] < 30: r.run(0.1)        # 관찰자가 첫 장면(5,200개 메시·타일)을 다 만들 때까지
+    r.t.clear(); r.bus.ctr[[RENDER_US, RENDER_FRAMES, RENDER_MAX_US]] = 0
+    wall = r.run(a.sim, realtime=a.realtime)
     rtf = a.sim / wall
+    TARGET_ = 1.0 if a.realtime else TARGET
     per = {k: v / a.sim * TARGET * 1e3 for k, v in r.t.items()}   # 4배속 벽시계 ms/초
     per['step_hook'] = per.get('step_hook', 0) - per.get('contact_read', 0)      # 코어 훅 시간에는 접촉 읽기가 들어 있다
     per['ctl'] = per.get('ctl_python', 0) + per.get('sense_build', 0)
     per['frame'] = per.get('frame_export', 0)
     warn = [k for k, b in BUDGET.items() if per.get(k, 0) > 1.5 * b]
-    row = dict(rtf=rtf, ok=rtf >= TARGET, sim_s=a.sim, wall_s=wall, build_s=info['build_s'], asleep_after_settle=info['asleep_after_settle'],
+    row = dict(rtf=rtf, ok=rtf >= TARGET_ * (0.98 if a.realtime else 1.0), realtime=a.realtime, sim_s=a.sim, wall_s=wall, build_s=info['build_s'], asleep_after_settle=info['asleep_after_settle'],
                ms_per_wall_s_at_4x={k: round(v, 1) for k, v in sorted(per.items())}, over_budget_x1_5=warn,
                wait_render_ms_per_sim_s=r.t.get('wait_render', 0) / a.sim * 1e3, wait_b_ms_per_sim_s=r.t.get('wait_b', 0) / a.sim * 1e3,
                gripped=int(sum(w.core.gripped(k, 1) >= 0 for k in range(8))), rejected_cmds=r.rejected, active=int(len(w.core.active_ids())),
                e_bad=int(r.bus.ctr[E_BAD]), e_checked=int(r.bus.ctr[E_CHECKED]), tile_rebuilds=int(r.bus.ctr[TILE_REBUILDS]), render_gpu_mib=int(r.bus.ctr[RENDER_GPU]), render_ms_per_frame=r.bus.ctr[RENDER_US] / max(1, r.bus.ctr[RENDER_FRAMES]) / 1e3, render_max_ms=r.bus.ctr[RENDER_MAX_US] / 1e3,
-               render=not a.no_render, b_procs=not a.no_b, fake=not a.no_fake, threads=a.threads, delay_ticks=a.delay)
+               render=not a.no_render, b_procs=not a.no_b, fake=not a.no_fake, threads=a.threads, delay_ticks=a.delay, observer=a.observer,
+               observer_gpu_mib=int(r.bus.ctr[OBS_GPU]), observer_frames=int(r.bus.ctr[OBS_FRAMES]))
     r.close()
     return row
 
@@ -52,7 +57,7 @@ def p03_scene_fake():
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--sim', type=float, default=10.0); ap.add_argument('--runs', type=int, default=2); ap.add_argument('--threads', type=int, default=8)
-    ap.add_argument('--delay', type=int, default=20, help='B 명령 지연(틱)'); ap.add_argument('--no-render', action='store_true'); ap.add_argument('--no-b', action='store_true'); ap.add_argument('--no-fake', action='store_true')
+    ap.add_argument('--delay', type=int, default=20, help='B 명령 지연(틱)'); ap.add_argument('--observer', choices=['window', 'offscreen'], help='관찰자(창은 디스플레이나 xvfb-run 필요)'); ap.add_argument('--realtime', action='store_true', help='실시간 1배로 진행(관찰자 사용 조건)'); ap.add_argument('--no-render', action='store_true'); ap.add_argument('--no-b', action='store_true'); ap.add_argument('--no-fake', action='store_true')
     a = ap.parse_args()
     commit = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, cwd=ROOT).stdout.strip()
     dirty = bool(subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], capture_output=True, text=True, cwd=ROOT).stdout.strip())

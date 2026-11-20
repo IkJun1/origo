@@ -2,6 +2,7 @@
 import numpy as np
 
 TILE = 16.0
+BATCH = 16          # 한 렌더 메시에 묶는 타일 수 상한
 
 
 def tri_mesh(sapien, tris, mat):
@@ -24,44 +25,65 @@ class RenderScene:
         self.sapien = sapien
         self.scene = sapien.Scene()
         self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.scene.add_directional_light([0.3, 0.2, -1], [1, 1, 1], shadow=False)
-        self.mat = sapien.render.RenderMaterial(base_color=[0.5, 0.45, 0.4, 1])
+        self.mats = {}; self.color = pkg.get('colors', {}); self.mat = self.material(pkg.get('terrain_color', (0.40, 0.33, 0.25)))
         self.add_static(pkg['terrain'])
         self.tris = {}; self.mesh_rev = np.full(n_slots, -1, np.int64)
         self.known = np.zeros(n_slots, bool); self.free_ = np.zeros(n_slots, bool); self.tile_of = {}   # slot -> 타일 열쇠
         self.ent = {}; self.asleep = np.zeros(n_slots, bool)
-        self.tiles = {}; self.rebuilds = 0
+        self.tiles = {}; self.rebuilds = 0; self.dirty = set()   # tiles: 열쇠 -> (칸 집합, 쓰지 않음)
+        self.batches = {}; self.batch_of = {}; self.next_batch = 0
         for s, (rev, t) in pkg['meshes'].items(): self.set_mesh(s, rev, t)
 
-    def add_static(self, tris):
-        rb = self.sapien.render.RenderBodyComponent(); rb.attach(tri_mesh(self.sapien, tris, self.mat))
+    def material(self, rgb):
+        rgb = tuple(float(c) for c in rgb)
+        if rgb not in self.mats: self.mats[rgb] = self.sapien.render.RenderMaterial(base_color=[*rgb, 1.0])
+        return self.mats[rgb]
+
+    def add_static(self, tris, mat=None):
+        rb = self.sapien.render.RenderBodyComponent(); rb.attach(tri_mesh(self.sapien, tris, mat or self.mat))
         e = self.sapien.Entity(); e.add_component(rb); self.scene.add_entity(e); return e
 
     def set_mesh(self, s, rev, tris):
         """새 칸 또는 새 revision: 따로 그리는 칸으로 둔다(타일에 있었으면 뺀다)."""
-        if s in self.tile_of: self.tiles[self.tile_of.pop(s)][0].discard(s)
+        if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)   # 다음 update에서 타일을 다시 만든다
         if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
         self.tris[s] = tris; self.mesh_rev[s] = rev; self.known[s] = True
         self.make_free(s)
 
     def make_free(self, s):
-        self.ent[s] = self.add_static(self.tris[s]); self.free_[s] = True
+        self.ent[s] = self.add_static(self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))); self.free_[s] = True
 
-    def rebuild(self, key, P):
-        members, ent = self.tiles.get(key, (set(), None))
-        if ent is not None: self.scene.remove_entity(ent)
-        ent = None
-        if members:
-            ms = np.array(sorted(members)); R = quat_mat(P[ms, 3:7].astype(float))
-            tris = np.concatenate([np.einsum('ij,tkj->tki', R[i], self.tris[s]) + P[s, :3] for i, s in enumerate(ms)]).astype(np.float32)
-            ent = self.add_static(tris)
-        self.tiles[key] = (members, ent); self.rebuilds += 1
+    def rebuild(self, keys, P, batch=BATCH):
+        """바뀐 타일들을 한 번에 다시 만든다. 새 렌더 메시 하나에 약 1.1 ms가 고정으로 들어서(12절 7) 타일마다 메시를 만들지 않고
+        한 프레임의 바뀐 타일(과 그 타일이 들어 있던 묶음의 타일)을 BATCH개씩 묶어 색마다 메시 하나로 만든다."""
+        affected = set(keys)
+        for k in keys:
+            if k in self.batch_of: affected |= self.batches[self.batch_of[k]][0]
+        for bid in {self.batch_of[k] for k in affected if k in self.batch_of}:
+            for e in self.batches.pop(bid)[1]: self.scene.remove_entity(e)
+        for k in affected: self.batch_of.pop(k, None)
+        order = sorted(k for k in affected if self.tiles.get(k, (set(),))[0])
+        for i in range(0, len(order), batch):
+            group = order[i:i + batch]; ms = np.array(sorted(s for k in group for s in self.tiles[k][0]))
+            cols = {}
+            for s_ in ms: cols.setdefault(self.color.get(int(s_), (0.5, 0.47, 0.44)), []).append(s_)
+            ents = []
+            for c, ss in sorted(cols.items()):
+                ss = np.array(ss); T = [self.tris[int(x)] for x in ss]; n = np.array([len(t) for t in T])
+                R = np.repeat(quat_mat(P[ss, 3:7].astype(float)), n, 0); X = np.repeat(P[ss, :3], n, 0)
+                tris = np.einsum('nij,nkj->nki', R, np.concatenate(T)) + X[:, None, :]          # 한 번의 벡터 연산으로 변환
+                ents.append(self.add_static(tris.astype(np.float32), self.material(c)))
+            self.batches[self.next_batch] = (set(group), ents)
+            for k in group: self.batch_of[k] = self.next_batch
+            self.next_batch += 1
+        self.rebuilds += len(affected)
 
     def update(self, P, rev, active, merge_now):
         """한 프레임: revision 확인, 타일에서 빼기(깨어남), 1초마다 편입(잠듦), 따로 그리는 칸의 자세. 바뀐 타일 수를 돌려준다."""
         k = self.known
         if (self.mesh_rev[k] != rev[k]).any(): raise RuntimeError('stale mesh')       # 낡은 형상을 그리지 않는다
         act = active.astype(bool)
-        dirty = set()
+        dirty = self.dirty; self.dirty = set(); merged = set()
         for s in np.nonzero(k & ~self.free_ & act)[0]:                                 # 깨어난 칸: 타일에서 뺀다
             key = self.tile_of.pop(int(s)); self.tiles[key][0].discard(int(s)); dirty.add(key); self.make_free(int(s))
         self.asleep = k & self.free_ & ~act
@@ -69,8 +91,10 @@ class RenderScene:
             for s in np.nonzero(self.asleep)[0]:
                 s = int(s); key = (int(np.floor(P[s, 0] / TILE)), int(np.floor(P[s, 1] / TILE)))
                 self.scene.remove_entity(self.ent.pop(s)); self.free_[s] = False
-                self.tiles.setdefault(key, (set(), None))[0].add(s); self.tile_of[s] = key; dirty.add(key)
-        for key in dirty: self.rebuild(key, P)
+                self.tiles.setdefault(key, (set(), []))[0].add(s); self.tile_of[s] = key; merged.add(key)
+        if dirty: self.rebuild(dirty, P)                                              # 깨어남: 같은 프레임의 타일을 묶어서
+        if merged - dirty: self.rebuild(merged - dirty, P, batch=1)                    # 잠듦 편입: 타일마다(1초에 한 번)
+        dirty |= merged
         sp = self.sapien.Pose
         for s in np.nonzero(self.free_ & (act | self.asleep))[0]:
             self.ent[int(s)].set_pose(sp(P[s, :3], P[s, 3:7]))
