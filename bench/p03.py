@@ -14,6 +14,21 @@ TARGET = 4.0
 BUDGET = dict(jolt=300, contact_read=34, step_hook=60, ctl=40, fake_shape_events=50, fake_water=28, fake_heat=20, fake_fire=20, fake_air=75, fake_sound_rays=30, frame=13)
 
 
+def stormer(w, sleepers, n_tiles, rng, base):
+    """깨우기 폭풍: 2초마다 서로 다른 16 m 타일 n개에서 잠든 물체 하나씩을 살짝 친다(12절 7·9.1절 8)."""
+    from wsim.o_optics.scene import TILE
+    bodies = [w.objects[o]['body'] for o in sleepers]
+    X = w.core.poses64(np.array(bodies, np.uint32)); tiles = {}
+    for b, x in zip(bodies, X): tiles.setdefault((int(np.floor(x[0] / TILE)), int(np.floor(x[1] / TILE))), []).append(b)
+    keys = sorted(tiles)
+    def storm(tick):
+        base(tick)
+        if tick % 1000 == 0:
+            for k in rng.choice(len(keys), min(n_tiles, len(keys)), replace=False):
+                w.core.add_velocity(int(rng.choice(tiles[keys[k]])), np.array([0.3, 0, 0.5], np.float32))
+    return storm
+
+
 def kicker(w, rng):
     awake = [o['body'] for k, o in w.objects.items() if k >= 8 and o['kind'] in ('hull', 'box', 'capsule') and k < 200]
     def kick(tick):
@@ -27,6 +42,7 @@ def once(a):
     r = Runner(w, render=not a.no_render, sound=True, b_procs=not a.no_b, e_every=30 if not a.no_render else 0, fake=None if a.no_fake else p03_scene_fake(), delay_ticks=a.delay,
                observer=dict(mode=a.observer) if a.observer else None)
     r.kicks = kicker(w, np.random.default_rng(7))
+    if a.storm: r.kicks = stormer(w, info['sleepers'], a.storm, np.random.default_rng(8), r.kicks)
     r.run(1.0)
     while a.observer and r.bus.ctr[OBS_FRAMES] < 30: r.run(0.1)        # 관찰자가 첫 장면(5,200개 메시·타일)을 다 만들 때까지
     r.t.clear(); r.bus.ctr[[RENDER_US, RENDER_FRAMES, RENDER_MAX_US]] = 0
@@ -43,7 +59,7 @@ def once(a):
                wait_render_ms_per_sim_s=r.t.get('wait_render', 0) / a.sim * 1e3, wait_b_ms_per_sim_s=r.t.get('wait_b', 0) / a.sim * 1e3,
                gripped=int(sum(w.core.gripped(k, 1) >= 0 for k in range(8))), rejected_cmds=r.rejected, active=int(len(w.core.active_ids())),
                e_bad=int(r.bus.ctr[E_BAD]), e_checked=int(r.bus.ctr[E_CHECKED]), tile_rebuilds=int(r.bus.ctr[TILE_REBUILDS]), render_gpu_mib=int(r.bus.ctr[RENDER_GPU]), render_ms_per_frame=r.bus.ctr[RENDER_US] / max(1, r.bus.ctr[RENDER_FRAMES]) / 1e3, render_max_ms=r.bus.ctr[RENDER_MAX_US] / 1e3,
-               render=not a.no_render, b_procs=not a.no_b, fake=not a.no_fake, threads=a.threads, delay_ticks=a.delay, observer=a.observer,
+               render=not a.no_render, b_procs=not a.no_b, fake=not a.no_fake, threads=a.threads, delay_ticks=a.delay, observer=a.observer, storm=a.storm,
                observer_gpu_mib=int(r.bus.ctr[OBS_GPU]), observer_frames=int(r.bus.ctr[OBS_FRAMES]))
     r.close()
     return row
@@ -57,7 +73,7 @@ def p03_scene_fake():
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--sim', type=float, default=10.0); ap.add_argument('--runs', type=int, default=2); ap.add_argument('--threads', type=int, default=8)
-    ap.add_argument('--delay', type=int, default=20, help='B 명령 지연(틱)'); ap.add_argument('--observer', choices=['window', 'offscreen'], help='관찰자(창은 디스플레이나 xvfb-run 필요)'); ap.add_argument('--realtime', action='store_true', help='실시간 1배로 진행(관찰자 사용 조건)'); ap.add_argument('--no-render', action='store_true'); ap.add_argument('--no-b', action='store_true'); ap.add_argument('--no-fake', action='store_true')
+    ap.add_argument('--delay', type=int, default=20, help='B 명령 지연(틱)'); ap.add_argument('--observer', choices=['window', 'offscreen'], help='관찰자(창은 디스플레이나 xvfb-run 필요)'); ap.add_argument('--storm', type=int, default=0, help='2초마다 타일 n개를 깨운다'); ap.add_argument('--realtime', action='store_true', help='실시간 1배로 진행(관찰자 사용 조건)'); ap.add_argument('--no-render', action='store_true'); ap.add_argument('--no-b', action='store_true'); ap.add_argument('--no-fake', action='store_true')
     a = ap.parse_args()
     commit = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, cwd=ROOT).stdout.strip()
     dirty = bool(subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], capture_output=True, text=True, cwd=ROOT).stdout.strip())

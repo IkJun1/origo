@@ -24,7 +24,6 @@ struct PyWorld {
 	}
 	void set_shape(uint32 id, F32 hull, float mass, F32 inertia) { std::array<float, 9> I; std::copy(inertia.data(), inertia.data() + 9, I.begin()); w->set_shape(id, vecf(hull), mass, I); }
 	py::array_t<float> triangles(uint32 id) { auto t = w->triangles(id); py::array_t<float> o({py::ssize_t(t.size() / 9), py::ssize_t(3), py::ssize_t(3)}); std::copy(t.begin(), t.end(), o.mutable_data()); return o; }
-	py::array_t<float> heights(uint32 id) { auto h = w->heights(id); py::ssize_t n = py::ssize_t(std::lround(std::sqrt(double(h.size())))); py::array_t<float> o({n, n}); std::copy(h.begin(), h.end(), o.mutable_data()); return o; }
 	int add_agent(uint32 torso, U32 up, U32 fo, U32 ha, int base, F32 shoulder) {
 		Agent a; a.torso = torso; a.base = base;
 		for (int h = 0; h < 2; ++h) { a.upper[h] = up.at(h); a.fore[h] = fo.at(h); a.hand[h] = ha.at(h); for (int k = 0; k < 3; ++k) a.shoulder[h][k] = shoulder.data()[h * 3 + k]; }
@@ -124,7 +123,7 @@ PYBIND11_MODULE(_core, m) {
 		.def(py::init<float, int, uint>(), py::arg("dt"), py::arg("threads"), py::arg("max_bodies") = 16384)
 		.def("add_body", &PyWorld::add_body)
 		.def("remove_body", [](PyWorld &s, uint32 id) { s.w->remove_body(id); })
-		.def("set_shape", &PyWorld::set_shape).def("triangles", &PyWorld::triangles).def("heights", &PyWorld::heights)
+		.def("set_shape", &PyWorld::set_shape).def("triangles", &PyWorld::triangles)
 		.def("add_constraint", [](PyWorld &s, int kind, uint32 a, uint32 b, F32 p, float fmax, float tmax) { return s.w->add_constraint(kind, a, b, vecf(p), fmax, tmax); }, py::arg("kind"), py::arg("a"), py::arg("b"), py::arg("params"), py::arg("fmax") = 0, py::arg("tmax") = 0)
 		.def("remove_constraint", [](PyWorld &s, int h) { s.w->remove_constraint(h); })
 		.def("add_agent", &PyWorld::add_agent).def("set_commands", &PyWorld::set_commands)

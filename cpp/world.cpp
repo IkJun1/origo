@@ -61,7 +61,8 @@ void World::set_mass(BodySpec &s, BodyCreationSettings &b) const {
 
 uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	if (s.kind == HEIGHTFIELD) { s.motion = int(EMotionType::Static); s.layer = L::STATIC; s.rot[0] = std::cos(0.25f * JPH_PI); s.rot[1] = std::sin(0.25f * JPH_PI); s.rot[2] = s.rot[3] = 0; }
-	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), Quat(s.rot[1], s.rot[2], s.rot[3], s.rot[0]).Normalized(), EMotionType(s.motion), ObjectLayer(s.layer));
+	Quat q(s.rot[1], s.rot[2], s.rot[3], s.rot[0]); if (!q.IsNormalized()) q = q.Normalized();   // 이미 단위면 그대로(되살린 몸체의 비트 유지)
+	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), q, EMotionType(s.motion), ObjectLayer(s.layer));
 	b.mFriction = s.friction; b.mRestitution = s.restitution; b.mLinearDamping = 0; b.mAngularDamping = 0;   // J-4
 	if (s.group >= 0) b.mCollisionGroup = CollisionGroup(group_filter, CollisionGroup::GroupID(s.group), CollisionGroup::SubGroupID(s.sub));
 	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
@@ -103,15 +104,6 @@ std::vector<float> World::triangles(uint32 id) const {
 		Shape::GetTrianglesContext ctx; ts.GetTrianglesStart(ctx, AABox::sBiggest(), RVec3::sZero());
 		for (;;) { int n = ts.GetTrianglesNext(ctx, 256, buf); if (n == 0) break; for (int i = 0; i < 3 * n; ++i) out.insert(out.end(), {buf[i].x, buf[i].y, buf[i].z}); }
 	}
-	return out;
-}
-
-std::vector<float> World::heights(uint32 id) const {   // 세계 행 순서(행 = y, 열 = x)로 되돌려 준다
-	const BodySpec &s = bodies.at(id); int n = int(s.p[0]);
-	auto *hf = static_cast<const HeightFieldShape *>(ps->GetBodyInterfaceNoLock().GetShape(BodyID(id)).GetPtr());
-	std::vector<float> local(size_t(n) * n), out(size_t(n) * n);
-	hf->GetHeights(0, 0, n, n, local.data(), n);
-	for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) out[size_t(n - 1 - j) * n + i] = local[size_t(j) * n + i];
 	return out;
 }
 

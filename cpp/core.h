@@ -113,7 +113,6 @@ struct World {
 	void set_shape(uint32 id, const std::vector<float> &hull, float mass, const std::array<float, 9> &inertia);
 	void set_mass(BodySpec &s, BodyCreationSettings &b) const;
 	std::vector<float> triangles(uint32 id) const;          // 그 revision의 충돌 형상 삼각형(몸체 좌표, 9 float/삼각형)
-	std::vector<float> heights(uint32 id) const;            // 높이장의 실제(양자화된) 표본
 	// 구속
 	int add_constraint(int kind, uint32 a, uint32 b, const std::vector<float> &world_params, float fmax = 0, float tmax = 0);
 	Ref<Constraint> make_constraint(const ConSpec &c);

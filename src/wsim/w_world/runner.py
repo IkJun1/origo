@@ -29,13 +29,10 @@ def package(w):
     meshes = {int(slot(b)): (c.spec(b)['rev'], c.triangles(b)) for b in ids if b != w.terrain_body}
     torso = [int(slot(a['torso'])) for a in w.agents]
     from ..m_matter import materials
-    from ..o_optics.scene import quat_mat
     colors = {int(slot(o['body'])): materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] is not None}
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
-    X = c.poses64(np.array([w.terrain_body], np.uint32))[0]          # 높이장 몸체는 X축 +90°로 돌아 있다(J-8): 세계 좌표로 옮긴다
-    terrain = (c.triangles(w.terrain_body).astype(float) @ quat_mat(X[None, 3:7])[0].T + X[:3]).astype(np.float32)
-    return dict(terrain=terrain, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors)
+    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors)
 
 
 class Timers(dict):

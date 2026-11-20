@@ -24,6 +24,18 @@ def box_mesh(half):
     return m.vertices, m.faces
 
 
+def terrain_truth(core, body, xs):
+    """Jolt 충돌 형상의 삼각형(양자화된 표본, 몸체 회전 포함)을 세계 좌표로 옮긴 것이 지형의 진실이다. 높이 격자는 그 꼭짓점에서 읽는다.
+    높이장 몸체는 단정밀도 90° 회전이라 원래 표본과 최대 약 9 µm 다르다(J-8)."""
+    from ..o_optics.scene import quat_mat
+    X = core.poses64(np.array([body], np.uint32))[0]
+    T = (core.triangles(body).astype(float) @ quat_mat(X[None, 3:7])[0].T + X[:3]).astype(np.float32)
+    V = T.reshape(-1, 3); cell = xs[1] - xs[0]
+    i = np.rint((V[:, 0] - xs[0]) / cell).astype(int); j = np.rint((V[:, 1] - xs[0]) / cell).astype(int)
+    H = np.zeros((len(xs), len(xs)), np.float32); H[j, i] = V[:, 2]
+    return T, H
+
+
 class World:
     def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, _core_world=None):
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
@@ -46,7 +58,7 @@ class World:
         soil = materials.get('soil')
         self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.zeros(3), np.array([1, 0, 0, 0], np.float32),
                                                ka.STATIC, ka.L_STATIC, soil['friction'], 0.0, soil['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
-        self.H = self.core.heights(self.terrain_body)   # 충돌·시각·수문이 읽는 단 하나의 높이(Jolt 양자화 표본)
+        self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs)   # 충돌·시각·수문이 읽는 단 하나의 지형
         self.ledger.open(('external', 'world'))
 
     # ---- 물체 ----
@@ -135,6 +147,7 @@ class World:
         w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], _core_world=_core.World.restore(d['core'], threads))
         w.clock.tick = py['tick']; w.ledger.load(py['ledger']); w.geom.parts = py['geom']; w.objects = py['objects']; w.agents = py['agents']
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
+        w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N))[0]
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         return w
 
