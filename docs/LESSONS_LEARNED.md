@@ -59,9 +59,9 @@
 - Chrono 기본 암시적 Euler는 진동을 크게 감쇠시킨다(진폭 0.10). HHT가 필수다.
 - 강체–FEA 접촉은 자동이지만 granite 블록은 dt 1e-5 s에서 모의 1초에 약 775초가 걸렸다(매 스텝 희소 LU).
 
-## 3. 엔진 사용 함정 (Chrono 10 / pychrono / Bullet)
+## 3. 엔진 사용 함정
 
-다시 Chrono를 쓰면 그대로 적용된다. 다른 엔진에도 비슷한 종류의 함정이 있을 수 있다.
+아래 Chrono 10 / pychrono / Bullet 항목은 다시 Chrono를 쓰면 그대로 적용된다. 절 끝에 2단계에서 잰 엔진의 함정을 더했다.
 
 **지면·형상**
 - 거대한 종횡비의 상자(8192 m×1 m)를 지면으로 쓰면 Bullet 구–상자 접촉이 틀린다(16 mm 가라앉고 떠돎). 물체 주변의 유한한 조각만 쓴다.
@@ -88,6 +88,17 @@
 
 **NSC 반력**
 - `react_forces`는 충격량/dt, 즉 스텝 평균 힘[N]이다(접촉 좌표계, X=법선). 공식 문서에는 설명이 없다.
+
+**Jolt 5.6 / SAPIEN 3.0.3 / MuJoCo 4.0.1** (2단계 실측. 근거와 우회 코드는 [ENGINE_MEASUREMENTS.md](ENGINE_MEASUREMENTS.md) 5절)
+- Jolt 기본 침투 허용 `mPenetrationSlop`이 2 cm라 정지 관통 기준(1 mm)의 20배다. 0.5 mm로 둔다(J-2).
+- Jolt 상자의 기본 둥근 모서리 반지름이 5 cm다. 형상마다 반지름을 준다(J-3).
+- Jolt 몸체의 기본 선·각 감쇠가 0.05/s다. 물리 근거가 없으니 0으로 둔다(J-4).
+- Jolt에서 받침을 지우거나 깨우지 않고 옮기면 위의 잠든 몸체가 공중에 남는다. 지운 몸체의 AABB 둘레를 `ActivateBodiesInAABox`로 깨운다(J-6).
+- Jolt 6자유도 구속의 위치 모터에는 목표 속도 앞먹임이 없고, 속도 모터는 힘 상한까지 미는 구속이다. 손 서보는 명시적 PD 힘(`AddForce`)으로 만든다(J-10).
+- Jolt 몸체 쌍 접촉 캐시가 천천히 구르는 공을 가속한다. 캐시를 끈다(J-1, 설정 2줄).
+- SAPIEN `LinkBuilder.set_initial_pose`는 조용히 무시된다. `ArticulationBuilder.set_initial_pose`만 적용된다(S-12).
+- SAPIEN `set_mass`는 관성을 바꾸지 않는다. 질량과 관성을 함께 넣는다(S-16).
+- MuJoCo `MjSpec.add_equality`의 기본 고정점은 (0, 1, 0)이다(MJCF weld의 기본은 0). `data`를 명시한다(M-12).
 
 ## 4. 물리·장부 설계 교훈 (엔진과 무관)
 

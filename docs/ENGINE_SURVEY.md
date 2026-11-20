@@ -56,12 +56,12 @@
 | 성숙도 | 저장소 공개 2021-08. 3.0.0(2023-12) → 3.4.0(2025-12) → 4.0.0(2026-11-06) → 4.0.1(2026-11-11). 2026년에는 2~4주마다 릴리스. 유지 주체 Google DeepMind. 열린 이슈+PR 391 | 1차 [GH][M1][PY] |
 | API 변경 | 3.5~3.15의 거의 모든 릴리스에 'Breaking API changes' 절이 있다. 4.0.0은 cable 플러그인과 composite 요소를 없앴다. **버전을 고정해야 한다** | 1차 [M1] |
 | 설치·하드웨어 | `pip install mujoco`. 4.0.0부터 Python 3.10 미지원. 물리는 CPU라 GPU 메모리를 쓰지 않는다(렌더 제외) | 1차 [M1], 설치 방식은 미검증 |
-| 실행 중 물체 추가·형상 변경 | "model editing to occur during simulation, for example adding or removing bodies". `mj_recompile`이 모델·데이터를 제자리에서 갱신하며 "preserving the simulation state". 비용 수치는 없다("typically less than a second"는 일반 컴파일 설명) | 1차 [M4][M7] |
+| 실행 중 물체 추가·형상 변경 | "model editing to occur during simulation, for example adding or removing bodies". `mj_recompile`이 모델·데이터를 제자리에서 갱신하며 "preserving the simulation state". 비용 수치는 없다("typically less than a second"는 일반 컴파일 설명). **2단계 실측:** 재컴파일 비용이 자유도 수의 제곱에 가깝게 늘고(5,200개에 사건당 약 4 s) 잠든 물체를 모두 깨운다(ENGINE_MEASUREMENTS M-4) | 1차 [M4][M7] |
 | 충돌 형상 | 볼록만. 오목 메시는 "replaced with their convex hulls". 높이장은 삼각기둥 모음 | 1차 [M2] |
 | 결합(K04) | weld 등식 구속. `mjData.eq_active`로 "toggle the state of equality constraints at runtime". 구속력은 `efc_force`로 읽는다. 힘 상한에서 풀림은 없다(스크립트). 구동기 힘 상한(`forcerange`)은 미검증 | 1차 [M3], 일부 미검증 |
-| 작은 물체·통과 | 4.0.0에 speculative 접촉 추가("prevent fast convex geoms from tunneling"). 높이장·SDF·flex에는 적용되지 않는다. 연성 접촉이라 정지 관통이 설계상 있다. 미끄럼은 "numerically small yet undesirable"이라고 적는다 | 1차 [M1][M2] |
+| 작은 물체·통과 | 4.0.0에 speculative 접촉 추가("prevent fast convex geoms from tunneling"). 높이장·SDF·flex에는 적용되지 않는다. 연성 접촉이라 정지 관통이 설계상 있다. 미끄럼은 "numerically small yet undesirable"이라고 적는다. **2단계 실측:** speculative 접촉이 dt에 단조가 아니다(dt를 줄이면 오히려 통과한다, M-2) | 1차 [M1][M2] |
 | 잠들기 | 3.4.0(2025-12)에 "Preliminary release for early testing"으로 도입. 기본은 꺼짐. 잠든 섬의 접촉을 건너뛴다. 4.0.0에서도 잠들기 버그 수정이 이어진다 | 1차 [M1][M2][M6] |
-| 결정론·저장 | "MuJoCo simulations are deterministic." 같은 integration state면 출력이 같다. 정확한 재현은 "only guaranteed within a single version, on the same architecture". 비트 동일에는 warmstart 저장이 필요하다. `mj_getState`/`mj_setState` | 1차 [M2][M3] |
+| 결정론·저장 | "MuJoCo simulations are deterministic." 같은 integration state면 출력이 같다. 정확한 재현은 "only guaranteed within a single version, on the same architecture". 비트 동일에는 warmstart 저장이 필요하다. `mj_getState`/`mj_setState`. **2단계 실측:** 잠들기를 켜면 상태 API로 비트 동일 복원이 안 된다(M-6) | 1차 [M2][M3] |
 | 감각 | 내장 렌더러(OpenGL, Filament), 헤드리스 오프스크린 샘플(3.13.0). 촉각(tactile, 3.9.0부터 깊이 출력), 접촉력 조회(`mj_contactForce`). 소리 없음 | 1차 [M1][M3][M7] |
 | 끈 | 1D flex(비틀림 없는 이산 탄성 막대, 3.17.0), 곡선 정지 형상·비틀림(4.0.0). 2026-10~11에 들어온 기능이다. 힘줄(tendon) 감김도 있다 | 1차 [M1] |
 | 없는 것 | 열, 유체(2.5D), 연소, 파괴, 소리 | 1차 [M1][M2] |
@@ -74,14 +74,14 @@
 | 성숙도 | 공개 2021-08. 릴리스 간격 3~7개월(5.1.0 2024-08 … 5.6.0 2026-07). 열린 이슈+PR 10. Horizon Forbidden West, Death Stranding 2에 쓰였고 Godot 4.4부터 내장(새 프로젝트 기본) | 1차 [J1][GH][D1] |
 | 유지 주체 | 개인 저장소(jrouwe). 한 사람 의존 위험 | 1차 [GH] |
 | 설치·하드웨어 | C++ 라이브러리(CMake). CPU 다중 코어. **공식 Python 바인딩이 없다.** README가 가리키는 Python 바인딩(Culverin)은 2026-01에 만들어졌고 별 11개다 | 1차 [J1][J6] |
-| 실행 중 물체 추가·형상 변경 | `AddBody`/`RemoveBody`, `SetShape(…, inUpdateMassProperties, …)`, `MutableCompoundShape`("can be constructed/changed at runtime"). 높이장 `SetHeights`(파기) | 1차 [J2][J5] |
-| 결합(K04) | 고정·힌지·슬라이더·원뿔·6자유도·거리 등. 끊어지는 구속은 문서가 방법을 적는다: 스텝마다 구속의 lambda(충격량)를 읽어 문턱을 넘으면 `SetEnabled(false)`. 구동기 힘 상한은 미검증 | 1차 [J1][J2][J5] |
+| 실행 중 물체 추가·형상 변경 | `AddBody`/`RemoveBody`, `SetShape(…, inUpdateMassProperties, …)`, `MutableCompoundShape`("can be constructed/changed at runtime"). 높이장 `SetHeights`(파기). **2단계 실측:** 높이장, 실행 중 추가·삭제를 확인했다. 조각 추가는 사건당 0.35 ms 이하 | 1차 [J2][J5] |
+| 결합(K04) | 고정·힌지·슬라이더·원뿔·6자유도·거리 등. 끊어지는 구속은 문서가 방법을 적는다: 스텝마다 구속의 lambda(충격량)를 읽어 문턱을 넘으면 `SetEnabled(false)`. **2단계 실측으로 동작 확인**(질문 11b). 구동기 힘 상한은 미검증 | 1차 [J1][J2][J5] |
 | 작은 물체·통과 | 연속 충돌 검출(LinearCast). "the system is stable when running at 60 Hz with 1 collision step" | 1차 [J2] |
 | 잠들기 | 섬 단위로 정지 판정. 잠든 물체도 깨어 있는 물체와의 충돌을 검출 | 1차 [J2] |
-| 결정론·저장 | "The physics simulation is deterministic provided that: The APIs that modify the simulation are called in exactly the same order. The same binary code is used". `SaveState`/`RestoreState`(롤백용). 물체가 달라졌으면 "the RestoreState function will not work". 결정론 검증 옵션(`-validate_hash`)이 성능 시험에 들어 있다 | 1차 [J2][J3][J5] |
-| 감각 | 없다. 렌더러·센서는 따로 붙여야 한다. 접촉은 C++ 콜백 | 1차 [J1] |
+| 결정론·저장 | "The physics simulation is deterministic provided that: The APIs that modify the simulation are called in exactly the same order. The same binary code is used". `SaveState`/`RestoreState`(롤백용). 물체가 달라졌으면 "the RestoreState function will not work". 결정론 검증 옵션(`-validate_hash`)이 성능 시험에 들어 있다. **2단계 실측:** 잠들기를 켜도, 형상 변경이 끼어도, 새 시스템에 `CreateBodyWithID`로 같은 물체를 다시 만들어 복원해도 비트 동일하다(질문 8·9) | 1차 [J2][J3][J5] |
+| 감각 | 없다. 렌더러·센서는 따로 붙여야 한다. 접촉은 C++ 콜백. **2단계 실측:** 풀린 접촉 충격량(법선·마찰)은 공개 API로 읽을 수 없다(J-5, 엔진 패치 52줄로 읽음) | 1차 [J1] |
 | 끈 | 전용 표현 없음. 연체(천·공)와 구속 사슬로 만든다. 연체끼리는 충돌하지 않는다 | 1차 [J2] |
-| 알려진 문제 | 정적 콜라이더 1만 개부터 스텝이 200 ms를 넘었다는 사용자 보고(한 사람의 시험) | 2차 [J7] |
+| 알려진 문제 | 정적 콜라이더 1만 개부터 스텝이 200 ms를 넘었다는 사용자 보고(한 사람의 시험). **2단계 실측:** 정지한 공이 평평한 바닥에서 저절로 구른다(J-1, 원인은 몸체 쌍 접촉 캐시) | 2차 [J7], 실측 |
 
 ### 3.3 PhysX 5 (CPU)와 접근 경로
 
@@ -89,11 +89,12 @@
 |---|---|---|
 | 라이선스 | PhysX SDK 소스 BSD-3. **ovphysx 바이너리·휠은 NVIDIA Omniverse License**(정책 목록 밖). SAPIEN은 Apache-2.0 | 1차 [P1][P4][S2] |
 | 성숙도 | PhysX 5 저장소 2022-10. 2026-10-27 릴리스. 유지 주체 NVIDIA. 열린 이슈+PR 138. Unity·Unreal(구버전)·Isaac의 기반 | 1차 [GH], 사용처는 미검증 |
-| Python 경로 ① SAPIEN 3 | `pip install sapien`. 3.0.0(2025-07), 3.0.3(2026-03), 야간 빌드 2026-10. 유지 주체 Hillbot·UCSD. 렌더러 포함. 움직이는 강체의 충돌 형상은 볼록이어야 한다. `scene.remove_entity` | 1차 [S1][S2][GH] |
+| Python 경로 ① SAPIEN 3 | `pip install sapien`. 3.0.0(2025-07), 3.0.3(2026-03), 야간 빌드 2026-10. 유지 주체 Hillbot·UCSD. 렌더러 포함. 움직이는 강체의 충돌 형상은 볼록이어야 한다. `scene.remove_entity`. **3.0.3에 든 PhysX는 5.3.1이다**(2단계 확인) | 1차 [S1][S2][GH] |
 | Python 경로 ② ovphysx | `pip install ovphysx`. USD 기반, CPU 전용 실행 가능. "pre-release software and not yet mature". 렌더 없음 | 1차 [P4] |
-| 결합(K04) | **끊어지는 관절이 기본 제공이다.** "If the force or torque required to maintain the joint constraint exceeds either threshold, the joint will break." D6 구동기에 `forceLimit`. SAPIEN이 이것을 노출하는지는 미검증 | 1차 [P2] |
+| 결합(K04) | **끊어지는 관절이 기본 제공이다.** "If the force or torque required to maintain the joint constraint exceeds either threshold, the joint will break." D6 구동기에 `forceLimit`. **SAPIEN 3.0.3 Python API는 고정·끊어지는 관절과 높이장을 노출하지 않는다**(2단계 실측) | 1차 [P2], 실측 |
 | 작은 물체·통과 | CCD(`eENABLE_CCD`), 쌓기 안정화(`eENABLE_STABILIZATION`, "experimental", 운동량 손실) | 1차 [P3] |
 | 결정론·저장 | 같은 순서로 넣은 같은 장면을 같은 시간 간격으로 돌리면 같다. 강화 결정론은 "not currently supported on GPU". **중간 상태를 저장했다가 복원해 이어 가면 비트 동일한지는 문서에서 찾지 못했다** | 1차 [P3], 복원은 미검증 |
+| 접촉 읽기 | **SAPIEN 3.0.3의 접촉점 충격량에 마찰(접선) 성분이 없다**(2단계 실측, ENGINE_MEASUREMENTS S-18) | 실측 |
 | 파괴 | 저장소에 Blast SDK("destruction and fracture simulation")가 있다. 미리 쪼갠 조각 + 손상 문턱 방식이라는 것은 미검증 | 1차 [P1], 방식은 미검증 |
 | 끈 | 전용 표현 미검증 | 미검증 |
 
@@ -275,7 +276,7 @@
 
 | 요구 | 판단 | 가져오는 것 | 직접 남는 것 | 근거 |
 |---|---|---|---|---|
-| F01 지형 위 물 | **가져옴(후보)** | Landlab `OverlandFlow` | 지형 높이를 엔진 높이장과 한 배열로 맞추기, 수량 장부 | 모델이 요구와 같다. 질량 보존·얇은 수막·댐 붕괴 도달 시각은 측정해야 안다. 안 맞으면 파이프 모델을 직접 쓴다 |
+| F01 지형 위 물 | **직접**(2단계에서 Landlab `OverlandFlow` 탈락) | — | 2.5D 수면 모델 전부, 수량 장부 | 2단계 실측: `OverlandFlow`는 질량 오차 1.4e-7, 댐 붕괴 앞 끝이 1/6 속도였다(ENGINE_MEASUREMENTS 6절). 파이프 모델을 직접 쓴다 |
 | F01 용기 속 물 | 직접 | — | 부피 모델 전부 | 전용 구현을 찾지 않았다 |
 | F02 | Jolt면 가져옴, 그 밖은 직접 | Jolt 내장 부력. 절단은 trimesh·manifold3d | 물체 위치의 수위 전달, (MuJoCo·PhysX) 잠긴 부피와 항력 | 3.9.1 |
 | F03 | **가져옴(후보)** | Landlab `SoilMoisture`, `SoilInfiltrationGreenAmpt` | 시간 단위 변환, 식물 흡수와의 연결, 물 수지 장부 | 버킷 모델이 같다. EXP06(3순위) 때 확정한다 |
@@ -293,7 +294,7 @@
 | G02 개체 식물 | 직접, 식은 참고 | AquaCrop·WOFOST의 생장 식 | 성장 단계, 수확 가능한 물체 | 작물 모델은 밭 단위다. WOFOST는 EUPL이다 |
 | G03, G04 | 직접 | — | 규칙 행동, 개체군 집계 | Mesa는 틀만 준다. 집계 모델은 식 몇 줄이라 잇는 코드가 더 많다. 행동 틀은 찾지 않았다 |
 | S02 | 직접 (절단은 가져옴) | manifold3d의 절단 | **타격 조건 → 절단면 규칙** | 충격에 따라 달라지는 구현은 GPL뿐이고 2022년에 멈췄다. Blast는 타격의 함수가 아니다 |
-| S03 | **가져옴** | manifold3d, trimesh(질량·관성·연결 성분), CoACD·V-HACD | 엔진 등록 호출 | 3.9.7 |
+| S03 | **가져옴** | manifold3d, trimesh(질량·관성·연결 성분) | 엔진 등록 호출 | 3.9.7. CoACD·V-HACD는 2단계에서 탈락했다. 평면 절단이면 조각이 볼록이라 분해가 필요 없다 |
 | S04 | 절단은 가져옴, 판정은 직접 | 평면 절단(manifold3d, trimesh) | 압력 > 강도 판정, 마모, 파기 | 판정은 공식 수준이다 |
 | S05 | 끈은 엔진 내장, 감기 결합은 직접 | — | 감은 횟수·당긴 힘 → 결합 강도 | 끈을 엔진 밖(PyElastica)에서 적분하면 이중 소유다. 감기 결합 사례는 찾지 못했다(9절) |
 | M01 | 값은 참고 | `thermo`, CoolProp | 재료 20~30종의 표와 출처 | 자료 작업이다 |
@@ -304,6 +305,7 @@
 - 엔진 열의 근거는 3.1~3.8절, 마지막 열(엔진 밖 부품)의 근거는 3.9절이다. `?`는 미검증.
 - '직접 구현'에는 모델 자체와 엔진을 잇는 코드를 모두 넣었다.
 - PhysX 열은 SAPIEN 3 경유 기준이다.
+- Jolt 열의 '직접 구현' 크기는 2단계에서 쟀다: 바인딩 73줄, 엔진 패치 52줄, 렌더러는 SAPIEN 렌더 전용(ENGINE_MEASUREMENTS 3.8절).
 - 마지막 열: `가져옴` = 라이브러리를 부른다(후보는 검증 뒤 확정), `참고` = 모델·계수·검증 자료만, `—` = 맞는 것을 찾지 못했거나 찾지 않았다(구분은 6절).
 
 ### 4.1 필수
@@ -374,7 +376,7 @@
 | 후보·조합 | 직접 구현(잇는 코드 포함) | 스크립트로 되는 것 |
 |---|---|---|
 | **MuJoCo CPU** | 저장 형식(모델 + integration state + 자체 모델 상태). 지형 구속 몸통(G03, I05) | `mj_recompile`로 물체 추가·형상 교체, `efc_force`를 읽어 풀림 판정, 일률 상한, 반발계수를 접촉 매개변수로 옮기기, 높이장 수정(파기), 재료쌍 마찰 |
-| **Jolt** | **C++↔Python 바인딩(또는 A를 C++로 작성)**. C++ 접촉 누적기. **렌더러 통합 전부**(O01·O02·O03·O04·I03). 촉각 집계. 저장 때 물체 집합 복원 | 풀림 판정(문서화된 방법), 형상 교체, 높이장 수정, 캐릭터 몸체 |
+| **Jolt** | **C++↔Python 바인딩(또는 A를 C++로 작성)**. C++ 접촉 누적기. **렌더러 통합 전부**(O01·O02·O03·O04·I03). 촉각 집계. 저장 때 물체 집합 복원. **2단계 실측:** 가장 작은 바인딩 73줄(0.02 ms/스텝), 접촉 누적기 대신 엔진 패치 52줄, 렌더러는 SAPIEN 렌더 전용(자세 넣기 0.055 ms/묶음) | 풀림 판정(문서화된 방법), 형상 교체, 높이장 수정, 캐릭터 몸체 |
 | **PhysX CPU (SAPIEN)** | 저장 → 복원 재현 절차(장면을 같은 순서로 다시 만들기). 접촉 집계 | 끊어지는 관절(SAPIEN이 노출하면 기본 제공), 형상 교체 |
 | Genesis | **조각을 미리 만들어 두는 풀 또는 장면 재빌드 우회**(M02·M03·S03) | 풀림 판정, weld 추가·삭제 |
 | Newton | 실행 중 물체 추가 우회(미검증) | 케이블, 접촉 센서 |
@@ -391,8 +393,8 @@
 
 | 요구 | 가져오는 것 | 그래도 직접 남는 것 | 채택 전에 확인할 것 |
 |---|---|---|---|
-| F01 지형 위 물, F03, G02 먼 지역, G01 강수 | **Landlab 하나**(MIT): `OverlandFlow`, `SoilInfiltrationGreenAmpt`, `SoilMoisture`, `Vegetation`, `PotentialEvapotranspiration`, `Radiation`, `PrecipitationDistribution` | 지형 높이를 엔진 높이장과 같은 배열로 두기, 시간 단위 변환, 질량 장부, 상세 구간과의 전환 | 질량 보존(A 등급), 얇은 초기 수막이 장부에 미치는 영향, 댐 붕괴 도달 시각(P 표), 비용, 저장 → 복원 재현 |
-| S03, S04의 절단, M02·M03의 형상 계산 | **manifold3d**(Apache-2.0): 불리언·평면 절단·연결 성분. **trimesh**(MIT): 질량·무게중심·관성. **CoACD / V-HACD**: 볼록 분해 | 엔진 등록 호출, revision 관리 | 사건당 비용, 분해 오차 |
+| F01 지형 위 물, F03, G02 먼 지역, G01 강수 | **Landlab 하나**(MIT): `OverlandFlow`, `SoilInfiltrationGreenAmpt`, `SoilMoisture`, `Vegetation`, `PotentialEvapotranspiration`, `Radiation`, `PrecipitationDistribution` | 지형 높이를 엔진 높이장과 같은 배열로 두기, 시간 단위 변환, 질량 장부, 상세 구간과의 전환 | 질량 보존(A 등급), 얇은 초기 수막이 장부에 미치는 영향, 댐 붕괴 도달 시각(P 표), 비용, 저장 → 복원 재현. **2단계 결과:** `OverlandFlow` 탈락(F01 지형 위 물은 6.2의 직접 구현), `SoilMoisture` 채택 |
+| S03, S04의 절단, M02·M03의 형상 계산 | **manifold3d**(Apache-2.0): 불리언·평면 절단·연결 성분. **trimesh**(MIT): 질량·무게중심·관성. **CoACD / V-HACD**: 볼록 분해 | 엔진 등록 호출, revision 관리 | 사건당 비용, 분해 오차. **2단계 결과:** manifold3d·trimesh 채택, CoACD·V-HACD 탈락(질문 7) |
 | A01 | **PyImpact 합성부**(BSD-2, TDW 저장소에서 발췌) | TDW 의존 떼어 내기, 재료 표 ↔ 음향 재료 대응, 이후 유지, 난수 고정 | 같은 입력에서 같은 파형이 나오는지(W03. PyImpact 문서: "the sound resonant modes will be randomly sampled"), P 표(레벨 ±2 dB, 주파수 ±0.5%), 재료가 다르면 스펙트럼이 다른지 |
 | O03 | **pvlib**(BSD-3) | 가상 시각·계절 연결 | — |
 | F02 (Jolt를 고를 때만) | Jolt 내장 부력·항력 | 물체 위치의 수위 전달 | 부력 P 표 |
@@ -412,6 +414,7 @@
 | T02 | 엔탈피 방식 상변화 | — | 물성값만 6.1 | 낮음 |
 | C02 | 물체 단위 발화·연소·소화·번짐 | 온도, 수분, 산소 격자 | **찾았으나 맞는 것이 없다.** Rothermel 계열은 경관 규모이고 구현의 라이선스가 정책 밖이다. FDS는 독립 실행 CFD다. 식과 계수는 참고한다 | 중간 |
 | C01·C03·C04, M04 | 반응 표 10개 안팎, 상태 전이 | — | Cantera는 기체용이라 맞지 않는다. iGibson의 문턱 규칙은 설계 참고. **점토 소성·익힘·부패 모델은 찾지 않았다** | 중간 |
+| F01 지형 위 물 | 2.5D 수면(파이프 모델), 수량 장부 | 지형 높이 | Landlab `OverlandFlow`가 2단계 검증에서 탈락했다(6.1) | 중간 |
 | F01 용기 속 물 | 부피 모델(기울이면 쏟아짐, 구멍으로 샘) | 용기 형상·자세 | **찾지 않았다** | 중간 |
 | F02 (MuJoCo·PhysX) | 잠긴 부피, 항력 | 형상, 수위 | 절단 도구로 스크립트 가능 | 낮음 |
 | F04 | 처방 바람 + 온도·산소·연기·냄새의 이류·확산 | 열원·연소 위치 | 찾았다(PhiFlow). 요구보다 무겁고 **잇는 코드가 모델보다 많다** | 낮음 |
@@ -504,7 +507,7 @@ P02를 60 Hz 스텝으로 환산하면 초당 240 스텝이다(더 작은 dt가 
 | 순위 | 후보 | 추천 이유 | 알려진 위험 |
 |---|---|---|---|
 | 1 | **MuJoCo 4.0 CPU** (구성 A) | 잇는 코드가 가장 적다: pip, 배열 접근, 콜백 없음, 내장 렌더·촉각. 결정론과 상태 저장이 문서로 보장된다. 실행 중 weld 토글, 끈 표현, 잠들기가 있다. 유지 주체가 크다 | `mj_recompile` 비용(물체 5,200개). 볼록 전용 충돌. 연성 접촉의 관통·기어감. 잠들기·speculative·1D flex가 모두 1년 안에 들어온 기능. 릴리스마다 API가 바뀐다(버전 고정) |
-| 2 | **Jolt 5.6** (구성 B) | 실행 중 변경(물체, 형상, 높이장, 구속)이 가장 완비됐다. 결정론·상태 저장이 문서화되고 검증 도구가 있다. 출시 게임에서 검증됐다. API가 안정적이고 열린 이슈가 적다 | 바인딩·접촉 누적기·렌더러 통합을 직접 만들어야 한다(legacy와 같은 종류의 일). 유지 주체가 한 사람 |
+| 2 | **Jolt 5.6** (구성 B) | 실행 중 변경(물체, 형상, 높이장, 구속)이 가장 완비됐다. 결정론·상태 저장이 문서화되고 검증 도구가 있다. 출시 게임에서 검증됐다. API가 안정적이고 열린 이슈가 적다 | 바인딩·접촉 누적기·렌더러 통합을 직접 만들어야 한다(legacy와 같은 종류의 일). 유지 주체가 한 사람. **2단계 실측:** 바인딩 73줄, 패치 52줄, 자세 넣기 0.055 ms/묶음 |
 | 3 | **PhysX 5 CPU, SAPIEN 3 경유** (구성 C) | 끊어지는 관절·구동기 상한·CCD가 기본 제공. Python과 렌더러가 따라온다 | 복원 뒤 비트 동일이 문서에 없다. SAPIEN이 끊어지는 관절을 노출하는지 미검증. SAPIEN 유지 주체가 작다 |
 | 선택 | Genesis 1.4, 짧은 확인만 | 통합 시뮬레이터를 하나는 직접 본다(LESSONS_LEARNED 1절 마지막 행). 확인할 것은 조각 풀 우회의 비용과 GPU 재현 둘뿐이다 | 문서상 구조가 맞지 않는다. 1.0 이후 6개월 |
 
@@ -594,6 +597,7 @@ README 작업 원칙 7에 따라 따로 적는다. 요구 문서는 고치지 �
   - (가) **분해된 충돌 형상을 그대로 렌더한다(추천).** 정합은 지키고 겉모양이 각진다.
   - (나) E 등급에 '볼록 분해 오차 ≤ D 기준의 뜬 틈 1 mm' 같은 예외를 둔다. 허용 기준 변경이라 사용자 승인이 필요하다.
   - (다) 복셀이나 SDF 충돌로 간다. MuJoCo는 SDF 플러그인이 있으나 speculative 접촉이 적용되지 않는다. 비용 미검증.
+- **2단계 측정:** 볼록체를 평면 하나로 자르면 조각이 모두 볼록이라 분해가 필요 없다(ENGINE_MEASUREMENTS 0절 4). 볼록 분해 도구(CoACD, V-HACD)는 질문 7에서 탈락했다.
 
 **3. 추천 후보는 접촉 강성을 재료값으로 풀지 않는다.**
 - legacy가 SMC를 고른 이유 가운데 하나와 반대다. 그 대신 legacy 0.35배의 원인(Hertz 진동 추종)이 사라진다.
