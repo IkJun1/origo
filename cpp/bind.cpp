@@ -125,6 +125,11 @@ struct PyWorld {
 		bool held = false; for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0 && w->cons[a.grip[h]].b == id) held = true;
 		w->held_inertia(id, held);
 	}
+	void set_fluid(U32 ids, F32 P) {   // P: (n, 12) 수면 점, 법선, 물 속도, 밀도, 선형 항력, 회전 항력. 빈 배열이면 물에 닿은 몸체 없음
+		if (P.ndim() != 2 || P.shape(1) != 12 || P.shape(0) != ids.size()) throw std::invalid_argument("set_fluid: P must be (n, 12)");
+		w->fluid_ids.assign(ids.data(), ids.data() + ids.size()); w->fluid.resize(ids.size());
+		for (py::ssize_t i = 0; i < ids.size(); ++i) for (int k = 0; k < 12; ++k) w->fluid[i][k] = P.data()[i * 12 + k];
+	}
 	void set_temps(U32 ids, F32 T) { for (py::ssize_t i = 0; i < ids.size(); ++i) w->temp_ix[BodyID(ids.data()[i]).GetIndex()] = T.data()[i]; }
 	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
@@ -138,9 +143,21 @@ struct PyWorld {
 	}
 };
 
+namespace swe { std::pair<int, double> step(double *, double *, double *, const double *, int, int, double, double, double, const bool[4], double); }
+
 PYBIND11_MODULE(_core, m) {
 	m.doc() = "wsim C++ core: Jolt 5.6 + contact impulse patch";
 	m.attr("FINGERPRINT") = format_fingerprint();
+	// 지표수 한 갱신(water.cpp): h hu hv를 제자리에서 바꾼다(C 연속 float64, 쓰기 가능). (부분 스텝 수, 열린 경계로 나간 부피 m³)
+	m.def("swe_step", [](py::array_t<double, py::array::c_style> h, py::array_t<double, py::array::c_style> hu, py::array_t<double, py::array::c_style> hv, F64 z,
+	                     double cell, double n_man, double dt_total, std::array<bool, 4> open, double cfl) {
+		if (h.ndim() != 2 || hu.ndim() != 2 || hv.ndim() != 2 || z.ndim() != 2) throw std::invalid_argument("swe_step: 2D arrays");
+		int ny = int(h.shape(0)), nx = int(h.shape(1));
+		for (auto *a : {&hu, &hv}) if (a->shape(0) != ny || a->shape(1) != nx) throw std::invalid_argument("swe_step: shape mismatch");
+		if (z.shape(0) != ny || z.shape(1) != nx) throw std::invalid_argument("swe_step: shape mismatch");
+		bool o[4] = {open[0], open[1], open[2], open[3]};
+		return swe::step(h.mutable_data(), hu.mutable_data(), hv.mutable_data(), z.data(), ny, nx, cell, n_man, dt_total, o, cfl);
+	});
 	py::class_<PyWorld>(m, "World")
 		.def(py::init<float, int, uint>(), py::arg("dt"), py::arg("threads"), py::arg("max_bodies") = 16384)
 		.def("add_body", &PyWorld::add_body)
@@ -157,7 +174,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("set_fluid", &PyWorld::set_fluid).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();

@@ -18,7 +18,7 @@ void World::advance(int n) {
 		double t0 = now();
 		for (auto &pt : pending_torque) { Body *b = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(pt.first)); if (b && b->IsActive()) b->AddTorque(pt.second); }
 		pending_torque.clear();
-		actuate();
+		actuate(); apply_fluid();
 		ps->GetActiveBodies(EBodyType::RigidBody, act);
 		for (BodyID b : act) { const Body *x = ps->GetBodyLockInterfaceNoLock().TryGetBody(b); v_pre[b.GetIndex()] = x->GetLinearVelocity(); w_pre[b.GetIndex()] = x->GetAngularVelocity(); }
 		double t1 = now();
@@ -44,6 +44,18 @@ void World::emit_pair(PairState &s) {
 	double j = s.adv_jn > 0 ? s.adv_jn : 1;
 	ev_pairs.insert(ev_pairs.end(), {double(s.ida), double(s.idb), s.adv_jn, s.adv_work, s.adv_slip, s.adv_p[0] / j, s.adv_p[1] / j, s.adv_p[2] / j, s.adv_n[0] / j, s.adv_n[1] / j, s.adv_n[2] / j, double(s.adv_steps), s.adv_S[0], s.adv_S[1], s.adv_S[2], s.adv_S[3], s.adv_S[4], s.adv_S[5]});
 	s.adv_steps = 0;
+}
+
+// 부력·항력(F02): Jolt가 충돌 형상의 잠긴 부피와 부력 중심을 정확히 구한다(Body::ApplyBuoyancyImpulse). 깨어 있는 몸체만(잠든 몸체에 속도를 쌓지 않는다).
+// Jolt의 부력 계수 = 물 밀도 × 형상 부피 / 질량(그래야 Jolt가 쓰는 유체 밀도가 물 밀도다). 항력은 국소 경계 상자의 투영 면적 × ½ρC v²
+void World::apply_fluid() {
+	const Vec3 g = ps->GetGravity(); const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
+	for (size_t i = 0; i < fluid_ids.size(); ++i) {
+		Body *b = L.TryGetBody(BodyID(fluid_ids[i])); if (!b || !b->IsActive() || !b->IsDynamic()) continue;
+		const auto &f = fluid[i]; float vol = b->GetShape()->GetVolume(); float im = b->GetMotionProperties()->GetInverseMass();
+		if (vol <= 0 || im <= 0) continue;
+		b->ApplyBuoyancyImpulse(RVec3(f[0], f[1], f[2]), Vec3(f[3], f[4], f[5]).NormalizedOr(Vec3::sAxisZ()), f[9] * vol * im, f[10], f[11], Vec3(f[6], f[7], f[8]), g, dt);
+	}
 }
 
 void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep 끔). Body 포인터로 직접 읽고 쓴다

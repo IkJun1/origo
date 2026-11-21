@@ -3,6 +3,7 @@ import numpy as np
 
 TILE = 16.0
 BATCH = 16          # 한 렌더 메시에 묶는 타일 수 상한
+WATER_RGB = (0.22, 0.33, 0.42)
 
 
 def tri_mesh(sapien, tris, mat):
@@ -33,6 +34,7 @@ class RenderScene:
         self.tiles = {}; self.rebuilds = 0; self.dirty = set()   # tiles: 열쇠 -> (칸 집합, 쓰지 않음)
         self.batches = {}; self.batch_of = {}; self.next_batch = 0
         for s, (rev, t) in pkg['meshes'].items(): self.set_mesh(s, rev, t)
+        self.water = None; self.set_water(pkg.get('water'))
 
     def material(self, rgb):
         rgb = tuple(float(c) for c in rgb)
@@ -49,6 +51,20 @@ class RenderScene:
         if color is not None: self.color[s] = tuple(color)
         self.tris[s] = tris; self.mesh_rev[s] = rev; self.known[s] = True
         self.make_free(s)
+
+    def apply(self, m):
+        """물리 프로세스의 장면 메시지 하나: ('mesh', 칸, rev, 삼각형, 색) ('remove', 칸) ('color', 칸, 색) ('water', 삼각형). 모르는 것이면 False."""
+        if m[0] == 'mesh': self.set_mesh(*m[1:])
+        elif m[0] == 'remove': self.remove(m[1])
+        elif m[0] == 'color': self.set_color(m[1], m[2])
+        elif m[0] == 'water': self.set_water(m[1])
+        else: return False
+        return True
+
+    def set_water(self, tris):
+        """지표수 수면(물 모듈이 보낸 세계 좌표 삼각형). 없으면 지운다."""
+        if self.water is not None: self.scene.remove_entity(self.water); self.water = None
+        if tris is not None and len(tris): self.water = self.add_static(np.asarray(tris, np.float32), self.material(WATER_RGB))
 
     def set_color(self, s, rgb):
         """시각 물성 변화(탄화 등): 그 칸을 새 색으로 다시 그린다(타일에 있었으면 뺀다)."""

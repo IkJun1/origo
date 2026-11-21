@@ -10,7 +10,7 @@ from ..m_matter import materials
 from ..k_mech import agents as ka
 from ..i_interface import body_spec as bs
 
-SNAPSHOT_VERSION = 2
+SNAPSHOT_VERSION = 3
 SMALL = 0.10          # 최소 치수가 이보다 작은 몸체는 LinearCast(EM 3.8 1d, 12절 11)
 D9 = 0.02             # 조각 크기 하한(REQUIREMENTS D9): 가장 긴 치수가 이보다 작은 조각은 분진
 THIN = 0.002          # 두께 하한: 가장 얇은 방향 두께가 이보다 작은 조각(깎인 비늘)도 분진(위임 결정 A35, 미검증)
@@ -48,8 +48,9 @@ class _Dummy:
 
 
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, _core_world=None):
-        """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역)."""
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, _core_world=None):
+        """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역).
+        heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로)."""
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
         self.objects = {}            # 물체 id -> dict(body, kind, material)
@@ -77,19 +78,26 @@ class World:
         self.acoustics = Acoustics(self); self.voice_in = None   # voice_in: (개체, 160) 이 제어 틱의 발성(B 명령)
         self.split_hooks += [self.heat.on_split, self.fire.on_split]
         self.air_args = dict(air or {})
-        self.periodic_core = [(PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick)]
+        self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick)]
         if _core_world is not None:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
         self.core.set_params(bs.DRIVE)
         xs, H0 = terrain.generate(seed)
+        if heights is not None: H0 = np.asarray(heights, np.float32).reshape(H0.shape)
         soil = materials.get('soil')
         self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.zeros(3), np.array([1, 0, 0, 0], np.float32),
                                                ka.STATIC, ka.L_STATIC, soil['friction'], 0.0, soil['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
         self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs)   # 충돌·시각·수문이 읽는 단 하나의 지형
         self.ledger.open(('external', 'world'))
         from ..f_fluids.air import Air
-        self.air = Air(self, **self.air_args)
+        from ..f_fluids.water import Water
+        self.air = Air(self, **self.air_args); self.water = Water(self)
+
+    def _water_tick(self, tick):
+        import time
+        t0 = time.perf_counter(); self.water.tick()
+        self.t_mod['water'] = self.t_mod.get('water', 0.0) + time.perf_counter() - t0
 
     def _heat_tick(self, tick):
         """열·불(100 ms): 불이 발화·반응·둘레 열흐름을 정하고, 열이 그 흐름과 마찰열로 온도를 푼다(강하게 결합된 고리를 한 주기에)."""
@@ -328,7 +336,7 @@ class World:
         if self.agents: self.acoustics.step(self.clock.tick, self.voice_in, np.concatenate(imp) if imp else ())
         self.voice_in = None
         self.t_mod['sound'] = self.t_mod.get('sound', 0.0) + time.perf_counter() - t0
-        if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check()
+        if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
     def check_state(self, arrays=()):
         """정지 규칙(6.2절): 장부 재고와 주어진 배열에 NaN·무한·음수 재고가 있으면 멈춘다."""
@@ -344,7 +352,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, acoustics=self.acoustics.state())
+                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, acoustics=self.acoustics.state(), water=self.water.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -361,6 +369,8 @@ class World:
         w.bindings = dict(py['bindings']); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
+        from ..f_fluids.water import Water
+        w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
         return w
 
     def state_hash(self):

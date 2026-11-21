@@ -43,6 +43,11 @@ class Ledger:
             self.v[0] += after; after = 0.0                      # 반올림 몫
         self.v[i] = after; self.v[j] += amount
 
+    def absorb_rounding(self, name, amount):
+        """배열 모듈이 반올림 음수를 0으로 올린 양(A13)만큼 반올림 계정에서 name으로 옮긴다(반올림 계정은 음수가 될 수 있고, 닫힘 검사가 크기를 본다)."""
+        if not (math.isfinite(amount) and amount >= 0): raise LedgerError(f'bad rounding amount {amount}')
+        self.v[0] -= amount; self.v[self.index[name]] += amount
+
     def total(self):
         return math.fsum(self.v[:len(self.names)])
 

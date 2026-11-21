@@ -14,8 +14,7 @@ def slot(ids):
     return np.asarray(ids, np.uint32) & 0x7FFFFF        # Jolt BodyID의 인덱스 비트
 
 
-FAKE = dict(      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: (주기 틱, 1회 ms). 형상 사건은 EXP01, 열·불·공기는 EXP03에서 실제 모듈로 바꿨다
-    water=(20, 0.28))   # 소리 가림 광선은 EXP09에서 실제(acoustics.plan)
+FAKE = dict()      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: 이름 -> (주기 틱, 1회 ms). 형상 사건은 EXP01, 열·불·공기는 EXP03, 물은 ①에서 실제 모듈로 바꿨다
 
 
 def busy(ms):
@@ -32,7 +31,7 @@ def package(w):
     colors = {int(slot(o['body'])): materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] is not None}
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
-    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors)
+    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True))
 
 
 class Timers(dict):
@@ -92,6 +91,9 @@ class Runner:
             msgs += [('remove', s) for s in sorted(w.removed)]
             msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
             msgs += [('color', int(slot(w.objects[o]['body'])), w.fire.colors[o]) for o in sorted(w.recolor) if w.objects[o]['body'] is not None]
+            if w.clock.tick % PERIODS['water'] == 0:
+                wm = w.water.mesh()
+                if wm is not None: msgs.append(('water', wm))
         for c in conns:
             for m in msgs: c.send(m)
         w.changed.clear(); w.removed.clear(); w.recolor.clear()

@@ -1,4 +1,4 @@
-"""P03 기준 장면(REQUIREMENTS P03): 개체 8명, 깨어 있는 물체 200(쥔 돌 8 포함), 잠든 물체 5,000, 불 1·물 1(가짜 부하)."""
+"""P03 기준 장면(REQUIREMENTS P03): 개체 8명, 깨어 있는 물체 200(쥔 돌 8 포함), 잠든 물체 5,000, 흐르는 물 1곳(야영지 밖 샘 20 kg/s)."""
 import time
 import numpy as np
 from wsim.w_world.world import World
@@ -33,6 +33,7 @@ def build(seed=0, threads=8, n_sleep=5000, n_awake=192, hull_radius=0.0, linear_
         if np.hypot(x, y) < terrain.CAMP_R + 2: continue
         a = rng.uniform(0.05, 0.15); half = [a, a * rng.uniform(0.6, 1.0), a * rng.uniform(0.4, 0.8)]
         sleepers.append(w.add_object('granite', 'box', half, [x, y, terrain.height_at(w.H, x, y) + half[2] + 0.02]))
+    w.water.add_spring(20.0, 6.0, 20.0)      # 흐르는 물 1곳: 야영지 밖 굴곡진 지형으로 흘러내린다
     w.core.optimize()
     # 잠든 물체는 실제로 내려앉아 잠들게 한다(공중에 뜬 채 재우지 않는다)
     hold = np.stack([scripted.command(k, 0.0)[0] for k in range(8)]); hold[:, 0:3] = 0; hold[:, 6:9] = scripted.READY[1]; hold[:, 20:23] = 0

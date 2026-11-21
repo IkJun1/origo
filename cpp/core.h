@@ -106,6 +106,7 @@ struct World {
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
 	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도) 합
 	std::vector<float> temp_ix;                              // 몸체 인덱스별 표면 온도(K, 열 모듈이 넣는다. 촉각 온도용)
+	std::vector<uint32> fluid_ids; std::vector<std::array<float, 12>> fluid;   // 물에 닿은 몸체: 수면 점 3, 법선 3, 물 속도 3, 밀도, 선형·회전 항력 계수(물 모듈이 40 ms마다 넣는다)
 	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
 	int steps_in_advance = 0; double t_jolt = 0, t_hook = 0, t_read = 0;
 	Array<ContactConstraintManager::LastContactImpulse> li;
@@ -131,6 +132,7 @@ struct World {
 	// 진행
 	void advance(int n);
 	void actuate();
+	void apply_fluid();
 	void hook();
 	void emit_impact(PairState &s);
 	void emit_pair(PairState &s);
