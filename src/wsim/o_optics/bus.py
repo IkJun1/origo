@@ -14,7 +14,7 @@ class Bus:
         self.n_slots, self.n_cams, self.res = n_slots, n_cams, res
         from ..i_interface.contract import SENSE, CMD
         sizes = [N_CTR * 8, n_slots * 7 * 4, n_slots * 4, n_slots, IMG_RING * n_cams * res * res * 3, IMG_RING * n_cams * 8, 2 * n_cams * 2 * 160 * 4,   # 소리 블록(작업 순서로 두 칸 고리)
-                 RING * n_cams * SENSE.itemsize, RING * n_cams * CMD.itemsize, n_cams * 8]                                       # B 감각·명령 고리(A52), 개체별 마지막 명령 번호
+                 RING * n_cams * SENSE.itemsize, RING * n_cams * CMD.itemsize, n_cams * 8, n_cams * 4]   # 끝: 개체 고개 숙임                                       # B 감각·명령 고리(A52), 개체별 마지막 명령 번호
         sizes = [-(-z // 8) * 8 for z in sizes]
         self.offs = np.concatenate([[0], np.cumsum(sizes)]).astype(int)
         if name is None:
@@ -32,6 +32,7 @@ class Bus:
         self.sense = np.ndarray((RING, n_cams), SENSE, b, o[7])
         self.cmd = np.ndarray((RING, n_cams), CMD, b, o[8])
         self.cmd_seq = np.ndarray((n_cams,), np.int64, b, o[9])
+        self.gaze = np.ndarray((n_cams,), np.float32, b, o[10])
         if self.owner: self.ctr[:] = 0; self.ctr[[WRITTEN, TAKEN, RENDERED, SOUND_DONE, SENSE_SEQ]] = -1; self.img_tick[:] = -1; self.cmd_seq[:] = -1
 
     @staticmethod
@@ -45,6 +46,6 @@ class Bus:
         return (self.n_slots, self.n_cams, self.res, self.shm.name)
 
     def close(self):
-        for a in ('ctr', 'pose', 'rev', 'active', 'img', 'img_tick', 'audio', 'sense', 'cmd', 'cmd_seq'): delattr(self, a)
+        for a in ('ctr', 'pose', 'rev', 'active', 'img', 'img_tick', 'audio', 'sense', 'cmd', 'cmd_seq', 'gaze'): delattr(self, a)
         self.shm.close()
         if self.owner: self.shm.unlink()

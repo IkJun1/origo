@@ -33,6 +33,7 @@ class RenderScene:
         self.ent = {}; self.asleep = np.zeros(n_slots, bool)
         self.tiles = {}; self.rebuilds = 0; self.dirty = set()   # tiles: 열쇠 -> (칸 집합, 쓰지 않음)
         self.batches = {}; self.batch_of = {}; self.next_batch = 0
+        self.marks = dict(pkg.get('marks', {}))                        # 칸 -> [(흔적 삼각형(몸체 좌표), 색)] (M02 확장)
         for s, (rev, t) in pkg['meshes'].items(): self.set_mesh(s, rev, t)
         self.water = None; self.set_water(pkg.get('water'))
 
@@ -58,6 +59,7 @@ class RenderScene:
         elif m[0] == 'remove': self.remove(m[1])
         elif m[0] == 'color': self.set_color(m[1], m[2])
         elif m[0] == 'water': self.set_water(m[1])
+        elif m[0] == 'marks': self.set_marks(m[1], m[2])
         else: return False
         return True
 
@@ -74,6 +76,14 @@ class RenderScene:
         if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
         self.make_free(s)
 
+    def set_marks(self, s, marks):
+        """표면 흔적이 바뀐 칸: 따로 그리는 칸으로 다시 만든다(타일에 있었으면 뺀다)."""
+        self.marks[s] = marks
+        if not self.known[s]: return
+        if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)
+        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self.make_free(s)
+
     def remove(self, s):
         """지운 몸체의 칸(조각이 분진이 됨, 다 탐)."""
         if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)   # 다음 update에서 타일을 다시 만든다
@@ -81,7 +91,10 @@ class RenderScene:
         self.known[s] = False; self.free_[s] = False
 
     def make_free(self, s):
-        self.ent[s] = self.add_static(self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))); self.free_[s] = True
+        rb = self.sapien.render.RenderBodyComponent(); rb.attach(tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
+        for t, c in self.marks.get(s, []): rb.attach(tri_mesh(self.sapien, t, self.material(c)))      # 흔적 띠는 같은 몸체에 붙어 함께 움직인다
+        e = self.sapien.Entity(); e.add_component(rb); self.scene.add_entity(e)
+        self.ent[s] = e; self.free_[s] = True
 
     def rebuild(self, keys, P, batch=BATCH):
         """바뀐 타일들을 한 번에 다시 만든다. 새 렌더 메시 하나에 약 1.1 ms가 고정으로 들어서(12절 7) 타일마다 메시를 만들지 않고
@@ -96,10 +109,12 @@ class RenderScene:
         for i in range(0, len(order), batch):
             group = order[i:i + batch]; ms = np.array(sorted(s for k in group for s in self.tiles[k][0]))
             cols = {}
-            for s_ in ms: cols.setdefault(self.color.get(int(s_), (0.5, 0.47, 0.44)), []).append(s_)
+            for s_ in ms: cols.setdefault(self.color.get(int(s_), (0.5, 0.47, 0.44)), []).append((s_, self.tris[int(s_)]))
+            for s_ in ms:
+                for t, c in self.marks.get(int(s_), []): cols.setdefault(tuple(c), []).append((s_, t))     # 흔적도 색마다 묶는다
             ents = []
-            for c, ss in sorted(cols.items()):
-                ss = np.array(ss); T = [self.tris[int(x)] for x in ss]; n = np.array([len(t) for t in T])
+            for c, items in sorted(cols.items()):
+                ss = np.array([x for x, _ in items]); T = [t for _, t in items]; n = np.array([len(t) for t in T])
                 R = np.repeat(quat_mat(P[ss, 3:7].astype(float)), n, 0); X = np.repeat(P[ss, :3], n, 0)
                 tris = np.einsum('nij,nkj->nki', R, np.concatenate(T)) + X[:, None, :]          # 한 번의 벡터 연산으로 변환
                 ents.append(self.add_static(tris.astype(np.float32), self.material(c)))

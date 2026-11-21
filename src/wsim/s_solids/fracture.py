@@ -73,6 +73,7 @@ class Fracture:
     def wedge(self, obj, tool_body, X0t, Ei, mat, n_in, p, X0):
         """쐐기 쪼개기(모듈 설명). 다루었으면 True(결이 있는 물체는 원뿔 균열로 가지 않는다)."""
         w = self.w; to = w.body_obj.get(tool_body)
+        if ETA_SPLIT * Ei / mat['split_energy'] < A_FLOOR: return True      # 가장 쉬운 결 방향으로도 2 cm²가 안 되는 약한 충돌(형상 계산 전에 거른다)
         if to is None or 'V' not in w.geom.get(to): return True
         gt = w.geom.get(to); Et = gt.get('E')
         if Et is None: Et = gt['E'] = edges(gt['F'])

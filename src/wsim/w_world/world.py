@@ -63,7 +63,7 @@ class World:
         self.rng = np.random.default_rng(seed)
         self.inputs = []             # 외부 입력 기록(관찰자 찌르기): (틱, 몸체, 충격량, 점). 재생할 수 있다
         self.pending = []
-        self.slot_obj = np.full(SLOTS, -1, np.int64); self.slot_cut = np.zeros(SLOTS)   # 몸체 칸별 물체·절삭 강도(벡터 거르기용)
+        self.slot_obj = np.full(SLOTS, -1, np.int64); self.slot_cut = np.zeros(SLOTS); self.slot_pig = np.zeros(SLOTS, bool)   # 몸체 칸별 물체·절삭 강도·안료(벡터 거르기용)
         self.changed = set(); self.removed = set()   # 렌더에 보낼 새·바뀐 몸체, 지운 칸
         self.split_hooks = []        # 함수(부모 물체, 새 물체): 조각이 온도 등을 이어받는다
         self.t_mod = {}              # 모듈별 벽시계 시간(P08 타이머)
@@ -72,6 +72,8 @@ class World:
         from ..s_solids.fracture import Fracture
         from ..s_solids.cutting import Cutting
         self.fracture = Fracture(self); self.cutting = Cutting(self)
+        from ..m_matter.marks import Marks
+        self.marks = Marks(self)
         from ..t_thermal.heat import Heat
         from ..c_chem.fire import Fire
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
@@ -168,6 +170,7 @@ class World:
         o = self.objects[obj]; b = o['body']; self.body_obj[b] = obj; s = b & 0x7FFFFF
         self.slot_obj[s] = obj                                   # 절단 모형은 메시가 있는 물체만 다룬다(캡슐·구는 후보에서 뺀다)
         self.slot_cut[s] = materials.get(o['material']).get('cut_strength', 0.0) if 'V' in self.geom.parts.get(obj, {}) else 0.0
+        self.slot_pig[s] = 'pigment' in materials.get(o['material'])
 
     @property
     def dt(self): return float(self.core.dt)
@@ -258,7 +261,7 @@ class World:
         o = self.objects[obj]; b = o['body']
         self.ledger.transfer(('object', obj), to, self.ledger[('object', obj)])
         self.core.remove_body(b); self.body_obj.pop(b, None); s = b & 0x7FFFFF
-        self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
+        self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; self.slot_pig[s] = False; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
 
     def wrap(self, k, h, pos_hand, turns, pull):
         """감기 결합(S05 축약, ARCHITECTURE 3.7절): 개체 k의 손 h가 쥔 끈(인장 강도가 있는 물체)을 손 기준 점 pos 둘레에 turns번 감아
@@ -359,7 +362,7 @@ class World:
 
     def add_agent(self, x, y, yaw):
         k, ids = ka.add_agent(self.core, x, y, yaw, terrain.height_at(self.H, x, y))
-        self.agents.append(ids); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
+        self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
 
     def poke(self, body, J, point, tick=None):
         """힘 기반 조작(I03): 다음 제어 틱 시작에 충격량을 건다. 상한은 호출한 쪽(관찰자)이 건다."""
@@ -394,7 +397,7 @@ class World:
         t0 = time.perf_counter(); imp = self.events['impact']; prs = self.events['pairs']
         if imp: self.fracture.consume(np.concatenate(imp))
         if prs:
-            P = np.concatenate(prs); self.cutting.consume(P, DT)
+            P = np.concatenate(prs); self.cutting.consume(P, DT); self.marks.consume(P, DT)
             self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
         t0 = time.perf_counter()
@@ -419,7 +422,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, acoustics=self.acoustics.state(), water=self.water.state())
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), acoustics=self.acoustics.state(), water=self.water.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -433,7 +436,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water

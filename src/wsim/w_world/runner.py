@@ -31,7 +31,8 @@ def package(w):
     colors = {int(slot(o['body'])): materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] is not None}
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
-    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True))
+    marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
+    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), marks=marks)
 
 
 class Timers(dict):
@@ -91,12 +92,13 @@ class Runner:
             msgs += [('remove', s) for s in sorted(w.removed)]
             msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
             msgs += [('color', int(slot(w.objects[o]['body'])), w.fire.colors[o]) for o in sorted(w.recolor) if w.objects[o]['body'] is not None]
+            msgs += [('marks', int(slot(w.objects[o]['body'])), w.marks.mesh(o)) for o in sorted(w.marks.changed) if w.objects[o]['body'] is not None]
             if w.clock.tick % PERIODS['water'] == 0:
                 wm = w.water.mesh()
                 if wm is not None: msgs.append(('water', wm))
         for c in conns:
             for m in msgs: c.send(m)
-        w.changed.clear(); w.removed.clear(); w.recolor.clear()
+        w.changed.clear(); w.removed.clear(); w.recolor.clear(); w.marks.changed.clear()
 
     def _fake(self, name, ms):
         t = time.perf_counter(); busy(ms); self.t.add('fake_' + name, time.perf_counter() - t)
@@ -116,6 +118,7 @@ class Runner:
         self.w.core.poses_into(ids, P, R, A)
         self.w.check_state((P,))                     # 정지 규칙: 프레임마다
         sl = slot(ids); self.bus.pose[sl] = P; self.bus.rev[sl] = R; self.bus.active[sl] = A
+        self.bus.gaze[:len(self.w.gaze)] = self.w.gaze                  # 눈 카메라 숙임(자세와 같은 프레임)
         self.bus.ctr[WRITTEN] = tick; self.prev_frame = self.frame_tick; self.frame_tick = tick
         self.t.add('frame_export', time.perf_counter() - t1)
 
@@ -170,7 +173,8 @@ class Runner:
         rows = np.stack([contract.zero_row()] * n); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
         if self.b_procs and len(self.queue) > self.delay_ctl:
             q, kk = self.queue.pop(0); self._wait_b(q)
-            rows, G, wraps, self.voices, why = contract.unpack_cmds(self.bus.cmd[q % RING].copy(), kk); grips = [tuple(x) for x in G]
+            C = self.bus.cmd[q % RING].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
+            w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
             self.rejected += sum(y is not None for y in why)
         elif self.driver is not None:                     # B 없이 스크립트 제어기(관찰자로 실험 보기): 같은 B 명령 꼴
             rows = self.driver()

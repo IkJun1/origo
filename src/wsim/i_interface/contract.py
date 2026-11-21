@@ -16,17 +16,20 @@ SENSE = np.dtype([
 CMD = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('torso', '<f4', 3), ('hand_x', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_v', '<f4', (2, 3)),
     ('stiff', '<f4', 2), ('ff', '<f4', (2, 3)), ('grip', '<i1', 2), ('wrap', '<f4', 5), ('eat', '<u1'), ('voice', '<f4', 160),
+    ('gaze', '<f4'),                                                     # 고개 숙임(rad, + 아래, −0.6~1.2). 눈 카메라가 몸통 y축 둘레로 숙는다(A62)
 ])
+GAZE = (-0.6, 1.2)
 FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 검사가 보는 이름 조각
 AMBIENT_K = 293.15
 
 
-def pack_cmd(row31, grips, tick, voice=None, wrap=None):
+def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0):
     c = np.zeros((), CMD); c['version'] = VERSION; c['tick'] = tick
     c['torso'] = row31[0:3]; c['hand_x'] = row31[3:9].reshape(2, 3); c['hand_q'] = row31[9:17].reshape(2, 4); c['hand_v'] = row31[17:23].reshape(2, 3)
     c['stiff'] = row31[23:25]; c['ff'] = row31[25:31].reshape(2, 3); c['grip'] = grips
     if voice is not None: c['voice'] = voice
     if wrap is not None: c['wrap'] = wrap
+    c['gaze'] = gaze
     return c.tobytes()
 
 
@@ -43,7 +46,7 @@ _LO = -_HI.copy(); _LO[23:25] = 0
 
 def unpack_cmds(bs_, expect_tick):
     """B 명령 n개를 한꺼번에 검사한다(제어 틱마다 개체 수만큼 부르면 느리다). 비정상 명령은 (영 명령, 쥐기 유지)로 바꾼다(7.1절).
-    (rows (n, 31), grips (n, 2), wraps, voices (n, 160), reasons): 감기는 감은 수 ≥ 1이고 범위 안일 때만, reasons는 통과면 None."""
+    (rows (n, 31), grips (n, 2), wraps, voices (n, 160), reasons). 고개 숙임은 unpack_gaze: 감기는 감은 수 ≥ 1이고 범위 안일 때만, reasons는 통과면 None."""
     n = len(bs_); rows = np.tile(zero_row(), (n, 1)); grips = np.zeros((n, 2), int); voices = np.zeros((n, 160), np.float32); wraps = [None] * n
     if isinstance(bs_, np.ndarray):                    # 공유 메모리 칸(CMD 구조체 배열)
         why = [None] * n; keep = list(range(n)); buf = np.ascontiguousarray(bs_).tobytes()
@@ -57,7 +60,7 @@ def unpack_cmds(bs_, expect_tick):
     qn = np.einsum('mij,mij->mi', f[:, 9:17].reshape(m, 2, 4), f[:, 9:17].reshape(m, 2, 4))
     fin = np.isfinite(f).all(1) & np.isfinite(wr).all(1) & np.isfinite(v).all(1)
     with np.errstate(invalid='ignore'):
-        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4)
+        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4) | ~np.isfinite(c['gaze']) | (c['gaze'] < GAZE[0]) | (c['gaze'] > GAZE[1])
     for j, i in enumerate(keep):
         why[i] = 'version' if c['version'][j] != VERSION else 'tick' if c['tick'][j] != expect_tick else 'nonfinite' if not fin[j] else 'range' if bad[j] else None
         if why[i] is not None: continue
@@ -65,6 +68,12 @@ def unpack_cmds(bs_, expect_tick):
         w = wr[j].astype(float)
         if np.abs(w[:3]).max() <= 1.5 and 1 <= w[3] <= 20 and 0 <= w[4] <= 1000: wraps[i] = w
     return rows, grips, wraps, voices, why
+
+
+def unpack_gaze(c):
+    """검사를 통과한 명령 배열(CMD)의 고개 숙임(rad). 비정상 값은 0."""
+    g = np.asarray(c['gaze'], float)
+    return np.where(np.isfinite(g), np.clip(g, *GAZE), 0.0)
 
 
 def unpack_cmd(b, expect_tick):

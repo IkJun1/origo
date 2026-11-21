@@ -97,3 +97,4 @@ class Cutting:
                 w.split_object(go, m_world, c_world, gap=wk)
             else:
                 self.kerf[go] = (pl, ml, wk, Vrem)
+                w.marks.scratch(tgt, tool, r[5:8], n_into, wk, r[3] / energy)     # 아직 자르지 못한 홈은 흔적(EXP10)

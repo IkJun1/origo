@@ -26,6 +26,7 @@ def minjerk(s):
 
 class Puppet:
     def __init__(self, world, k):
+        self.gaze_angle = 0.0
         self.w, self.k = world, k; self.row = contract.zero_row(); self.row[23:25] = 1.0
         self.grips = [0, 0]; self.voice = np.zeros(160, np.float32); self.wraps = [None, None]
         for h in range(2): self.hold(h)
@@ -70,7 +71,12 @@ class Puppet:
             self.w.voice_in[self.k] = self.voice
         for h in range(2):
             if self.wraps[h] is not None: self.last_wrap = self.w.wrap(self.k, h, *self.wraps[h]); self.wraps[h] = None
+        self.w.gaze[self.k] = self.gaze_angle                     # 고개 숙임(B 명령 gaze)
         return self.row.copy()
+
+    def look(self, angle):
+        """고개를 숙인다(rad, + 아래). 작업대 위 손일을 보려면 0.5~0.8."""
+        self.gaze_angle = float(np.clip(angle, -0.6, 1.2))
 
     # ---- 동작(생성기) ----
     def wait(self, sec):

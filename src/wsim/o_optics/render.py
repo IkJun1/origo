@@ -33,7 +33,7 @@ def main(bus_args, conn, e_every=0):
                 cams = [rs.scene.add_camera(f'eye{k}', bus.res, bus.res, bs.CAMERA['fov'], 0.05, 200.0) for k in range(bus.n_cams)]
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
-        tick = int(bus.ctr[WRITTEN]); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
+        tick = int(bus.ctr[WRITTEN]); G = bus.gaze.copy(); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
         merge = last is None or (tick // MERGE_TICKS) != (last // MERGE_TICKS)
         while True:                                          # 낡은 형상을 그리지 않는다: 새 메시가 올 때까지 같은 프레임을 기다린다
             try:
@@ -45,7 +45,9 @@ def main(bus_args, conn, e_every=0):
                 rs.apply(m)
         last = tick
         for k, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다
-            c.set_local_pose(sapien.Pose(P[torso[k], :3] + eye, P[torso[k], 3:7]))
+            qt = P[torso[k], 3:7]; g = float(G[k]); qg = np.array([np.cos(g / 2), 0, np.sin(g / 2), 0])       # 고개 숙임: 몸통 y축 둘레(+ 아래)
+            q = np.array([qt[0] * qg[0] - qt[2] * qg[2], qt[1] * qg[0] - qt[3] * qg[2], qt[0] * qg[2] + qt[2] * qg[0], qt[3] * qg[0] + qt[1] * qg[2]])   # qt ⊗ qg
+            c.set_local_pose(sapien.Pose(P[torso[k], :3] + eye, q))
         rs.scene.update_render()
         for c in cams: c.take_picture()
         for k, c in enumerate(cams):

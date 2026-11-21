@@ -8,7 +8,7 @@ from wsim.w_world.runner import Runner
 
 SENSE_FIELDS = ('version', 'tick', 'frame_tick', 'torso_vel', 'posture', 'shoulder_q', 'elbow', 'wrist_q', 'hand_pos', 'hand_q', 'hand_vel', 'grip', 'saturated',
                 'grip_force', 'grip_torque', 'touch', 'audio', 'smell', 'smoke', 'oxygen', 'eaten', 'taste', 'air_temp')
-CMD_FIELDS = ('version', 'tick', 'torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'wrap', 'eat', 'voice')
+CMD_FIELDS = ('version', 'tick', 'torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'wrap', 'eat', 'voice', 'gaze')
 
 
 def test_fields_fixed_and_no_ground_truth_names():
@@ -80,3 +80,12 @@ def test_separate_process_lockstep_deterministic_and_rejects():
     assert h1 == h2 and rej1 == rej2 == 0
     h3, rej3 = lockstep(150, corrupt=10)
     assert rej3 > 0 and h3 != h1                                  # 비정상 명령은 거부되고 영 명령이 들어간다(기록됨)
+
+
+def test_gaze_command_range():
+    """고개 숙임(A62): 범위 안이면 통과해 그대로 나오고, 범위 밖·유한하지 않으면 명령 전체를 거부한다."""
+    row = C.zero_row()
+    for g, ok in ((0.7, True), (-0.6, True), (1.5, False), (float('nan'), False)):
+        b = C.pack_cmd(row, (0, 0), 50, gaze=g); rows, G, wraps, V, why = C.unpack_cmds(np.frombuffer(b, C.CMD).copy(), 50)
+        assert (why[0] is None) == ok, (g, why)
+        if ok: assert abs(C.unpack_gaze(np.frombuffer(b, C.CMD))[0] - g) < 1e-6

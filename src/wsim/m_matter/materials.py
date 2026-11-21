@@ -32,8 +32,11 @@ MATERIALS = {
                  source='지면. 무른 땅의 구름 저항이 단단한 면보다 크다는 어림. 다진 흙 Y 10~100 MPa(미검증). '
                         '수문: 양토(Rawls 1982: 공극률 0.43, 포장 용수량 0.27, 위조점 0.12, 포화 투수 3.7e-6 m/s = 13 mm/h), 뿌리층 0.5 m(어림)'),
     'ochre': dict(density=2500.0, friction=0.6, restitution=0.1, rolling=0.03, color=(0.70, 0.25, 0.12),
-                  youngs=1e9, poisson=0.3,
-                  source='황토(산화철 점토) 덩이 어림(미검증). 안료(M02 확장, EXP10)'),
+                  youngs=1e9, poisson=0.3, pigment=(0.70, 0.25, 0.12), pigment_wear=4e-9,
+                  source='황토(산화철 점토) 덩이 어림(미검증). 안료(M02 확장, EXP10): 닳음률 4 mm³/J(분필로 칠판에 10 N·10 cm 그으면 약 5 mg이 묻는 어림)'),
+    'charcoal': dict(density=400.0, friction=0.4, restitution=0.1, rolling=0.03, color=(0.07, 0.07, 0.07),
+                     youngs=3e9, poisson=0.3, pigment=(0.05, 0.05, 0.05), pigment_wear=1e-8, impact_modes='wood_hard',
+                     source='숯 덩이 어림(미검증). 무르다: 닳음률 10 mm³/J(어림). 안료(EXP10)'),
     'fiber': dict(density=1300.0, friction=0.7, restitution=0.0, rolling=0.05, color=(0.65, 0.58, 0.38),
                   youngs=2e9, poisson=0.3, tensile_strength=20e6, impact_modes='wood_hard',
                   source='풀·나무껍질 섬유를 꼰 끈 어림: 인장 강도 10~50 MPa(미검증). 감기 결합(S05 축약)의 가닥 강도'),
