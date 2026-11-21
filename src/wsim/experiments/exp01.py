@@ -134,12 +134,14 @@ def choose_edge(w, obj, span=0.025):
     return None if best is None else best[1]
 
 
-def pick(sc, rec, obj, h=1, edge=None, overlap=0.015):
+def pick(sc, rec, obj, h=1, edge=None, overlap=0.015, at_top=False):
     """오른손 손바닥(손 끝 면)을 물체 위에 내려 쥔다. edge(물체 꼭짓점 번호 쌍)를 주면 그 모서리 반대쪽 overlap만 손바닥 가장자리로
-    눌러 쥐어 모서리가 손 옆으로 나오게 한다(손가락이 없는 손으로 날을 내미는 방법). 손 x축은 날과 나란하다."""
+    눌러 쥐어 모서리가 손 옆으로 나오게 한다(손가락이 없는 손으로 날을 내미는 방법). 손 x축은 날과 나란하다.
+    at_top: 가운데 대신 가장 높은 끝(1 cm 안 꼭짓점 평균)을 쥔다."""
     w, p = sc['world'], sc['puppet']
     V, _ = w.mesh_world(obj); c = V.mean(0); top = V[:, 2].max()
     qd = np.asarray(p.torso()[1], float); xy = c[:2]
+    if at_top: xy = V[V[:, 2] > top - 0.01, :2].mean(0)                     # 비스듬히 기댄 물체: 가장 높은 끝을 쥔다
     if edge is not None:
         a, b = V[edge[0], :2], V[edge[1], :2]; e = (b - a) / np.linalg.norm(b - a); mid = (a + b) / 2
         u = np.array([-e[1], e[0]])

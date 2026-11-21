@@ -205,7 +205,8 @@ class World:
     def wrap(self, k, h, pos_hand, turns, pull):
         """감기 결합(S05 축약, ARCHITECTURE 3.7절): 개체 k의 손 h가 쥔 끈(인장 강도가 있는 물체)을 손 기준 점 pos 둘레에 turns번 감아
         pull로 당긴다. 그 둘레 5 cm 안에서 서로 닿은 두 물체(끈·개체 몸 제외)를 고정 구속으로 묶는다. 물체 ID는 B에서 오지 않는다.
-        상한(30 ms 창 평균): 힘 = 2·감은 수·σ_t·끈 단면(가닥이 끊어진다), 토크 = 힘 × 지렛대(두 물체 가운데 작은 쪽 크기의 절반, ≤ 5 cm).
+        상한(30 ms 창 평균): 힘 = min(2·감은 수·σ_t·끈 단면(가닥이 끊어진다), 2·감은 수·당긴 힘(당겨 둔 장력을 넘으면 감긴 끈이 미끄러진다)),
+        토크 = 힘 × 지렛대(두 물체 가운데 작은 쪽 크기의 절반, ≤ 5 cm). 축약·미검증(끈 마찰의 캡스턴 증폭은 넣지 않았다).
         당김이 5 N 미만이면 헐거워 묶이지 않는다. 끈은 그 자리에 남아 첫 물체에 붙는다(보이는 것 = 부딪히는 것). 묶은 셋은 서로 부딪치지 않는다.
         반환: 묶음 번호 또는 None. shortcut: 끈의 모양(감긴 고리)은 그리지 않는다. 끈은 처음 모양 그대로 붙는다."""
         from ..s_solids.section import max_dim, min_thickness
@@ -223,10 +224,19 @@ class World:
             if a in skip or b in skip or a not in self.body_obj or b not in self.body_obj: continue
             d = np.linalg.norm(r[5:8] - P)
             if d < 0.05 and (best is None or d < best[0]): best = (d, a, b, r[5:8].copy())
-        if best is None: return None
+        if best is None:                                           # 잠든 물체는 접촉 요약이 없다: 점에서 1 cm 안의 두 물체를 형상으로 찾는다
+            near = []
+            for o, v in self.objects.items():
+                if v['body'] is None or v['body'] in skip or 'V' not in self.geom.get(o): continue
+                Vw, _ = self.mesh_world(o); F = self.geom.get(o)['F']
+                n = np.cross(Vw[F[:, 1]] - Vw[F[:, 0]], Vw[F[:, 2]] - Vw[F[:, 0]]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-300
+                d = float(np.max(np.einsum('ij,ij->i', n, P - Vw[F[:, 0]])))   # 볼록체까지 부호 있는 거리(밖이면 +, 근사)
+                if d <= 0.01: near.append((d, v['body']))
+            if len(near) < 2: return None
+            near.sort(); best = (0.0, near[0][1], near[1][1], P.copy())
         _, a, b, C = best; oa, ob = self.body_obj[a], self.body_obj[b]
-        t = min_thickness(self.geom.get(co)['V']); A = t * t
-        F = 2 * turns * mat['tensile_strength'] * A
+        A = self.ledger[('object', co)] / mat['density'] / max_dim(self.geom.get(co)['V'])   # 끈 단면 = 부피 / 길이
+        F = min(2 * turns * mat['tensile_strength'] * A, 2 * turns * pull)                     # 가닥이 끊어지거나, 당겨 둔 힘을 넘으면 감긴 끈이 미끄러진다
         lever = min(0.05, 0.5 * min(max_dim(self.geom.get(oa)['V']), max_dim(self.geom.get(ob)['V'])))
         g = 1000 + len(self.bindings)
         if self.objects[oa].get('static'): a, b, oa, ob = b, a, ob, oa                 # 끈은 움직이는 쪽에 붙인다
