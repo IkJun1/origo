@@ -130,6 +130,16 @@ struct PyWorld {
 		w->fluid_ids.assign(ids.data(), ids.data() + ids.size()); w->fluid.resize(ids.size());
 		for (py::ssize_t i = 0; i < ids.size(); ++i) for (int k = 0; k < 12; ++k) w->fluid[i][k] = P.data()[i * 12 + k];
 	}
+	py::array_t<double> submerged(U32 ids, F64 point, F64 normal) {   // 몸체마다 (형상 부피, 평면 아래 잠긴 부피) m³: 용기 수위(F02)
+		py::array_t<double> o({py::ssize_t(ids.size()), py::ssize_t(2)}); const BodyLockInterfaceNoLock &L = w->ps->GetBodyLockInterfaceNoLock();
+		RVec3 P(point.at(0), point.at(1), point.at(2)); Vec3 N = Vec3(float(normal.at(0)), float(normal.at(1)), float(normal.at(2))).NormalizedOr(Vec3::sAxisZ());
+		for (py::ssize_t i = 0; i < ids.size(); ++i) {
+			const Body *b = L.TryGetBody(BodyID(ids.data()[i])); float tv = 0, sv = 0; Vec3 c;
+			if (b) b->GetSubmergedVolume(P, N, tv, sv, c);
+			o.mutable_data()[2 * i] = tv; o.mutable_data()[2 * i + 1] = sv;
+		}
+		return o;
+	}
 	void set_temps(U32 ids, F32 T) { for (py::ssize_t i = 0; i < ids.size(); ++i) w->temp_ix[BodyID(ids.data()[i]).GetIndex()] = T.data()[i]; }
 	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
@@ -174,7 +184,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("set_fluid", &PyWorld::set_fluid).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();

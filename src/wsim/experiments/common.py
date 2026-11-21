@@ -44,3 +44,12 @@ def strike(p, h, tool_point, target, d=(0, 0, -1), speed=3.0, run=0.30, acc=0.12
         p.set_hand(h, start + d * sd, d * sv, q); yield; t += 0.01
     p.set_hand(h, start + d * (run - 0.05), q_world=q)       # 맞힌 뒤 손을 되돌린다(새 조각을 짓누르지 않는다)
     yield from p.wait(0.3)
+
+
+def box_bowl(a=0.28, H=0.14, t=0.01):
+    """네모 그릇: 속 a × a × H(바닥 두께 t, 벽 두께 t). (볼록 부품 점 구름 5개, 속 점 구름) — 몸체 좌표, 바닥 밑면 z = 0."""
+    def box(lo, hi): return np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])], float)
+    h, o = a / 2, a / 2 + t
+    parts = [box([-o, -o, 0], [o, o, t]), box([-o, -o, t], [-h, o, t + H]), box([h, -o, t], [o, o, t + H]),
+             box([-h, -o, t], [h, -h, t + H]), box([-h, h, t], [h, o, t + H])]
+    return parts, box([-h, -h, t], [h, h, t + H])

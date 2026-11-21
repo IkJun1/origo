@@ -105,7 +105,8 @@ class Water:
         self.fluid = (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32))
         self.h_prev = self.surf.h.copy(); self._shown = np.zeros_like(self.surf.h); self._shown_box = None
         from .soil import Soil
-        self.soil = Soil(world, self.surf)
+        from .container import Containers
+        self.soil = Soil(world, self.surf); self.containers = Containers(world, self); self._crows = []; self._cmesh = np.zeros((0, 9), np.float32)
 
     def add_spring(self, x, y, kg_s): self.springs.append((float(x), float(y), float(kg_s)))
 
@@ -122,6 +123,7 @@ class Water:
         w = self.w; dt = self.PERIOD_S
         if tick % self.SOIL_TICKS == 0: self.soil.step(self.SOIL_TICKS * 0.002)
         for x, y, q in self.springs: self.surf.add(x, y, q * dt, ('external', 'world'))
+        self._crows = self.containers.step(dt)                       # 용기 먼저: 넘친 물이 이번 지표수 갱신에 들어간다
         b_old = self.surf.box; self.surf.step(dt); s = self.surf
         if s.box is not None:
             j0, j1, i0, i1 = s.box if b_old is None else (min(s.box[0], b_old[0]), max(s.box[1], b_old[1]), min(s.box[2], b_old[2]), max(s.box[3], b_old[3]))
@@ -137,38 +139,49 @@ class Water:
         """깨어 있는 물체 몸체 가운데 젖은 칸 위에 있는 것에 수면 평면을 준다(개체 몸은 뺀다: shortcut, 걸어 들어가도 물이 몸을 밀지 않는다)."""
         w = self.w
         none = (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32)); s = self.surf
-        if s.box is None: self._set(*none); return
+        if self._crows:                                              # 용기 속 몸체는 용기 수위 평면(지표수보다 먼저)
+            ids0, P0 = self._surface_rows(s, none)
+            rows = {int(b): r for b, r in zip(ids0, P0)}
+            for b, r in self._crows: rows[int(b)] = np.array([*r, RHO, self.CD, self.CD_ROT], np.float32)
+            k = sorted(rows); self._set(np.array(k, np.uint32), np.array([rows[b] for b in k], np.float32).reshape(-1, 12)); return
+        self._set(*self._surface_rows(s, none))
+
+    def _surface_rows(self, s, none):
+        w = self.w
+        if s.box is None: return none
         ids = w.core.active_ids(); ids = ids[w.slot_obj[ids & 0x7FFFFF] >= 0]        # 물체 몸체만(개체 몸·지형 제외. 정적 몸체는 깨어 있지 않다)
-        if len(ids) == 0: self._set(*none); return
+        if len(ids) == 0: return none
         X = w.core.poses64(ids)[:, :3]; c = s.cell
         lo = s.o + np.array([s.box[2], s.box[0]]) * c - 1.0; hi = s.o + np.array([s.box[3], s.box[1]]) * c + 1.0
         inb = (X[:, 0] > lo[0]) & (X[:, 0] < hi[0]) & (X[:, 1] > lo[1]) & (X[:, 1] < hi[1])
-        if not inb.any(): self._set(*none); return
+        if not inb.any(): return none
         ids, X = ids[inb], X[inb]
         eta, h, u, v, ex, ey = self.surf.surface(X[:, 0], X[:, 1])
         keep = (h > self.WET) & (X[:, 2] - 2.0 < eta)          # 몸 원점이 수면 2 m 위보다 낮은 것(정확한 잠김은 Jolt가 형상으로)
         n = np.stack([-ex, -ey, np.ones_like(ex)], 1); n /= np.linalg.norm(n, axis=1, keepdims=True)
         P = np.concatenate([np.stack([X[:, 0], X[:, 1], eta], 1), n, np.stack([u, v, np.zeros_like(u)], 1),
                             np.full((len(ids), 1), RHO), np.full((len(ids), 1), self.CD), np.full((len(ids), 1), self.CD_ROT)], 1).astype(np.float32)
-        self._set(ids[keep], P[keep])
+        return ids[keep], P[keep]
 
     SHOW = 2e-3          # 이보다 얕은 칸은 그리지 않는다(젖은 흙). 수면이 이만큼 바뀌면 다시 보낸다
 
     def mesh(self, force=False):
         """보이는 수면(세계 좌표 삼각형, 칸마다 수면 높이의 네모 두 개). 앞에 보낸 것과 수심 2 mm 넘게 다른 칸이 없으면 None.
         shortcut: 칸마다 평평한 계단 수면이다(꼭짓점을 이웃과 맞추지 않음). 흐르는 물결이 보이지 않는다"""
-        s = self.surf
+        s = self.surf; cm = self.containers.mesh()
+        cchg = cm.shape != self._cmesh.shape or (len(cm) and np.abs(cm - self._cmesh).max() > self.SHOW)
+        if cchg: self._cmesh = cm
         boxes = [b for b in (s.box, self._shown_box) if b is not None]
-        if not boxes: return None if not force else np.zeros((0, 9), np.float32)
+        if not boxes: return None if not (force or cchg) else cm
         j0, j1, i0, i1 = min(b[0] for b in boxes), max(b[1] for b in boxes), min(b[2] for b in boxes), max(b[3] for b in boxes)
         sl = (slice(j0, j1), slice(i0, i1)); show = s.h[sl] > self.SHOW; old = self._shown[sl]
-        if not force and (show == (old > self.SHOW)).all() and np.abs(s.h[sl] - old)[show].max(initial=0) <= self.SHOW: return None
+        if not force and not cchg and (show == (old > self.SHOW)).all() and np.abs(s.h[sl] - old)[show].max(initial=0) <= self.SHOW: return None
         self._shown[:] = 0; self._shown[sl] = s.h[sl]; self._shown_box = s.box
         J, I = np.nonzero(show); J = J + j0; I = I + i0; c = s.cell
-        if len(J) == 0: return np.zeros((0, 9), np.float32)
+        if len(J) == 0: return cm
         x0 = s.o[0] + I * c; y0 = s.o[1] + J * c; z = s.z[J, I] + s.h[J, I]
         a = np.stack([x0, y0, z], 1); b = np.stack([x0 + c, y0, z], 1); d = np.stack([x0, y0 + c, z], 1); e = np.stack([x0 + c, y0 + c, z], 1)
-        return np.concatenate([np.concatenate([a, b, e], 1), np.concatenate([a, e, d], 1)]).astype(np.float32)
+        return np.concatenate([np.concatenate([a, b, e], 1), np.concatenate([a, e, d], 1), cm]).astype(np.float32)
 
     def _set(self, ids, P):
         if len(ids) == 0 and len(self.fluid[0]) == 0: return          # 비어 있던 것을 다시 비우지 않는다(코어 호출 한 번에 약 0.1 ms)
@@ -178,8 +191,10 @@ class Water:
         a, b = self.surf.mass(), self.w.ledger[self.surf.ACCOUNT]
         if abs(a - b) > 1e-9 * max(abs(b), 1e-6): raise RuntimeError(f'surface water array {a} != ledger {b}')
         self.soil.check()
+        for k in self.containers.c:
+            if self.w.ledger[self.containers.account(k)] < 0: raise RuntimeError('negative container water')
 
-    def state(self): return dict(surf=self.surf.state(), springs=list(self.springs), fluid=(self.fluid[0].copy(), self.fluid[1].copy()), h_prev=self.h_prev.copy(), soil=self.soil.state())
+    def state(self): return dict(surf=self.surf.state(), springs=list(self.springs), fluid=(self.fluid[0].copy(), self.fluid[1].copy()), h_prev=self.h_prev.copy(), soil=self.soil.state(), containers=self.containers.state(), crows=list(self._crows))
 
     def load(self, st):
-        self.surf.load(st['surf']); self.springs = list(st['springs']); self.h_prev = st['h_prev'].copy(); self.soil.load(st['soil']); self._set(*st['fluid'])
+        self.surf.load(st['surf']); self.springs = list(st['springs']); self.h_prev = st['h_prev'].copy(); self.soil.load(st['soil']); self.containers.load(st['containers']); self._crows = list(st['crows']); self._set(*st['fluid'])

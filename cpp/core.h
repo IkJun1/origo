@@ -14,6 +14,7 @@
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
@@ -36,9 +37,9 @@ using namespace JPH;
 namespace L { static constexpr ObjectLayer STATIC = 0, MOVING = 1, AGENT = 2, NUM = 3; }   // 개체 몸끼리는 부딪치지 않는다
 
 // 몸체 표의 한 행(5절): 같은 몸체를 같은 ID로 다시 만드는 데 필요한 전부
-enum Kind : int { BOX = 0, SPHERE = 1, CAPSULE = 2, HULL = 3, HEIGHTFIELD = 4 };
+enum Kind : int { BOX = 0, SPHERE = 1, CAPSULE = 2, HULL = 3, HEIGHTFIELD = 4, COMPOUND = 5 };
 struct BodySpec {
-	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...)
+	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...) compound(r, 부품 수, [점 수, 점...]...: 볼록 부품 여럿, 용기)
 	int motion = 2; int layer = L::MOVING; float friction = 0.5f, restitution = 0.0f, rolling = 0.0f;
 	float mass = 0; std::array<float, 9> inertia{};          // 질량 중심 기준 관성(외부에서 계산해 덮어씀, A1)
 	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0;   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체

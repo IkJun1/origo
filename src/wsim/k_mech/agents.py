@@ -3,7 +3,7 @@ import numpy as np
 from ..m_matter.geometry import box_props, capsule_props
 from ..i_interface import body_spec as bs
 
-BOX, SPHERE, CAPSULE, HULL, HF = 0, 1, 2, 3, 4
+BOX, SPHERE, CAPSULE, HULL, HF, COMPOUND = 0, 1, 2, 3, 4, 5
 STATIC, DYNAMIC = 0, 2
 L_STATIC, L_MOVING, L_AGENT = 0, 1, 2
 C_FIXED, C_POINT, C_HINGE, C_BASE = 0, 1, 2, 3

@@ -138,6 +138,12 @@ class World:
             h, r = size; m = rho * (np.pi * r * r * 2 * h + 4 / 3 * np.pi * r ** 3); _, com, I = capsule_props(h, r, m)
             params = [h, r]; jk = ka.CAPSULE; mind = 2 * r
             self.geom.parts[obj] = dict(material=material, primitive=('capsule', h, r), rev=0)
+        elif kind == 'compound':                             # 볼록 부품 점 구름 목록(겹치지 않게). 그릇·용기
+            ms = [hull_mesh(P) for P in size]; off = np.cumsum([0] + [len(h.vertices) for h in ms])
+            V = np.concatenate([h.vertices for h in ms]); F = np.concatenate([h.faces + o for h, o in zip(ms, off)]); m, com, I = mesh_mass_props(V, F, rho)
+            params = [self.hull_radius, len(ms)] + [x for h in ms for x in [len(h.vertices), *np.asarray(h.vertices, np.float32).ravel()]]
+            jk = ka.COMPOUND; mind = float(min(np.ptp(h.vertices, 0).min() for h in ms))
+            self.geom.parts[obj] = dict(material=material, primitive=('compound', [(h.vertices, h.faces) for h in ms]), rev=0)   # 'V'가 없어 절단·파쇄·열 판 모형 밖(shortcut)
         else:
             raise ValueError(kind)
         lc = self.linear_cast_small and mind < SMALL and not static

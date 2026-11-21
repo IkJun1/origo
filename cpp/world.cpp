@@ -40,6 +40,13 @@ RefConst<Shape> World::make_shape(const BodySpec &s) const {
 	case HULL: {
 		Array<Vec3> pts; for (size_t i = 1; i + 2 < p.size(); i += 3) pts.push_back(Vec3(p[i], p[i + 1], p[i + 2]));
 		r = ConvexHullShapeSettings(pts, p[0]).Create(); break; }
+	case COMPOUND: {   // 오목한 물체(그릇): 볼록 껍질 부품들을 몸체 좌표 그대로 묶는다
+		StaticCompoundShapeSettings ss; size_t i = 2;
+		for (int k = 0; k < int(p.at(1)); ++k) {
+			int n = int(p.at(i++)); Array<Vec3> pts; for (int j = 0; j < n; ++j, i += 3) pts.push_back(Vec3(p.at(i), p.at(i + 1), p.at(i + 2)));
+			ss.AddShape(Vec3::sZero(), Quat::sIdentity(), new ConvexHullShapeSettings(pts, p[0]));
+		}
+		r = ss.Create(); break; }
 	case HEIGHTFIELD: {   // Jolt 높이장은 Y-up(J-8). 몸체를 X축 +90°로 돌리고 행 순서를 뒤집어 넣는다
 		int n = int(p[0]); float cell = p[1]; std::vector<float> h(size_t(n) * n);
 		for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) h[size_t(j) * n + i] = p[2 + size_t(n - 1 - j) * n + i];
