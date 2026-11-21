@@ -8,7 +8,7 @@ FORE = dict(radius=0.035, length=0.27, mass=1.5)
 HAND = dict(half=(0.05, 0.025, 0.08), mass=0.5)                    # 손가락 없는 상자. 로컬 z = 팔 방향, 손바닥 = −z 면
 EYE_Z, EAR_GAP = 1.55, 0.18
 DRIVE = dict(K=3000.0, D=2 * math.sqrt(3000.0 * 1.0), Fmax=300.0, Pmax=500.0, Kr=60.0, Tmax=30.0,
-             grip_F=300.0, grip_T=15.0, grip_reach=0.005, torso_force=800.0, grip_window=0.010, palm_z=-0.08)
+             grip_F=300.0, grip_T=15.0, grip_reach=0.005, torso_force=800.0, grip_window=0.030, grip_mu=0.8, held_I=1e-4, palm_z=-0.08)
 WALK, RUN, LOAD_LIMIT = 1.4, 5.0, 40.0
 CAMERA = dict(res=128, fov=1.2, period_ticks=16)
 TOUCH_CELLS = 96

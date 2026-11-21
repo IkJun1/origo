@@ -10,8 +10,11 @@ from ..m_matter import materials
 from ..k_mech import agents as ka
 from ..i_interface import body_spec as bs
 
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 SMALL = 0.10          # 최소 치수가 이보다 작은 몸체는 LinearCast(EM 3.8 1d, 12절 11)
+D9 = 0.02             # 조각 크기 하한(REQUIREMENTS D9): 가장 긴 치수가 이보다 작은 조각은 분진
+THIN = 0.002          # 두께 하한: 가장 얇은 방향 두께가 이보다 작은 조각(깎인 비늘)도 분진(위임 결정 A35, 미검증)
+SLOTS = 1 << 14
 
 
 class StopRule(RuntimeError):
@@ -45,11 +48,18 @@ class World:
         self.agents = []             # 개체마다 몸체 id dict
         self.periodic = []           # (주기 틱, 함수(tick)) — 필드 갱신 자리
         self.on_frame = []           # 함수(tick): 시각 경계(16틱)
-        self.events = dict(start=[], end=[], release=[])
+        self.events = dict(start=[], end=[], release=[], impact=[], pairs=[])
         self.last_touch = None; self.last_sat = None; self.fwork = {}
         self.rng = np.random.default_rng(seed)
         self.inputs = []             # 외부 입력 기록(관찰자 찌르기): (틱, 몸체, 충격량, 점). 재생할 수 있다
         self.pending = []
+        self.slot_obj = np.full(SLOTS, -1, np.int64); self.slot_cut = np.zeros(SLOTS)   # 몸체 칸별 물체·절삭 강도(벡터 거르기용)
+        self.changed = set(); self.removed = set()   # 렌더에 보낼 새·바뀐 몸체, 지운 칸
+        self.split_hooks = []        # 함수(부모 물체, 새 물체): 조각이 온도 등을 이어받는다
+        self.t_mod = {}              # 모듈별 벽시계 시간(P08 타이머)
+        from ..s_solids.fracture import Fracture
+        from ..s_solids.cutting import Cutting
+        self.fracture = Fracture(self); self.cutting = Cutting(self)
         if _core_world is not None:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
@@ -62,8 +72,9 @@ class World:
         self.ledger.open(('external', 'world'))
 
     # ---- 물체 ----
-    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True):
-        """kind: 'hull'(점 구름), 'box'(반치수), 'capsule'(반길이, 반지름; 축 = 로컬 z). 질량·관성은 정확한 형상에서(A1)."""
+    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None):
+        """kind: 'hull'(점 구름), 'box'(반치수), 'capsule'(반길이, 반지름; 축 = 로컬 z). 질량·관성은 정확한 형상에서(A1).
+        static: 움직이지 않는 물체(받침돌, 작업대). fund_from: 질량을 이 장부 계정에서 옮겨 온다(조각). 없으면 세계를 만들 때의 처음 재고다."""
         mat = materials.get(material); rho = mat['density']; obj = len(self.objects)
         if kind == 'hull':
             hm = hull_mesh(size); V, F = hm.vertices, hm.faces; m, com, I = mesh_mass_props(V, F, rho)
@@ -83,16 +94,101 @@ class World:
             self.geom.parts[obj] = dict(material=material, primitive=('capsule', h, r), rev=0)
         else:
             raise ValueError(kind)
-        lc = self.linear_cast_small and mind < SMALL
-        b = self.core.add_body(jk, np.asarray(params, np.float32), np.asarray(pos, float), np.asarray(q, np.float32), ka.DYNAMIC, ka.L_MOVING,
-                               mat['friction'], mat['restitution'], mat['rolling'], float(m), np.asarray(I, np.float32), sleep_allowed, lc, obj, active)
-        self.objects[obj] = dict(body=b, kind=kind, material=material); self.body_obj[b] = obj
-        self.ledger.open(('object', obj), float(m))
+        lc = self.linear_cast_small and mind < SMALL and not static
+        b = self.core.add_body(jk, np.asarray(params, np.float32), np.asarray(pos, float), np.asarray(q, np.float32), ka.STATIC if static else ka.DYNAMIC, ka.L_STATIC if static else ka.L_MOVING,
+                               mat['friction'], mat['restitution'], mat['rolling'], float(m), np.asarray(I, np.float32), sleep_allowed, lc, obj, active and not static)
+        self.objects[obj] = dict(body=b, kind=kind, material=material, static=static); self._index(obj)
+        if fund_from is None: self.ledger.open(('object', obj), float(m))
+        else: self.ledger.open(('object', obj)); self.ledger.transfer(fund_from, ('object', obj), float(m))
+        self.changed.add(b)
         return obj
+
+    def _index(self, obj):
+        o = self.objects[obj]; b = o['body']; self.body_obj[b] = obj; s = b & 0x7FFFFF
+        self.slot_obj[s] = obj; self.slot_cut[s] = materials.get(o['material']).get('cut_strength', 0.0)
+
+    @property
+    def dt(self): return float(self.core.dt)
+
+    def agent_body_set(self):
+        return {b for a in self.agents for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]}
+
+    def body_material(self, bid):
+        """그 몸체 재료의 물성(정답, A 안에서만 쓴다). 지형은 흙, 개체 몸은 살."""
+        obj = self.body_obj.get(bid)
+        if obj is not None: return materials.get(self.objects[obj]['material'])
+        if bid == self.terrain_body: return materials.get('soil')
+        if bid in self.agent_body_set(): return materials.get('skin')
+        return None
+
+    def reduced_mass(self, a, b):
+        """두 몸체의 환산 질량(장부 질량). 물체가 아닌 몸체(지형·개체 몸)와 정적 물체는 무한으로 본다."""
+        inv = 0.0
+        for x in (a, b):
+            o = self.body_obj.get(x)
+            if o is not None and not self.objects[o].get('static'): inv += 1.0 / self.ledger[('object', o)]
+        return 1.0 / inv if inv > 0 else 0.0
+
+    def body_frame(self, obj):
+        from ..o_optics.scene import quat_mat
+        X = self.core.poses64(np.array([self.objects[obj]['body']], np.uint32))[0]
+        return quat_mat(X[None, 3:7])[0], X[:3]
+
+    def mesh_world(self, obj):
+        """정확한 메시를 세계 좌표로(꼭짓점, 모서리)."""
+        from ..s_solids.section import edges
+        g = self.geom.get(obj)
+        if 'E' not in g: g['E'] = edges(g['F'])
+        R, x = self.body_frame(obj)
+        return g['V'] @ R.T + x, g['E']
+
+    def dust(self, material):
+        k = ('dust', material)
+        if k not in self.ledger.index: self.ledger.open(k)
+        return k
+
+    def remove_object(self, obj, to):
+        """물체를 지우고 질량을 계정 to로 옮긴다(분진, 재 등)."""
+        o = self.objects[obj]; b = o['body']
+        self.ledger.transfer(('object', obj), to, self.ledger[('object', obj)])
+        self.core.remove_body(b); self.body_obj.pop(b, None); s = b & 0x7FFFFF
+        self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
+
+    def split_object(self, obj, m, c, gap=0.0):
+        """세계 평면 m·x = c로 볼록 물체를 나눈다(S02·S04 → S03·M03). gap > 0이면 두 평면 사이 판은 분진(절단 홈).
+        가장 큰 조각이 원래 물체로 남고(revision +1) 나머지는 부모의 속도·각속도를 이어받은 새 물체다. 가장 긴 치수가 D9 미만이거나 두께가 THIN 미만인 조각은 분진.
+        반환: 남은 물체와 새 물체 id 목록(모두 분진이면 빈 목록)."""
+        import manifold3d as m3
+        from ..s_solids.section import max_dim, min_thickness
+        o = self.objects[obj]; g = self.geom.get(obj); b = o['body']; rho = materials.get(o['material'])['density']
+        X = self.core.poses64(np.array([b], np.uint32))[0]; R, x = self.body_frame(obj); v, wv = X[7:10], X[10:13]
+        ml = R.T @ np.asarray(m, float); cl = float(c - np.asarray(m, float) @ x)
+        body = m3.Manifold.hull_points(np.asarray(g['V'], float))
+        pieces = [body.split_by_plane(ml.tolist(), cl + gap / 2)[0], body.split_by_plane(ml.tolist(), cl - gap / 2)[1]]
+        meshes = []
+        for pc in pieces:
+            if pc.is_empty(): continue
+            P = pc.to_mesh64().vert_properties[:, :3]
+            if max_dim(P) < D9 or min_thickness(P) < THIN: continue
+            hm = hull_mesh(P); meshes.append((hm.vertices, hm.faces, mesh_mass_props(hm.vertices, hm.faces, rho)))
+        dust = self.dust(o['material'])
+        if not meshes: self.remove_object(obj, dust); return []
+        meshes.sort(key=lambda t: -t[2][0])
+        _, com0, _ = mesh_mass_props(g['V'], g['F'], rho); c0 = R @ com0 + x
+        V0, F0, (m0, com, I) = meshes[0]
+        self.geom.edit(obj, V0, F0, self.core, self.ledger, b, dust); self.changed.add(b); o['kind'] = 'hull'
+        self.core.set_velocity(b, (v + np.cross(wv, R @ com + x - c0)).astype(np.float32), wv.astype(np.float32))
+        out = [obj]
+        for V1, F1, (m1, com1, _) in meshes[1:]:
+            k = self.add_object(o['material'], 'hull', V1, X[:3], X[3:7], fund_from=dust)
+            self.core.set_velocity(self.objects[k]['body'], (v + np.cross(wv, R @ com1 + x - c0)).astype(np.float32), wv.astype(np.float32))
+            for f in self.split_hooks: f(obj, k)
+            out.append(k)
+        return out
 
     def add_agent(self, x, y, yaw):
         k, ids = ka.add_agent(self.core, x, y, yaw, terrain.height_at(self.H, x, y))
-        self.agents.append(ids); return k
+        self.agents.append(ids); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
 
     def poke(self, body, J, point, tick=None):
         """힘 기반 조작(I03): 다음 제어 틱 시작에 충격량을 건다. 상한은 호출한 쪽(관찰자)이 건다."""
@@ -122,6 +218,12 @@ class World:
             for period, fn in self.periodic:
                 if cut % period == 0: fn(cut)
         self.last_touch = touch / max(steps, 1)
+        # 사건 소비(2절 4): 깨짐·절단 → 형상 변경 → 조각 등록
+        import time
+        t0 = time.perf_counter(); imp = self.events['impact']; prs = self.events['pairs']
+        if imp: self.fracture.consume(np.concatenate(imp))
+        if prs: self.cutting.consume(np.concatenate(prs), DT)
+        self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed()
 
     def check_state(self, arrays=()):
@@ -137,7 +239,7 @@ class World:
         py = dict(version=SNAPSHOT_VERSION, fingerprint=_core.FINGERPRINT, seed=self.seed, hull_radius=self.hull_radius, linear_cast=self.linear_cast_small,
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
-                  inputs=self.inputs, pending=self.pending)
+                  inputs=self.inputs, pending=self.pending, cutting=self.cutting.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -149,6 +251,9 @@ class World:
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
         w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N))[0]
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
+        for k, o in w.objects.items():
+            if o['body'] is not None: w._index(k)
+        w.cutting.load(py['cutting'])
         return w
 
     def state_hash(self):

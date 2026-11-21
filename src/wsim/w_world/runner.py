@@ -14,8 +14,8 @@ def slot(ids):
     return np.asarray(ids, np.uint32) & 0x7FFFFF        # Jolt BodyID의 인덱스 비트
 
 
-FAKE = dict(      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: (주기 틱, 1회 ms)
-    water=(20, 0.28), heat=(50, 0.5), fire=(50, 0.5), air=(250, 9.4), shape_events=(500, 12.5), sound_rays=(500, 7.5))
+FAKE = dict(      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: (주기 틱, 1회 ms). 형상 사건(깨짐·절단)은 EXP01에서 실제 모듈로 바꿨다
+    water=(20, 0.28), heat=(50, 0.5), fire=(50, 0.5), air=(250, 9.4), sound_rays=(500, 7.5))
 
 
 def busy(ms):
@@ -78,15 +78,19 @@ class Runner:
             time.sleep(0.01)
 
     def package(self):
+        self.w.changed.clear(); self.w.removed.clear()          # 전체 장면에 다 들어 있다
         return package(self.w)
 
-    def mesh_changed(self, bodies):
-        """형상이 바뀌었거나 새로 생긴 몸체의 메시를 렌더에 보낸다(revision 규칙 5: 메시를 먼저, revision은 다음 프레임에)."""
-        if not self.render: return
-        for b in bodies:
-            m = ('mesh', int(slot(b)), self.w.core.spec(b)['rev'], self.w.core.triangles(b))
-            self.rconn.send(m)
-            if self.oconn: self.oconn.send(m)
+    def mesh_changed(self):
+        """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저, revision은 다음 프레임에)."""
+        w = self.w; conns = [c for c in (self.rconn if self.render else None, self.oconn) if c is not None]
+        if conns and (w.changed or w.removed):
+            from ..m_matter import materials
+            col = {o['body']: materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] in w.changed}
+            msgs = [('remove', s) for s in sorted(w.removed)] + [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
+            for c in conns:
+                for m in msgs: c.send(m)
+        w.changed.clear(); w.removed.clear()
 
     def _fake(self, name, ms):
         t = time.perf_counter(); busy(ms); self.t.add('fake_' + name, time.perf_counter() - t)
@@ -170,7 +174,10 @@ class Runner:
         t3 = time.perf_counter(); self.t.add('ctl_python', t3 - t2)
         tj0 = w.core.timers()
         w.control_tick(rows)
+        self.mesh_changed()
         tj1 = w.core.timers()
+        for k_, v_ in w.t_mod.items(): self.t.add(k_, v_)
+        w.t_mod.clear()
         self.t.add('jolt', tj1['jolt_s'] - tj0['jolt_s']); self.t.add('step_hook', tj1['hook_s'] - tj0['hook_s']); self.t.add('contact_read', tj1['read_s'] - tj0['read_s'])
         n_ev = sum(len(e) for e in w.events['start'])
         if self.sound: self.sconn.send((w.clock.tick, n_ev))

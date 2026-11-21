@@ -9,7 +9,8 @@ static Vec3 V(const float *a) { return Vec3(a[0], a[1], a[2]); }
 
 void World::advance(int n) {
 	if (n < 0) throw std::invalid_argument("advance: n must be >= 0");
-	std::fill(touch.begin(), touch.end(), 0.0f); for (uint32 id : fwork_ids) fwork[BodyID(id).GetIndex()] = 0; fwork_ids.clear(); ev_start.clear(); ev_end.clear(); ev_release.clear();
+	std::fill(touch.begin(), touch.end(), 0.0f); for (uint32 id : fwork_ids) fwork[BodyID(id).GetIndex()] = 0; fwork_ids.clear(); ev_start.clear(); ev_end.clear(); ev_release.clear(); ev_impact.clear(); ev_pairs.clear();
+	for (auto &kv : pairs) { auto &s = kv.second; s.adv_jn = s.adv_work = s.adv_slip = 0; s.adv_steps = 0; for (int k = 0; k < 3; ++k) s.adv_p[k] = s.adv_n[k] = 0; for (int k = 0; k < 6; ++k) s.adv_S[k] = 0; }
 	for (auto &a : agents) a.sat[0] = a.sat[1] = 0;
 	steps_in_advance = n;
 	BodyIDVector act;
@@ -26,6 +27,23 @@ void World::advance(int n) {
 		++tick; hook();
 		t_jolt += t2 - t1; t_hook += (t1 - t0) + (now() - t2);
 	}
+	for (auto &kv : pairs) if (kv.second.adv_steps) emit_pair(kv.second);
+}
+
+// 충돌 사건(S02 입력): 시작 틱, 낸 틱, 몸체 a b, 시작 스텝의 점·법선·접근 속도, 10 ms 창(그 전에 끝나면 끝까지)의 법선 충격량, 첫 스텝 직전 상대 속도 v_b − v_a,
+// 마지막 스텝의 평균 법선력(정상 상태 힘: 얹힌 무게, 미는 손), 시작 스텝의 두 몸체 원점·자세(a, b 각각 x y z qw qx qy qz).
+// 소비는 제어 틱 끝이라 그동안 몸체가 움직인다: 소비자는 시작 자세로 몸체 좌표에 옮겨 쓴다
+void World::emit_impact(PairState &s) {
+	if (s.sent) return; s.sent = true;
+	Vec3 n(float(s.n1[0]), float(s.n1[1]), float(s.n1[2])); n = n.NormalizedOr(Vec3::sAxisZ());
+	ev_impact.insert(ev_impact.end(), {double(s.start), double(tick), double(s.ida), double(s.idb), s.p1[0], s.p1[1], s.p1[2], n.GetX(), n.GetY(), n.GetZ(), s.v0, s.j1, s.vrel[0], s.vrel[1], s.vrel[2], s.win.empty() ? 0.0 : double(s.win.back()) / dt});
+	ev_impact.insert(ev_impact.end(), s.pose, s.pose + 14);
+}
+// 쌍별 advance 요약(절단·열 입력): a b, 법선 충격량, 마찰 일, 미끄럼 거리, 충격량 가중 점, 법선, 접촉 스텝 수, 미끄럼 텐서 Σv_t v_tᵀ dt(xx yy zz xy xz yz)
+void World::emit_pair(PairState &s) {
+	double j = s.adv_jn > 0 ? s.adv_jn : 1;
+	ev_pairs.insert(ev_pairs.end(), {double(s.ida), double(s.idb), s.adv_jn, s.adv_work, s.adv_slip, s.adv_p[0] / j, s.adv_p[1] / j, s.adv_p[2] / j, s.adv_n[0] / j, s.adv_n[1] / j, s.adv_n[2] / j, double(s.adv_steps), s.adv_S[0], s.adv_S[1], s.adv_S[2], s.adv_S[3], s.adv_S[4], s.adv_S[5]});
+	s.adv_steps = 0;
 }
 
 void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep 끔). Body 포인터로 직접 읽고 쓴다
@@ -81,7 +99,7 @@ void World::hook() {
 	double t0 = now();
 	ps->GetContactManager().GetLastContactImpulses(li);
 	t_read += now() - t0;
-	struct Acc { uint32 a, b; double jn = 0, work = 0, slip = 0, vn = 0, p[3] = {0, 0, 0}, n[3] = {0, 0, 0}; };
+	struct Acc { uint32 a, b; double jn = 0, work = 0, slip = 0, vn = 0, p[3] = {0, 0, 0}, n[3] = {0, 0, 0}, vv[3] = {0, 0, 0}, S[6] = {}; };
 	std::vector<std::pair<uint64, Acc>> step;   // li는 몸체 쌍 순으로 정렬돼 있어 같은 쌍이 이웃한다
 	const uint8 DYN = uint8(EMotionType::Dynamic);
 	for (auto &c : li) {
@@ -110,7 +128,8 @@ void World::hook() {
 		Acc &q = step.back().second; q.a = ia; q.b = ib;
 		double w = std::fabs(lt.Dot(slip));
 		q.jn += jn; q.work += w; q.slip = std::max(q.slip, double(slip.Length())); q.vn += jn * -vpre.Dot(n);
-		for (int k = 0; k < 3; ++k) { q.p[k] += jn * P[k]; q.n[k] += jn * n[k]; }
+		{ double sx = slip.GetX(), sy = slip.GetY(), sz = slip.GetZ(); double e[6] = {sx * sx, sy * sy, sz * sz, sx * sy, sx * sz, sy * sz}; for (int k = 0; k < 6; ++k) q.S[k] += e[k] * dt; }
+		for (int k = 0; k < 3; ++k) { q.p[k] += jn * P[k]; q.n[k] += jn * n[k]; q.vv[k] += jn * vpre[k]; }
 		add_fwork(A, 0.5 * w); add_fwork(B, 0.5 * w);
 		// 촉각
 		for (BodyID X : {A, B}) {
@@ -137,27 +156,35 @@ void World::hook() {
 	}
 	std::sort(step.begin(), step.end(), [](auto &x, auto &y) { return x.first < y.first; });
 	// 접촉 사건 누적: 충격량 > 0인 첫 스텝이 시작, 3스텝 연속으로 없으면 끝
-	size_t W = std::max<size_t>(1, size_t(std::lround(prm.grip_window / dt)));
+	size_t W = std::max<size_t>(1, size_t(std::lround(0.010f / dt)));   // 접촉 사건 창 10 ms(충돌 충격량, 소리 크기)
 	for (auto &kv : step) {
 		Acc &q = kv.second; auto it = pairs.find(kv.first);
 		if (it == pairs.end()) {
-			PairState s; s.start = tick; s.v0 = q.vn / q.jn; it = pairs.emplace(kv.first, s).first;
+			PairState s; s.start = tick; s.v0 = q.vn / q.jn; s.ida = q.a; s.idb = q.b; for (int k = 0; k < 3; ++k) { s.vrel[k] = q.vv[k] / q.jn; s.p1[k] = q.p[k] / q.jn; s.n1[k] = q.n[k]; }
+			double *o = s.pose;                                    // 시작 스텝의 두 몸체 자세(새 쌍일 때만 읽는다)
+			for (uint32 id : {q.a, q.b}) { const Body *x = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); RVec3 X = x->GetPosition(); Quat Q = x->GetRotation(); double v[7] = {X.GetX(), X.GetY(), X.GetZ(), Q.GetW(), Q.GetX(), Q.GetY(), Q.GetZ()}; std::copy(v, v + 7, o); o += 7; }
+			it = pairs.emplace(kv.first, s).first;
 			ev_start.insert(ev_start.end(), {double(tick), double(q.a), double(q.b), q.p[0] / q.jn, q.p[1] / q.jn, q.p[2] / q.jn, q.n[0] / q.jn, q.n[1] / q.jn, q.n[2] / q.jn, s.v0, q.jn});
 		}
 		PairState &s = it->second; s.quiet = 0; s.jn += q.jn; s.work += q.work; s.slip += q.slip * dt;
 		for (int k = 0; k < 3; ++k) { s.p[k] += q.p[k]; s.n[k] += q.n[k]; }
 		s.win.push_back(float(q.jn)); if (s.win.size() > W) s.win.pop_front();
 		double ws = 0; for (float x : s.win) ws += x; s.jwin = std::max(s.jwin, ws);
+		if (!s.sent) { s.j1 += q.jn; if (tick - s.start + 1 >= int64_t(W)) emit_impact(s); }
+		s.adv_jn += q.jn; s.adv_work += q.work; s.adv_slip += q.slip * dt; ++s.adv_steps; for (int k = 0; k < 3; ++k) { s.adv_p[k] += q.p[k]; s.adv_n[k] += q.n[k]; } for (int k = 0; k < 6; ++k) s.adv_S[k] += q.S[k];
 	}
 	for (auto it = pairs.begin(); it != pairs.end();) {
 		if (std::binary_search(step.begin(), step.end(), std::pair<uint64, Acc>{it->first, Acc()}, [](auto &x, auto &y) { return x.first < y.first; })) { ++it; continue; }
 		PairState &s = it->second; s.win.push_back(0); if (s.win.size() > W) s.win.pop_front();
+		if (!s.sent && tick - s.start + 1 >= int64_t(W)) emit_impact(s);
 		if (++s.quiet < 3) { ++it; continue; }
-		double a = double(it->first >> 32), b = double(it->first & 0xffffffffu), j = s.jn > 0 ? s.jn : 1;
+		emit_impact(s); if (s.adv_steps) emit_pair(s);
+		double a = double(s.ida), b = double(s.idb), j = s.jn > 0 ? s.jn : 1;
 		ev_end.insert(ev_end.end(), {double(s.start), double(tick), a, b, s.jn, s.jwin, s.p[0] / j, s.p[1] / j, s.p[2] / j, s.n[0] / j, s.n[1] / j, s.n[2] / j, s.work, s.slip, s.v0});
 		it = pairs.erase(it);
 	}
-	// 쥐기 창 판정(3.5절): 10 ms 창의 평균 힘·토크가 상한을 넘으면 그 스텝에 풀린다
+	// 쥐기 창 판정(3.5절): 창(prm.grip_window, 30 ms)의 평균 힘·토크가 상한을 넘으면 그 스텝에 풀린다
+	W = std::max<size_t>(1, size_t(std::lround(prm.grip_window / dt)));
 	for (size_t k = 0; k < agents.size(); ++k) for (int h = 0; h < 2; ++h) {
 		int g = agents[k].grip[h]; if (g < 0) continue;
 		ConSpec &c = cons[g]; auto *fc = static_cast<FixedConstraint *>(c.c.GetPtr());
@@ -165,6 +192,11 @@ void World::hook() {
 		c.win.push_back({lp.GetX(), lp.GetY(), lp.GetZ(), lr.GetX(), lr.GetY(), lr.GetZ()}); if (c.win.size() > W) c.win.pop_front();
 		Vec3 sp = Vec3::sZero(), sr = Vec3::sZero(); for (auto &e : c.win) { sp += Vec3(e[0], e[1], e[2]); sr += Vec3(e[3], e[4], e[5]); }
 		float span = float(W) * dt;
-		if (sp.Length() / span > c.fmax || sr.Length() / span > c.tmax) release(int(k), h, 1);
+		// λ는 물체에 건 충격량이다. 손바닥은 손 −z 면: 물체를 손 쪽(+z)으로 당기는 몫이 당김, 반대가 손바닥으로 미는 압축(뼈가 받친다, 상한 없음).
+		// 상한은 당김과, 압축에 비례해 커지는 마찰(μ·압축)을 뺀 전단에만 건다
+		Vec3 z = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(agents[k].hand[h]))->GetRotation() * Vec3::sAxisZ();
+		float fn = sp.Dot(z) / span, shear = (sp - sp.Dot(z) * z).Length() / span;
+		bool over = std::max(fn, 0.0f) > c.fmax || shear > c.fmax + prm.grip_mu * std::max(-fn, 0.0f) || sr.Length() / span > c.tmax;
+		if (over) release(int(k), h, 1);
 	}
 }

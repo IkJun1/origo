@@ -28,6 +28,7 @@ def main(bus_args, conn, e_every=0):
         while conn.poll():                                   # ('mesh', 칸, rev, 삼각형) 또는 ('reset', 전체 장면)
             m = conn.recv()
             if m[0] == 'mesh': rs.set_mesh(*m[1:])
+            elif m[0] == 'remove': rs.remove(m[1])
             else:
                 rs = RenderScene(m[1], bus.n_slots); torso = m[1]['torso_slots']; last = None
                 cams = [rs.scene.add_camera(f'eye{k}', bus.res, bus.res, bs.CAMERA['fov'], 0.05, 200.0) for k in range(bus.n_cams)]
@@ -43,6 +44,7 @@ def main(bus_args, conn, e_every=0):
                     if bus.ctr[STOP]: bus.close(); return
                 m = conn.recv()
                 if m[0] == 'mesh': rs.set_mesh(*m[1:])
+                elif m[0] == 'remove': rs.remove(m[1])
         last = tick
         for k, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다
             c.set_local_pose(sapien.Pose(P[torso[k], :3] + eye, P[torso[k], 3:7]))

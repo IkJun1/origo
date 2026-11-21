@@ -28,7 +28,7 @@ def test_render_left_right_shape_change_and_E():
         cols = np.nonzero(m)[1]; assert cols.mean() < img.shape[1] / 2      # 왼쪽 물체 → 영상 왼쪽
         b = w.objects[box]['body']; g = w.geom.get(box)
         V, F = cut_convex(g['V'], g['F'], [0, 0, 1], 0.0)                     # 위 절반을 잘라 낸다
-        w.geom.edit(box, V, F, w.core, w.ledger, b, ('dust', 0)); r.mesh_changed([b])
+        w.geom.edit(box, V, F, w.core, w.ledger, b, ("dust", 0)); w.changed.add(b); r.mesh_changed()
         img2 = frame(r, 8); m2 = red_mask(img2)
         assert 0 < m2.sum() < 0.8 * m.sum()                                  # 형상이 바뀐 뒤 영상도 바뀐다
         assert r.bus.ctr[E_CHECKED] >= 4 and r.bus.ctr[E_BAD] == 0          # 16 제어 틱 = 프레임 5장

@@ -86,7 +86,8 @@ void World::remove_body(uint32 id) {
 void World::set_shape(uint32 id, const std::vector<float> &hull, float mass, const std::array<float, 9> &inertia) {
 	BodySpec &s = bodies.at(id); s.kind = HULL; s.p = hull; s.mass = mass; s.inertia = inertia; ++s.rev;
 	BodyID b(id); AABox before = bi().GetTransformedShape(b).GetWorldSpaceBounds();
-	bi().SetShape(b, make_shape(s), false, EActivation::Activate);
+	bi().SetShape(b, make_shape(s), false, s.motion == int(EMotionType::Static) ? EActivation::DontActivate : EActivation::Activate);
+	if (s.motion == int(EMotionType::Static)) { before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {}); return; }   // 정적 몸체에는 질량이 없다
 	BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), b);
 	MassProperties mp; mp.mMass = mass; mp.mInertia = Mat44::sIdentity();
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = inertia[r * 3 + c];
@@ -188,7 +189,17 @@ void World::grip(int k, int h) {
 	RVec3 P = bi().GetCenterOfMassPosition(hand);
 	ag.grip[h] = add_constraint(C_FIXED, ag.hand[h], best, {float(P.GetX()), float(P.GetY()), float(P.GetZ())}, prm.grip_F, prm.grip_T);
 	ConSpec &c = cons[ag.grip[h]]; c.agent = k; c.hand = h;
-	set_group(best, k, 1);
+	set_group(best, k, 1); held_inertia(best, true);
+}
+
+// 쥔 물체의 관성 하한(위임 결정 A36): 손(관성 ~1e-3)과 아주 작은 조각(~1e-7)을 고정 구속으로 이으면 반복 풀이가 수렴하지 않아
+// 조각만 각속도 상한까지 돈다. 쥔 동안만 관성에 prm.held_I를 더한다(물체는 손과 함께 움직여 감각에 드러나지 않는다). 놓으면 되돌린다
+void World::held_inertia(uint32 id, bool on) {
+	BodySpec &s = bodies.at(id); if (s.motion != int(EMotionType::Dynamic)) return;
+	BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), BodyID(id)); if (!lk.Succeeded()) return;
+	MassProperties mp; mp.mMass = s.mass; mp.mInertia = Mat44::sIdentity();
+	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = s.inertia[r * 3 + c] + (on && r == c ? prm.held_I : 0.0f);
+	lk.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
 }
 
 void World::set_group(uint32 id, int g, int sub) {
@@ -203,5 +214,5 @@ void World::release(int k, int h, int reason) {   // reason: 0 놓기 명령, 1 
 	ps->GetBodyInterfaceNoLock().ActivateBody(BodyID(c.b));
 	remove_constraint(g); ag.grip[h] = -1;
 	bool still = false; for (int o = 0; o < 2; ++o) if (ag.grip[o] >= 0 && cons[ag.grip[o]].b == c.b) still = true;
-	if (!still) set_group(c.b, -1);
+	if (!still) { set_group(c.b, -1); held_inertia(c.b, false); }
 }

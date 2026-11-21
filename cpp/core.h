@@ -63,9 +63,11 @@ struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 
 struct PairState {     // 접촉 사건 누적(3.1절)
 	int64_t start = 0; int quiet = 0; double jn = 0, jwin = 0, work = 0, slip = 0, v0 = 0;
 	double p[3] = {0, 0, 0}, n[3] = {0, 0, 0}; std::deque<float> win;
+	uint32 ida = 0, idb = 0; bool sent = false; double j1 = 0, p1[3] = {0, 0, 0}, n1[3] = {0, 0, 0}, vrel[3] = {0, 0, 0}, pose[14] = {};   // pose: 시작 스텝의 두 몸체 원점·자세(w x y z)   // 충돌: 첫 10 ms 창(S02 입력)
+	double adv_jn = 0, adv_work = 0, adv_slip = 0, adv_p[3] = {0, 0, 0}, adv_n[3] = {0, 0, 0}, adv_S[6] = {}; int adv_steps = 0;   // adv_S: Σ v_t v_tᵀ dt(미끄럼 축)   // 이번 advance 요약(절단·열 입력)
 };
 struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
-	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.010f;
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f;
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };
 
@@ -100,7 +102,7 @@ struct World {
 	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
 	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘) 합
-	std::vector<double> ev_start, ev_end, ev_release;        // 이번 advance의 사건
+	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
 	int steps_in_advance = 0; double t_jolt = 0, t_hook = 0, t_read = 0;
 	Array<ContactConstraintManager::LastContactImpulse> li;
 
@@ -121,10 +123,13 @@ struct World {
 	int add_agent(const Agent &a);
 	void grip(int agent, int hand);
 	void release(int agent, int hand, int reason);
+	void held_inertia(uint32 id, bool on);
 	// 진행
 	void advance(int n);
 	void actuate();
 	void hook();
+	void emit_impact(PairState &s);
+	void emit_pair(PairState &s);
 	void add_fwork(BodyID b, double w) { uint32 i = b.GetIndex(); if (fwork[i] == 0) fwork_ids.push_back(b.GetIndexAndSequenceNumber()); fwork[i] += w; }
 	// 저장·복원(snapshot.cpp)
 	std::string save();

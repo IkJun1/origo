@@ -39,7 +39,7 @@ struct PyWorld {
 	}
 	py::dict advance(int n) {
 		w->advance(n);
-		py::dict d; d["start"] = rows(w->ev_start, 11); d["end"] = rows(w->ev_end, 15); d["release"] = rows(w->ev_release, 5);
+		py::dict d; d["start"] = rows(w->ev_start, 11); d["end"] = rows(w->ev_end, 15); d["release"] = rows(w->ev_release, 5); d["impact"] = rows(w->ev_impact, 30); d["pairs"] = rows(w->ev_pairs, 18);
 		std::vector<uint32> fi = w->fwork_ids; std::sort(fi.begin(), fi.end());
 		std::vector<double> fw; for (uint32 id : fi) fw.insert(fw.end(), {double(id), w->fwork[BodyID(id).GetIndex()]}); d["fwork"] = rows(fw, 2);
 		py::array_t<float> t({py::ssize_t(w->agents.size()), py::ssize_t(96), py::ssize_t(2)}); float *tp = t.mutable_data();
@@ -105,13 +105,14 @@ struct PyWorld {
 	py::dict spec(uint32 id) { auto &s = w->bodies.at(id); py::dict d; d["kind"] = s.kind; d["p"] = s.p; d["motion"] = s.motion; d["layer"] = s.layer; d["mass"] = s.mass; d["inertia"] = std::vector<float>(s.inertia.begin(), s.inertia.end()); d["rev"] = s.rev; d["object"] = s.object; d["rolling"] = s.rolling; d["friction"] = s.friction; d["restitution"] = s.restitution; d["allow_sleep"] = s.allow_sleep; d["linear_cast"] = s.linear_cast; return d; }
 	py::dict timers() { py::dict d; d["jolt_s"] = w->t_jolt; d["hook_s"] = w->t_hook; d["read_s"] = w->t_read; return d; }
 	void add_impulse(uint32 id, F32 J, F64 P) { w->bi().AddImpulse(BodyID(id), Vec3(J.at(0), J.at(1), J.at(2)), RVec3(P.at(0), P.at(1), P.at(2))); }
+	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
 	void activate_box(F64 lo, F64 hi) { w->bi().ActivateBodiesInAABox(AABox(Vec3(float(lo.at(0)), float(lo.at(1)), float(lo.at(2))), Vec3(float(hi.at(0)), float(hi.at(1)), float(hi.at(2)))), {}, {}); }
 	void set_params(py::dict d) {
 		Params &p = w->prm;
 		for (auto kv : d) { std::string k = py::str(kv.first); float v = kv.second.cast<float>();
 			if (k == "K") p.K = v; else if (k == "D") p.D = v; else if (k == "Fmax") p.Fmax = v; else if (k == "Pmax") p.Pmax = v; else if (k == "Kr") p.Kr = v; else if (k == "Tmax") p.Tmax = v;
-			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v;
+			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v;
 			else if (k == "palm_z") p.palm[2] = v; else throw std::invalid_argument("unknown param " + k); }
 	}
 };
@@ -132,7 +133,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();

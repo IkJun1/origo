@@ -60,7 +60,7 @@ class GeometryStore:
             raise ValueError('edit must remove material (new mass must be > 0 and <= old)')
         ledger.transfer(('object', obj), debit_to, m0 - m1)
         world.set_shape(body, np.concatenate([[0.0], np.asarray(V, np.float32).ravel()]).astype(np.float32), float(m1), I.astype(np.float32))
-        p.update(V=np.asarray(V, float), F=np.asarray(F, np.int64), rev=p['rev'] + 1)
+        p.update(V=np.asarray(V, float), F=np.asarray(F, np.int64), rev=p['rev'] + 1); p.pop('E', None)   # 모서리 캐시는 그 revision의 것
         return p['rev']
 
 

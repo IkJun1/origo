@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 1;
+static const uint32 FORMAT = 2;
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
@@ -46,7 +46,7 @@ std::string World::save() {
 	o.vec(order);
 	o.put(uint64(agents.size())); for (auto &a : agents) o.put(a);
 	o.put(uint64(pairs.size()));
-	for (auto &kv : pairs) { auto &s = kv.second; o.put(kv.first); o.put(s.start); o.put(s.quiet); o.put(s.jn); o.put(s.jwin); o.put(s.work); o.put(s.slip); o.put(s.v0); o.put(s.p); o.put(s.n); o.vec(std::vector<float>(s.win.begin(), s.win.end())); }
+	for (auto &kv : pairs) { auto &s = kv.second; o.put(kv.first); o.put(s.start); o.put(s.quiet); o.put(s.jn); o.put(s.jwin); o.put(s.work); o.put(s.slip); o.put(s.v0); o.put(s.p); o.put(s.n); o.vec(std::vector<float>(s.win.begin(), s.win.end())); o.put(s.ida); o.put(s.idb); o.put(s.sent); o.put(s.j1); o.put(s.p1); o.put(s.n1); o.put(s.vrel); o.put(s.pose); }
 	o.put(uint64(pending_torque.size())); for (auto &t : pending_torque) { o.put(t.first); Float3 f; t.second.StoreFloat3(&f); o.put(f); }
 	StateRecorderImpl rec; ps->SaveState(rec, EStateRecorderState::All); o.str(rec.GetData());
 	return o.s;
@@ -72,11 +72,14 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	}
 	for (int h : in.vec<int>()) { auto &c = w->cons[h]; c.c = w->make_constraint(c); w->ps->AddConstraint(c.c); }
 	uint64 na = in.get<uint64>(); for (uint64 i = 0; i < na; ++i) w->add_agent(in.get<Agent>());
+	for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0) w->held_inertia(w->cons[a.grip[h]].b, true);   // RestoreState 전에(속도만 되살린다)
 	uint64 np = in.get<uint64>();
 	for (uint64 i = 0; i < np; ++i) {
 		uint64 key = in.get<uint64>(); PairState s; s.start = in.get<int64_t>(); s.quiet = in.get<int>(); s.jn = in.get<double>(); s.jwin = in.get<double>(); s.work = in.get<double>(); s.slip = in.get<double>(); s.v0 = in.get<double>();
 		auto p = in.get<std::array<double, 3>>(), n = in.get<std::array<double, 3>>(); std::copy(p.begin(), p.end(), s.p); std::copy(n.begin(), n.end(), s.n);
 		for (float x : in.vec<float>()) s.win.push_back(x);
+		s.ida = in.get<uint32>(); s.idb = in.get<uint32>(); s.sent = in.get<bool>(); s.j1 = in.get<double>();
+		auto p1 = in.get<std::array<double, 3>>(), n1 = in.get<std::array<double, 3>>(); std::copy(p1.begin(), p1.end(), s.p1); std::copy(n1.begin(), n1.end(), s.n1); auto vr = in.get<std::array<double, 3>>(); std::copy(vr.begin(), vr.end(), s.vrel); auto ps_ = in.get<std::array<double, 14>>(); std::copy(ps_.begin(), ps_.end(), s.pose);
 		w->pairs[key] = s;
 	}
 	uint64 nt = in.get<uint64>(); for (uint64 i = 0; i < nt; ++i) { uint32 id = in.get<uint32>(); Float3 f = in.get<Float3>(); w->pending_torque.push_back({id, Vec3(f)}); }

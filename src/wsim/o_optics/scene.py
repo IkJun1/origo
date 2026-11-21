@@ -43,12 +43,18 @@ class RenderScene:
         rb = self.sapien.render.RenderBodyComponent(); rb.attach(tri_mesh(self.sapien, tris, mat or self.mat))
         e = self.sapien.Entity(); e.add_component(rb); self.scene.add_entity(e); return e
 
-    def set_mesh(self, s, rev, tris):
+    def set_mesh(self, s, rev, tris, color=None):
         """새 칸 또는 새 revision: 따로 그리는 칸으로 둔다(타일에 있었으면 뺀다)."""
-        if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)   # 다음 update에서 타일을 다시 만든다
-        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self.remove(s)
+        if color is not None: self.color[s] = tuple(color)
         self.tris[s] = tris; self.mesh_rev[s] = rev; self.known[s] = True
         self.make_free(s)
+
+    def remove(self, s):
+        """지운 몸체의 칸(조각이 분진이 됨, 다 탐)."""
+        if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)   # 다음 update에서 타일을 다시 만든다
+        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self.known[s] = False; self.free_[s] = False
 
     def make_free(self, s):
         self.ent[s] = self.add_static(self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))); self.free_[s] = True
