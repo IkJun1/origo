@@ -15,6 +15,7 @@ SMALL = 0.10          # 최소 치수가 이보다 작은 몸체는 LinearCast(E
 D9 = 0.02             # 조각 크기 하한(REQUIREMENTS D9): 가장 긴 치수가 이보다 작은 조각은 분진
 THIN = 0.002          # 두께 하한: 가장 얇은 방향 두께가 이보다 작은 조각(깎인 비늘)도 분진(위임 결정 A35, 미검증)
 SLOTS = 1 << 14
+FRICTION_MIN = 0.005   # 제어 틱 마찰 일(J)이 이보다 작은 쌍은 열로 보지 않는다(0.5 W 미만: 감각에 닿는 온도 변화가 없다, D2)
 
 
 class StopRule(RuntimeError):
@@ -39,8 +40,16 @@ def terrain_truth(core, body, xs):
     return T, H
 
 
+class _Dummy:
+    """복원 때 공기 격자의 모양만 만들려는 빈 세계(장부 계정은 이미 복원된 장부에 있다)."""
+    def __init__(self):
+        from ..m_matter.ledger import Ledger
+        self.ledger = Ledger()
+
+
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, _core_world=None):
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, _core_world=None):
+        """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역)."""
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
         self.objects = {}            # 물체 id -> dict(body, kind, material)
@@ -60,6 +69,12 @@ class World:
         from ..s_solids.fracture import Fracture
         from ..s_solids.cutting import Cutting
         self.fracture = Fracture(self); self.cutting = Cutting(self)
+        from ..t_thermal.heat import Heat
+        from ..c_chem.fire import Fire
+        self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
+        self.split_hooks += [self.heat.on_split, self.fire.on_split]
+        self.air_args = dict(air or {})
+        self.periodic_core = [(PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick)]
         if _core_world is not None:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
@@ -70,11 +85,31 @@ class World:
                                                ka.STATIC, ka.L_STATIC, soil['friction'], 0.0, soil['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
         self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs)   # 충돌·시각·수문이 읽는 단 하나의 지형
         self.ledger.open(('external', 'world'))
+        from ..f_fluids.air import Air
+        self.air = Air(self, **self.air_args)
+
+    def _heat_tick(self, tick):
+        """열·불(100 ms): 불이 발화·반응·둘레 열흐름을 정하고, 열이 그 흐름과 마찰열로 온도를 푼다(강하게 결합된 고리를 한 주기에)."""
+        import time
+        t0 = time.perf_counter(); dt = PERIODS['heat'] * DT
+        fl = self.fire.step(dt, self.heat); self.heat.step(dt, fl, self.fire.spot_flux)
+        self.t_mod['heat_fire'] = self.t_mod.get('heat_fire', 0.0) + time.perf_counter() - t0
+
+    def _air_tick(self, tick):
+        import time
+        t0 = time.perf_counter(); self.air.step(PERIODS['air'] * DT)
+        self.t_mod['air'] = self.t_mod.get('air', 0.0) + time.perf_counter() - t0
+
+    def ash_account(self):
+        k = ('ash',)
+        if k not in self.ledger.index: self.ledger.open(k)
+        return k
 
     # ---- 물체 ----
-    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None):
+    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None, water=0.0):
         """kind: 'hull'(점 구름), 'box'(반치수), 'capsule'(반길이, 반지름; 축 = 로컬 z). 질량·관성은 정확한 형상에서(A1).
-        static: 움직이지 않는 물체(받침돌, 작업대). fund_from: 질량을 이 장부 계정에서 옮겨 온다(조각). 없으면 세계를 만들 때의 처음 재고다."""
+        static: 움직이지 않는 물체(받침돌, 작업대). fund_from: 질량을 이 장부 계정에서 옮겨 온다(조각). 없으면 세계를 만들 때의 처음 재고다.
+        water: 물체가 머금은 물(kg, 처음 재고. T02 증발은 이 계정에서 공기 증기로)."""
         mat = materials.get(material); rho = mat['density']; obj = len(self.objects)
         if kind == 'hull':
             hm = hull_mesh(size); V, F = hm.vertices, hm.faces; m, com, I = mesh_mass_props(V, F, rho)
@@ -100,18 +135,22 @@ class World:
         self.objects[obj] = dict(body=b, kind=kind, material=material, static=static); self._index(obj)
         if fund_from is None: self.ledger.open(('object', obj), float(m))
         else: self.ledger.open(('object', obj)); self.ledger.transfer(fund_from, ('object', obj), float(m))
+        if water: self.ledger.open(('water', obj), float(water))
         self.changed.add(b)
         return obj
 
     def _index(self, obj):
         o = self.objects[obj]; b = o['body']; self.body_obj[b] = obj; s = b & 0x7FFFFF
-        self.slot_obj[s] = obj; self.slot_cut[s] = materials.get(o['material']).get('cut_strength', 0.0)
+        self.slot_obj[s] = obj                                   # 절단 모형은 메시가 있는 물체만 다룬다(캡슐·구는 후보에서 뺀다)
+        self.slot_cut[s] = materials.get(o['material']).get('cut_strength', 0.0) if 'V' in self.geom.parts.get(obj, {}) else 0.0
 
     @property
     def dt(self): return float(self.core.dt)
 
     def agent_body_set(self):
-        return {b for a in self.agents for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]}
+        if getattr(self, '_agent_set_n', -1) != len(self.agents):
+            self._agent_set = {b for a in self.agents for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]}; self._agent_set_n = len(self.agents)
+        return self._agent_set
 
     def body_material(self, bid):
         """그 몸체 재료의 물성(정답, A 안에서만 쓴다). 지형은 흙, 개체 몸은 살."""
@@ -133,6 +172,14 @@ class World:
         from ..o_optics.scene import quat_mat
         X = self.core.poses64(np.array([self.objects[obj]['body']], np.uint32))[0]
         return quat_mat(X[None, 3:7])[0], X[:3]
+
+    def centroids(self, objs):
+        """물체들의 꼭짓점 평균(세계) — 자세를 한 번에 읽는다(물체마다 부르면 열·불 주기가 느려졌다)."""
+        from ..o_optics.scene import quat_mat
+        if not len(objs): return np.zeros((0, 3))
+        X = self.core.poses64(np.array([self.objects[o]['body'] for o in objs], np.uint32))
+        cl = np.array([self.geom.get(o)['V'].mean(0) if 'V' in self.geom.get(o) else np.zeros(3) for o in objs])
+        return np.einsum('nij,nj->ni', quat_mat(X[:, 3:7]), cl) + X[:, :3]
 
     def mesh_world(self, obj):
         """정확한 메시를 세계 좌표로(꼭짓점, 모서리)."""
@@ -215,16 +262,18 @@ class World:
             self.last_sat = r['sat'] if self.last_sat is None or steps == m else np.maximum(self.last_sat, r['sat'])
             if cut % PERIODS['frame'] == 0:
                 for f in self.on_frame: f(cut)
-            for period, fn in self.periodic:
+            for period, fn in self.periodic_core + self.periodic:
                 if cut % period == 0: fn(cut)
         self.last_touch = touch / max(steps, 1)
         # 사건 소비(2절 4): 깨짐·절단 → 형상 변경 → 조각 등록
         import time
         t0 = time.perf_counter(); imp = self.events['impact']; prs = self.events['pairs']
         if imp: self.fracture.consume(np.concatenate(imp))
-        if prs: self.cutting.consume(np.concatenate(prs), DT)
+        if prs:
+            P = np.concatenate(prs); self.cutting.consume(P, DT)
+            self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
-        if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed()
+        if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check()
 
     def check_state(self, arrays=()):
         """정지 규칙(6.2절): 장부 재고와 주어진 배열에 NaN·무한·음수 재고가 있으면 멈춘다."""
@@ -239,21 +288,24 @@ class World:
         py = dict(version=SNAPSHOT_VERSION, fingerprint=_core.FINGERPRINT, seed=self.seed, hull_radius=self.hull_radius, linear_cast=self.linear_cast_small,
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
-                  inputs=self.inputs, pending=self.pending, cutting=self.cutting.state())
+                  inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
+                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors))
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
     def restore(cls, blob, threads=8):
         d = pickle.loads(blob); py = d['py']
         if py['version'] != SNAPSHOT_VERSION: raise ValueError('snapshot version mismatch')
-        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], _core_world=_core.World.restore(d['core'], threads))
+        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], _core_world=_core.World.restore(d['core'], threads))
         w.clock.tick = py['tick']; w.ledger.load(py['ledger']); w.geom.parts = py['geom']; w.objects = py['objects']; w.agents = py['agents']
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
         w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N))[0]
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.cutting.load(py['cutting'])
+        w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        from ..f_fluids.air import Air
+        w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         return w
 
     def state_hash(self):

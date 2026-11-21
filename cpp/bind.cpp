@@ -42,8 +42,8 @@ struct PyWorld {
 		py::dict d; d["start"] = rows(w->ev_start, 11); d["end"] = rows(w->ev_end, 15); d["release"] = rows(w->ev_release, 5); d["impact"] = rows(w->ev_impact, 30); d["pairs"] = rows(w->ev_pairs, 18);
 		std::vector<uint32> fi = w->fwork_ids; std::sort(fi.begin(), fi.end());
 		std::vector<double> fw; for (uint32 id : fi) fw.insert(fw.end(), {double(id), w->fwork[BodyID(id).GetIndex()]}); d["fwork"] = rows(fw, 2);
-		py::array_t<float> t({py::ssize_t(w->agents.size()), py::ssize_t(96), py::ssize_t(2)}); float *tp = t.mutable_data();
-		for (size_t i = 0; i < w->touch.size(); ++i) tp[i] = n > 0 ? w->touch[i] / n : 0.0f;   // 제어 틱 평균 힘
+		py::array_t<float> t({py::ssize_t(w->agents.size()), py::ssize_t(96), py::ssize_t(3)}); float *tp = t.mutable_data();
+		for (size_t i = 0; i < w->touch.size(); ++i) tp[i] = n > 0 ? w->touch[i] / n : 0.0f;   // 제어 틱 평균 힘(셋째: 힘 × 닿은 표면 온도)
 		d["touch"] = t;
 		py::array_t<uint8> s({py::ssize_t(w->agents.size()), py::ssize_t(2)}); for (size_t k = 0; k < w->agents.size(); ++k) for (int h = 0; h < 2; ++h) s.mutable_data()[k * 2 + h] = w->agents[k].sat[h];
 		d["sat"] = s; return d;
@@ -105,6 +105,27 @@ struct PyWorld {
 	py::dict spec(uint32 id) { auto &s = w->bodies.at(id); py::dict d; d["kind"] = s.kind; d["p"] = s.p; d["motion"] = s.motion; d["layer"] = s.layer; d["mass"] = s.mass; d["inertia"] = std::vector<float>(s.inertia.begin(), s.inertia.end()); d["rev"] = s.rev; d["object"] = s.object; d["rolling"] = s.rolling; d["friction"] = s.friction; d["restitution"] = s.restitution; d["allow_sleep"] = s.allow_sleep; d["linear_cast"] = s.linear_cast; return d; }
 	py::dict timers() { py::dict d; d["jolt_s"] = w->t_jolt; d["hook_s"] = w->t_hook; d["read_s"] = w->t_read; return d; }
 	void add_impulse(uint32 id, F32 J, F64 P) { w->bi().AddImpulse(BodyID(id), Vec3(J.at(0), J.at(1), J.at(2)), RVec3(P.at(0), P.at(1), P.at(2))); }
+	// 광선 묶음(소리 가림, 닫힌 부피): 시작점 o, 끝점 e(세계). ignore의 몸체는 무시. 반환 (맞은 비율 0~1, 1 = 안 맞음), 맞은 몸체 id
+	py::tuple cast_rays(F64 o, F64 e, U32 ignore) {
+		size_t n = size_t(o.shape(0)); py::array_t<float> frac{py::ssize_t(n)}; py::array_t<uint32> hit{py::ssize_t(n)};
+		std::vector<BodyID> ig; for (py::ssize_t i = 0; i < ignore.size(); ++i) ig.push_back(BodyID(ignore.data()[i]));
+		struct F : public BodyFilter { const std::vector<BodyID> *ig; bool ShouldCollide(const BodyID &b) const override { for (auto &x : *ig) if (x == b) return false; return true; } } filt; filt.ig = &ig;
+		const NarrowPhaseQuery &q = w->ps->GetNarrowPhaseQuery();
+		for (size_t i = 0; i < n; ++i) {
+			RVec3 a(o.data()[3 * i], o.data()[3 * i + 1], o.data()[3 * i + 2]); Vec3 d(float(e.data()[3 * i] - a.GetX()), float(e.data()[3 * i + 1] - a.GetY()), float(e.data()[3 * i + 2] - a.GetZ()));
+			RRayCast ray(a, d); RayCastResult r;
+			if (q.CastRay(ray, r, {}, {}, filt)) { frac.mutable_data()[i] = r.mFraction; hit.mutable_data()[i] = r.mBodyID.GetIndexAndSequenceNumber(); }
+			else { frac.mutable_data()[i] = 1.0f; hit.mutable_data()[i] = 0xFFFFFFFFu; }
+		}
+		return py::make_tuple(frac, hit);
+	}
+	void set_mass_props(uint32 id, float mass, F32 inertia) {   // 형상은 그대로 질량·관성만(타서 가벼워진 물체). revision은 바뀌지 않는다
+		BodySpec &s = w->bodies.at(id); if (s.motion != int(EMotionType::Dynamic)) return;
+		s.mass = mass; std::copy(inertia.data(), inertia.data() + 9, s.inertia.begin());
+		bool held = false; for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0 && w->cons[a.grip[h]].b == id) held = true;
+		w->held_inertia(id, held);
+	}
+	void set_temps(U32 ids, F32 T) { for (py::ssize_t i = 0; i < ids.size(); ++i) w->temp_ix[BodyID(ids.data()[i]).GetIndex()] = T.data()[i]; }
 	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
 	void activate_box(F64 lo, F64 hi) { w->bi().ActivateBodiesInAABox(AABox(Vec3(float(lo.at(0)), float(lo.at(1)), float(lo.at(2))), Vec3(float(hi.at(0)), float(hi.at(1)), float(hi.at(2)))), {}, {}); }
@@ -133,7 +154,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();

@@ -136,7 +136,7 @@ void World::hook() {
 			int ag = agent_ix[X.GetIndex()]; if (ag < 0) continue;
 			Vec3 loc = Vec3((X == A ? ba : bb)->GetCenterOfMassTransform().InversedRotationTranslation() * P);
 			int cell = touch_cell(part_ix[X.GetIndex()], loc, bodies[X.GetIndexAndSequenceNumber()]);
-			float *tc = &touch[(size_t(ag) * 96 + cell) * 2]; tc[0] += jn / dt; tc[1] += lt.Length() / dt;
+			float *tc = &touch[(size_t(ag) * 96 + cell) * 3]; tc[0] += jn / dt; tc[1] += lt.Length() / dt; tc[2] += jn / dt * temp_ix[(X == A ? B : A).GetIndex()];
 		}
 		// 구름 저항(3.6절): τ = −μ_r N r ω̂_t, 한 스텝에 접선 상대 각속도를 뒤집지 않게 자른다
 		for (int side = 0; side < 2; ++side) {

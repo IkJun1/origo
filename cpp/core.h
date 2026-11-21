@@ -22,6 +22,8 @@
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/ContactConstraintManager.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
 #include <array>
 #include <deque>
 #include <map>
@@ -101,7 +103,8 @@ struct World {
 	std::vector<uint8> motion_ix; std::vector<float> rolling_ix; std::vector<int> agent_ix, part_ix;   // 훅이 쓰는 인덱스별 표(지도 검색을 피한다)
 	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
-	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘) 합
+	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도) 합
+	std::vector<float> temp_ix;                              // 몸체 인덱스별 표면 온도(K, 열 모듈이 넣는다. 촉각 온도용)
 	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
 	int steps_in_advance = 0; double t_jolt = 0, t_hook = 0, t_read = 0;
 	Array<ContactConstraintManager::LastContactImpulse> li;

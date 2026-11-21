@@ -25,7 +25,7 @@ World::World(float dt_, int threads_, uint max_bodies_) : dt(dt_), threads(threa
 	s.mBodyPairCacheMaxDeltaPositionSq = 0.0f; s.mBodyPairCacheCosMaxDeltaRotationDiv2 = 1.0f;
 	ps->SetPhysicsSettings(s);
 	v_pre.resize(max_bodies); w_pre.resize(max_bodies); fwork.assign(max_bodies, 0.0);
-	motion_ix.assign(max_bodies, 0); rolling_ix.assign(max_bodies, 0.0f); agent_ix.assign(max_bodies, -1); part_ix.assign(max_bodies, -1);
+	motion_ix.assign(max_bodies, 0); rolling_ix.assign(max_bodies, 0.0f); agent_ix.assign(max_bodies, -1); part_ix.assign(max_bodies, -1); temp_ix.assign(max_bodies, 293.15f);
 }
 
 RefConst<Shape> World::make_shape(const BodySpec &s) const {
@@ -155,7 +155,7 @@ int World::add_agent(const Agent &a) {
 	agents.push_back(a); int k = int(agents.size()) - 1;
 	uint32 ids[7] = {a.torso, a.upper[0], a.upper[1], a.fore[0], a.fore[1], a.hand[0], a.hand[1]};
 	for (int i = 0; i < 7; ++i) { parts[ids[i]] = {k, i}; agent_ix[BodyID(ids[i]).GetIndex()] = k; part_ix[BodyID(ids[i]).GetIndex()] = i; }
-	touch.assign(agents.size() * 96 * 2, 0.0f);
+	touch.assign(agents.size() * 96 * 3, 0.0f);
 	return k;
 }
 

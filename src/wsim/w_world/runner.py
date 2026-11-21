@@ -14,8 +14,8 @@ def slot(ids):
     return np.asarray(ids, np.uint32) & 0x7FFFFF        # Jolt BodyID의 인덱스 비트
 
 
-FAKE = dict(      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: (주기 틱, 1회 ms). 형상 사건(깨짐·절단)은 EXP01에서 실제 모듈로 바꿨다
-    water=(20, 0.28), heat=(50, 0.5), fire=(50, 0.5), air=(250, 9.4), sound_rays=(500, 7.5))
+FAKE = dict(      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: (주기 틱, 1회 ms). 형상 사건은 EXP01, 열·불·공기는 EXP03에서 실제 모듈로 바꿨다
+    water=(20, 0.28), sound_rays=(500, 7.5))
 
 
 def busy(ms):
@@ -82,15 +82,18 @@ class Runner:
         return package(self.w)
 
     def mesh_changed(self):
-        """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저, revision은 다음 프레임에)."""
+        """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸, 바뀐 색(탄 정도)을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저)."""
         w = self.w; conns = [c for c in (self.rconn if self.render else None, self.oconn) if c is not None]
-        if conns and (w.changed or w.removed):
+        msgs = []
+        if conns:
             from ..m_matter import materials
             col = {o['body']: materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] in w.changed}
-            msgs = [('remove', s) for s in sorted(w.removed)] + [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
-            for c in conns:
-                for m in msgs: c.send(m)
-        w.changed.clear(); w.removed.clear()
+            msgs += [('remove', s) for s in sorted(w.removed)]
+            msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
+            msgs += [('color', int(slot(w.objects[o]['body'])), w.fire.colors[o]) for o in sorted(w.recolor) if w.objects[o]['body'] is not None]
+        for c in conns:
+            for m in msgs: c.send(m)
+        w.changed.clear(); w.removed.clear(); w.recolor.clear()
 
     def _fake(self, name, ms):
         t = time.perf_counter(); busy(ms); self.t.add('fake_' + name, time.perf_counter() - t)

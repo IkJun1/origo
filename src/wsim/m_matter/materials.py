@@ -7,15 +7,20 @@
 # color: 렌더 반사색 RGB(시각 물성, 사전 지식). B에는 영상으로만 닿는다
 MATERIALS = {
     'granite': dict(density=2650.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.50, 0.47, 0.44),
-                    youngs=55e9, poisson=0.25, fracture_energy=38.0,
+                    youngs=55e9, poisson=0.25, fracture_energy=38.0, k=2.8, c=790.0, emissivity=0.9,
                     source='밀도·마찰: 일반 공학 표 어림(미검증). μ_r: 단단한 면 위 돌 구름 어림 0.01~0.05(미검증). '
                            'Y 50~70 GPa, K_Ic 1.2~1.6 MPa√m → G_c ≈ 38 J/m2(어림, 미검증)'),
     'flint': dict(density=2600.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.30, 0.28, 0.27),
-                  youngs=80e9, poisson=0.15, fracture_energy=24.0,
+                  youngs=80e9, poisson=0.15, fracture_energy=24.0, k=3.0, c=750.0, emissivity=0.9,
                   source='부싯돌(처트). Y 70~90 GPa, K_Ic 1.2~1.8 MPa√m → G_c ≈ 24 J/m2(어림, 미검증). 밀도 2.6 g/cm3'),
     'wood': dict(density=600.0, friction=0.5, restitution=0.3, rolling=0.03, color=(0.55, 0.40, 0.25),
                  youngs=10e9, poisson=0.35, cut_strength=7e6, cut_energy=2e7,
-                 source='건조 침엽수 어림(미검증). 절삭 강도: 결 직각 압축·전단 강도 4~10 MPa 어림. 절삭 에너지 20 J/cm3 어림(미검증)'),
+                 k=0.12, c=1700.0, emissivity=0.9, ignition_T=600.0, char_ignition_T=650.0, char_onset_T=550.0, flame_spread=0.004,
+                 burn_flux=0.012, char_flux=0.0025, char_yield=0.25, ash_frac=0.04, o2_vol=1.2, hc_vol=14e6, hc_char=30e6, smoke_yield=0.01,
+                 source='건조 침엽수 어림(미검증). 절삭 강도: 결 직각 압축·전단 강도 4~10 MPa 어림. 절삭 에너지 20 J/cm3 어림(미검증). '
+                        '열: k 0.12 W/mK, c 1,700 J/kgK. 연소: 발화(불씨) 약 600 K, 숯 발화 650 K, 탄화 시작 550 K, 불꽃 질량 유속 12 g/m²s, 숯 2.5 g/m²s, '
+                        '숯 수율 25%, 숯의 재 4%, 휘발분 연소열 14 MJ/kg(나무 18 MJ/kg − 숯 몫), 숯 30 MJ/kg, 산소 1.2 kg/kg 휘발분, 연기 1%. '
+                        '불꽃 확산 4 mm/s. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
     'soil': dict(density=1500.0, friction=0.6, restitution=0.0, rolling=0.05, color=(0.40, 0.33, 0.25),
                  youngs=5e7, poisson=0.3,
                  source='지면. 무른 땅의 구름 저항이 단단한 면보다 크다는 어림. 다진 흙 Y 10~100 MPa(미검증)'),

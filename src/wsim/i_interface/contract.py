@@ -100,8 +100,24 @@ def build_senses(world, tick, frame_tick, out=None):
     out['version'] = VERSION; out['tick'] = tick; out['frame_tick'] = frame_tick
     for name, m in PROPRIO:
         out[name] = X[:, c:c + m].reshape(out[name].shape); c += m
+    air = world.air
+    if not hasattr(world, '_torso_ids'): world._torso_ids = np.array([a['torso'] for a in world.agents], np.uint32)
+    Xt = world.core.poses64(world._torso_ids)[:, :3]
+    hi = np.array(air.shape) - 1
+    I = np.clip(np.floor((Xt - air.o) / air.cell).astype(int), 0, hi); J = np.clip(np.floor((Xt + [0, 0, bs.EYE_Z - bs.TORSO['z'] - 0.05] - air.o) / air.cell).astype(int), 0, hi)
+    out['air_temp'] = air.T[I[:, 0], I[:, 1], I[:, 2]]; out['oxygen'] = 0.21 * air.f['O2'][J[:, 0], J[:, 1], J[:, 2]] / (air.O2_REF * air.V)
+    out['smoke'] = air.f['smoke'][J[:, 0], J[:, 1], J[:, 2]] / air.V
     if world.last_touch is not None:
-        out['touch'][..., 0] = world.last_touch[..., 0] / AREAS; out['touch'][..., 1] = world.last_touch[..., 1]
-    out['touch'][..., 2] = AMBIENT_K          # 모의: 열 모듈이 없다(5단계 EXP03)
-    out['oxygen'] = 0.21; out['air_temp'] = AMBIENT_K   # 모의
+        t = world.last_touch; out['touch'][..., 0] = t[..., 0] / AREAS; out['touch'][..., 1] = t[..., 1]
+        # 닿은 칸은 닿은 표면 온도(법선 힘 가중, 열 모듈이 코어에 넣는다), 닿지 않은 칸은 공기 온도
+        out['touch'][..., 2] = np.where(t[..., 0] > 1e-6, t[..., 2] / np.maximum(t[..., 0], 1e-12), out['air_temp'][:, None])
+    else:
+        out['touch'][..., 2] = out['air_temp'][:, None]
+    heat = world.heat.bodies
+    for k in range(n):                                    # 쥔 물체는 손과 부딪치지 않는다(A27): 손바닥 칸(손 −z 면 4칸)에 그 겉 온도를 준다
+        for h in range(2):
+            if not X[k, 41 + h]: continue                 # 고유감각의 '쥠' 열(PROPRIO 순서)
+            b = int(world.core.gripped(k, h))
+            if b >= 0 and world.body_obj.get(b) in heat:
+                base = 48 + 24 * h + 4 * 4; out['touch'][k, base:base + 4, 2] = world.heat.T_surface(world.body_obj[b])
     return out

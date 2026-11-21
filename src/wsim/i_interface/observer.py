@@ -47,6 +47,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
             m = conn.recv()
             if m[0] == 'mesh': rs.set_mesh(*m[1:])
             elif m[0] == 'remove': rs.remove(m[1])
+            elif m[0] == 'color': rs.set_color(m[1], m[2])
             elif m[0] == 'reset':                                # 복원: 장면 전체를 다시 만든다
                 pose = cam.get_local_pose() if cam is not None else None
                 rs = RenderScene(m[1], bus.n_slots); torso = m[1]['torso_slots']; last = None

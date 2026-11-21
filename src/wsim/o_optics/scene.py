@@ -50,6 +50,14 @@ class RenderScene:
         self.tris[s] = tris; self.mesh_rev[s] = rev; self.known[s] = True
         self.make_free(s)
 
+    def set_color(self, s, rgb):
+        """시각 물성 변화(탄화 등): 그 칸을 새 색으로 다시 그린다(타일에 있었으면 뺀다)."""
+        self.color[s] = tuple(rgb)
+        if not self.known[s]: return
+        if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)
+        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self.make_free(s)
+
     def remove(self, s):
         """지운 몸체의 칸(조각이 분진이 됨, 다 탐)."""
         if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)   # 다음 update에서 타일을 다시 만든다
