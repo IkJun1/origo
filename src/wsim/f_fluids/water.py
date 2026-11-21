@@ -104,6 +104,8 @@ class Water:
         self.springs = []          # (x, y, kg/s): 바깥 계정에서 들어온다
         self.fluid = (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32))
         self.h_prev = self.surf.h.copy(); self._shown = np.zeros_like(self.surf.h); self._shown_box = None
+        from .soil import Soil
+        self.soil = Soil(world, self.surf)
 
     def add_spring(self, x, y, kg_s): self.springs.append((float(x), float(y), float(kg_s)))
 
@@ -114,8 +116,11 @@ class Water:
         if kg > 0: self.w.ledger.transfer(src, s.ACCOUNT, kg); s.h += add; s.reset_box()
         self.h_prev = s.h.copy()
 
-    def tick(self):
+    SOIL_TICKS = 500                # 토양 버킷은 1초마다(느린 과정)
+
+    def tick(self, tick):
         w = self.w; dt = self.PERIOD_S
+        if tick % self.SOIL_TICKS == 0: self.soil.step(self.SOIL_TICKS * 0.002)
         for x, y, q in self.springs: self.surf.add(x, y, q * dt, ('external', 'world'))
         b_old = self.surf.box; self.surf.step(dt); s = self.surf
         if s.box is not None:
@@ -172,8 +177,9 @@ class Water:
     def check(self):
         a, b = self.surf.mass(), self.w.ledger[self.surf.ACCOUNT]
         if abs(a - b) > 1e-9 * max(abs(b), 1e-6): raise RuntimeError(f'surface water array {a} != ledger {b}')
+        self.soil.check()
 
-    def state(self): return dict(surf=self.surf.state(), springs=list(self.springs), fluid=(self.fluid[0].copy(), self.fluid[1].copy()), h_prev=self.h_prev.copy())
+    def state(self): return dict(surf=self.surf.state(), springs=list(self.springs), fluid=(self.fluid[0].copy(), self.fluid[1].copy()), h_prev=self.h_prev.copy(), soil=self.soil.state())
 
     def load(self, st):
-        self.surf.load(st['surf']); self.springs = list(st['springs']); self.h_prev = st['h_prev'].copy(); self._set(*st['fluid'])
+        self.surf.load(st['surf']); self.springs = list(st['springs']); self.h_prev = st['h_prev'].copy(); self.soil.load(st['soil']); self._set(*st['fluid'])

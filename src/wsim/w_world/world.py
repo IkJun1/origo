@@ -96,7 +96,7 @@ class World:
 
     def _water_tick(self, tick):
         import time
-        t0 = time.perf_counter(); self.water.tick()
+        t0 = time.perf_counter(); self.water.tick(tick)
         self.t_mod['water'] = self.t_mod.get('water', 0.0) + time.perf_counter() - t0
 
     def _heat_tick(self, tick):

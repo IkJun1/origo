@@ -24,7 +24,9 @@ MATERIALS = {
                         '불꽃 확산 4 mm/s. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
     'soil': dict(density=1500.0, friction=0.6, restitution=0.0, rolling=0.05, color=(0.40, 0.33, 0.25),
                  youngs=5e7, poisson=0.3,
-                 source='지면. 무른 땅의 구름 저항이 단단한 면보다 크다는 어림. 다진 흙 Y 10~100 MPa(미검증)'),
+                 porosity=0.43, field_capacity=0.27, wilting=0.12, Ks=3.7e-6, bucket_depth=0.5,
+                 source='지면. 무른 땅의 구름 저항이 단단한 면보다 크다는 어림. 다진 흙 Y 10~100 MPa(미검증). '
+                        '수문: 양토(Rawls 1982: 공극률 0.43, 포장 용수량 0.27, 위조점 0.12, 포화 투수 3.7e-6 m/s = 13 mm/h), 뿌리층 0.5 m(어림)'),
     'ochre': dict(density=2500.0, friction=0.6, restitution=0.1, rolling=0.03, color=(0.70, 0.25, 0.12),
                   youngs=1e9, poisson=0.3,
                   source='황토(산화철 점토) 덩이 어림(미검증). 안료(M02 확장, EXP10)'),
