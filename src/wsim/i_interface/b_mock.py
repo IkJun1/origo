@@ -5,17 +5,15 @@ from . import contract, scripted
 from ..w_world.clock import DT
 
 
-def main(k, conn, bus_args=None, wait_image=True, corrupt_every=0, voice=False):
-    """corrupt_every > 0: 그 간격마다 NaN 명령을 보낸다(비정상 입력 시험용). voice: 440 Hz 1 Pa(입 1 m 앞) 발성을 보낸다(A04 계약 시험용)."""
-    bus = None
-    if bus_args is not None:
-        from ..o_optics.bus import Bus, STOP
-        bus = Bus(*bus_args[:3], name=bus_args[3])
-    while True:
-        b = conn.recv_bytes()
-        if not b: break
-        s = np.frombuffer(b, contract.SENSE)[0]
-        if bus is not None and wait_image:          # 결정론: S_k가 가리키는 프레임 영상이 올 때까지 기다린다
+def main(k, bus_args, wait_image=True, corrupt_every=0, voice=False):
+    """corrupt_every > 0: 그 간격마다 NaN 명령을 보낸다(비정상 입력 시험용). voice: 440 Hz 1 Pa(입 1 m 앞) 발성을 보낸다(A04 계약 시험용).
+    감각 묶음은 공유 메모리 고리에서 번호 순서대로 읽고, 명령을 같은 번호 칸에 쓴 뒤 번호를 올린다(A52)."""
+    from ..o_optics.bus import Bus, STOP, SENSE_SEQ, RING
+    bus = Bus(*bus_args[:3], name=bus_args[3]); seq = 0
+    while not bus.ctr[STOP]:
+        if bus.ctr[SENSE_SEQ] < seq: time.sleep(1e-4); continue
+        s = bus.sense[seq % RING, k].copy()
+        if wait_image:                              # 결정론: S_k가 가리키는 프레임 영상이 올 때까지 기다린다
             while bus.img_tick[k] < s['frame_tick'] and not bus.ctr[STOP]: time.sleep(0)
             img = bus.img[k].copy()                 # 영상을 실제로 읽는다(대용 B는 쓰지 않는다)
         row, grips = scripted.command(k, float(s['tick']) * DT)
@@ -23,5 +21,6 @@ def main(k, conn, bus_args=None, wait_image=True, corrupt_every=0, voice=False):
         v = None
         if voice:
             n0 = int(s['tick']) * 32; v = np.sin(2 * np.pi * 440 * (n0 + np.arange(160)) / 16000).astype(np.float32)
-        conn.send_bytes(contract.pack_cmd(row, grips, int(s['tick']), voice=v))
-    if bus is not None: bus.close()
+        bus.cmd[seq % RING, k] = np.frombuffer(contract.pack_cmd(row, grips, int(s['tick']), voice=v), contract.CMD)[0]
+        bus.cmd_seq[k] = seq; seq += 1
+    bus.close()

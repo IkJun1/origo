@@ -41,27 +41,42 @@ _HI = np.array([10, 10, 10] + [1.5] * 6 + [2] * 8 + [20] * 6 + [1, 1] + [1000] *
 _LO = -_HI.copy(); _LO[23:25] = 0
 
 
+def unpack_cmds(bs_, expect_tick):
+    """B 명령 n개를 한꺼번에 검사한다(제어 틱마다 개체 수만큼 부르면 느리다). 비정상 명령은 (영 명령, 쥐기 유지)로 바꾼다(7.1절).
+    (rows (n, 31), grips (n, 2), wraps, voices (n, 160), reasons): 감기는 감은 수 ≥ 1이고 범위 안일 때만, reasons는 통과면 None."""
+    n = len(bs_); rows = np.tile(zero_row(), (n, 1)); grips = np.zeros((n, 2), int); voices = np.zeros((n, 160), np.float32); wraps = [None] * n
+    if isinstance(bs_, np.ndarray):                    # 공유 메모리 칸(CMD 구조체 배열)
+        why = [None] * n; keep = list(range(n)); buf = np.ascontiguousarray(bs_).tobytes()
+    else:
+        why = ['size' if len(b) != CMD.itemsize else None for b in bs_]; keep = [i for i in range(n) if why[i] is None]
+        if not keep: return rows, grips, wraps, voices, why
+        buf = b''.join(bs_[i] for i in keep)
+    c = np.frombuffer(buf, CMD); m = len(keep)
+    f = np.ndarray((m, 31), '<f4', buf, _F0, (CMD.itemsize, 4))
+    v = c['voice']; wr = c['wrap']; g = c['grip'].astype(int)
+    qn = np.einsum('mij,mij->mi', f[:, 9:17].reshape(m, 2, 4), f[:, 9:17].reshape(m, 2, 4))
+    fin = np.isfinite(f).all(1) & np.isfinite(wr).all(1) & np.isfinite(v).all(1)
+    with np.errstate(invalid='ignore'):
+        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4)
+    for j, i in enumerate(keep):
+        why[i] = 'version' if c['version'][j] != VERSION else 'tick' if c['tick'][j] != expect_tick else 'nonfinite' if not fin[j] else 'range' if bad[j] else None
+        if why[i] is not None: continue
+        rows[i] = f[j]; grips[i] = g[j]; voices[i] = v[j]
+        w = wr[j].astype(float)
+        if np.abs(w[:3]).max() <= 1.5 and 1 <= w[3] <= 20 and 0 <= w[4] <= 1000: wraps[i] = w
+    return rows, grips, wraps, voices, why
+
+
 def unpack_cmd(b, expect_tick):
-    """B 명령을 검사한다. 비정상이면 (영 명령, 쥐기 유지, 이유)를 돌려준다(7.1절)."""
-    if len(b) != CMD.itemsize: return zero_row(), (0, 0), 'size'
-    if int.from_bytes(b[0:2], 'little') != VERSION: return zero_row(), (0, 0), 'version'
-    if int.from_bytes(b[2:10], 'little', signed=True) != expect_tick: return zero_row(), (0, 0), 'tick'
-    f = np.frombuffer(b, '<f4', 31, _F0)
-    rest = np.frombuffer(b, '<f4', 5, _OFF['wrap']); voice = np.frombuffer(b, '<f4', 160, _OFF['voice'])
-    if not (np.isfinite(f).all() and np.isfinite(rest).all() and np.isfinite(voice).all()): return zero_row(), (0, 0), 'nonfinite'
-    g = (int.from_bytes(b[_OFF['grip']:_OFF['grip'] + 1], 'little', signed=True), int.from_bytes(b[_OFF['grip'] + 1:_OFF['grip'] + 2], 'little', signed=True))
-    qn = np.einsum('ij,ij->i', f[9:17].reshape(2, 4), f[9:17].reshape(2, 4))
-    if ((f < _LO) | (f > _HI)).any() or (qn < 0.25).any() or (qn > 4).any() or g[0] not in (0, 1, 2) or g[1] not in (0, 1, 2) \
-            or b[_OFF['eat']] > 1 or np.abs(voice).max() > 2e4:
-        return zero_row(), (0, 0), 'range'
-    return f.copy(), g, None
+    """명령 하나를 검사한다: (row, 쥐기, 이유)."""
+    rows, grips, _, _, why = unpack_cmds([b], expect_tick)
+    return rows[0], tuple(int(x) for x in grips[0]), why[0]
 
 
 def unpack_extra(b):
     """검사를 통과한 명령의 감기(손 기준 점 3, 감은 수, 당기는 힘)와 발성 파형(160, Pa). 감기는 감은 수 ≥ 1일 때만 낸다."""
-    wrap = np.frombuffer(b, '<f4', 5, _OFF['wrap']).astype(float); voice = np.frombuffer(b, '<f4', 160, _OFF['voice']).copy()
-    ok = np.abs(wrap[:3]).max() <= 1.5 and 0 <= wrap[3] <= 20 and 0 <= wrap[4] <= 1000
-    return (wrap if ok and wrap[3] >= 1 else None), voice
+    _, _, wraps, voices, _ = unpack_cmds([b], int.from_bytes(b[2:10], 'little', signed=True))
+    return wraps[0], voices[0]
 
 
 # ---- 감각 묶음 조립(A 쪽) ----

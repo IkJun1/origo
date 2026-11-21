@@ -2,7 +2,7 @@
 import multiprocessing as mp
 import time
 import numpy as np
-from ..o_optics.bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, SOUND_READY, SOUND_DONE, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, OBS_READY
+from ..o_optics.bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, SOUND_READY, SOUND_DONE, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, OBS_READY, SENSE_SEQ, RING
 from ..i_interface import contract, body_spec as bs
 from .clock import PERIODS
 from ..m_matter.ledger import LedgerError
@@ -53,7 +53,7 @@ class Runner:
             world.periodic.append((period, lambda tick, ms=ms, name=name: self._fake(name, ms)))
         world.on_frame.append(self._frame)
         self.prev = np.zeros(0, np.uint32); self.first_frame = True
-        self.queue = []                                   # B 명령 대기열(7.1절 지연)
+        self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
         self.S = np.zeros(n, contract.SENSE)
         self.rejected = 0; self.frame_tick = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
@@ -68,11 +68,11 @@ class Runner:
         if sound:
             a, b = self.ctx.Pipe(); from ..a_acoustics import sound as S
             p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); self.procs.append(p); self.sconn = a; self.sproc = p
-        self.bconn = []
+        self.bprocs = []
         if b_procs:
             from ..i_interface import b_mock
             for k in range(n):
-                a, b = self.ctx.Pipe(); p = self.ctx.Process(target=b_mock.main, args=(k, b, self.bus.args() if render else None, render, corrupt_every, k in b_voice), daemon=True); p.start(); self.procs.append(p); self.bconn.append(a)
+                p = self.ctx.Process(target=b_mock.main, args=(k, self.bus.args(), render, corrupt_every, k in b_voice), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
         t0 = time.perf_counter()
         while (render and not self.bus.ctr[RENDER_READY]) or (sound and not self.bus.ctr[SOUND_READY]) or (observer and not self.bus.ctr[OBS_READY]):
             if time.perf_counter() - t0 > 300: raise RuntimeError('render/sound process did not start')
@@ -143,8 +143,7 @@ class Runner:
         if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
         self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True
         # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다
-        for cn in self.bconn:
-            for _ in self.queue: cn.recv_bytes()
+        if self.queue: self._wait_b(self.queue[-1][0])
         self.queue.clear()
         pkg = self.package()
         if self.render: self.rconn.send(('reset', pkg))
@@ -162,21 +161,15 @@ class Runner:
                 time.sleep(0)
             w.acoustics.out = self.bus.audio[(need // 5) % 2].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
         if self.b_procs:
-            S = contract.build_senses(w, k, max(self.frame_tick, 0), self.S)
-            mv = memoryview(S.view(np.uint8)); sz = contract.SENSE.itemsize
-            for i, cn in enumerate(self.bconn): cn.send_bytes(mv[i * sz:(i + 1) * sz])
-            self.queue.append(k)
+            self.bus.sense[self.seq % RING] = contract.build_senses(w, k, max(self.frame_tick, 0), self.S)
+            self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)
         rows = np.stack([contract.zero_row()] * n); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
         if self.b_procs and len(self.queue) > self.delay_ctl:
-            kk = self.queue.pop(0)
-            for i, cn in enumerate(self.bconn):
-                while not cn.poll(1.0):
-                    if not all(p.is_alive() for p in self.procs): raise RuntimeError('a child process died')
-                b = cn.recv_bytes(); rows[i], grips[i], why = contract.unpack_cmd(b, kk)
-                if why: self.rejected += 1
-                else: wraps[i], self.voices[i] = contract.unpack_extra(b)
+            q, kk = self.queue.pop(0); self._wait_b(q)
+            rows, G, wraps, self.voices, why = contract.unpack_cmds(self.bus.cmd[q % RING].copy(), kk); grips = [tuple(x) for x in G]
+            self.rejected += sum(y is not None for y in why)
         elif self.driver is not None:                     # B 없이 스크립트 제어기(관찰자로 실험 보기): 같은 B 명령 꼴
             rows = self.driver()
         t2 = time.perf_counter(); self.t.add('wait_b', t2 - t1)
@@ -202,6 +195,15 @@ class Runner:
         if self.sound: self.sconn.send(('job', w.acoustics.last_job)); self.sent = (self.sent + [w.acoustics.last_job['tick']])[-2:]   # 합성·지연 줄은 소리 프로세스(A49)
         self.t.add('control_tick_total', time.perf_counter() - t3)
 
+    def _wait_b(self, q):
+        """모든 B가 묶음 q의 명령을 썼을 때까지 기다린다(A52: 공유 메모리 고리, 물리는 카운터만 본다)."""
+        t0 = time.perf_counter()
+        while (self.bus.cmd_seq < q).any():
+            if time.perf_counter() - t0 > 1.0:
+                if not all(p.is_alive() for p in self.procs): raise RuntimeError('a child process died')
+                t0 = time.perf_counter()
+            time.sleep(0)
+
     def run(self, sim_s, realtime=False):
         """모의 sim_s초. realtime이면 관찰자의 배속(기본 1배)에 맞춰 벽시계를 따르고, 정지 중에는 틱을 진행하지 않는다."""
         n = int(round(sim_s / 0.01)); t0 = time.perf_counter(); done = 0; sim0 = 0.0; wall0 = t0
@@ -218,7 +220,6 @@ class Runner:
 
     def close(self):
         self.bus.ctr[STOP] = 1
-        for cn in self.bconn: cn.send_bytes(b'')
         for p in self.procs: p.join(10)
         for p in self.procs:
             if p.is_alive(): p.terminate()
