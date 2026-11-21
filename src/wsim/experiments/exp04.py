@@ -1,0 +1,131 @@
+"""EXP04 건축(REQUIREMENTS 4절): 자른 재료를 쌓고 결합해 하중을 버틴다. 하중이 넘으면 무너진다.
+개체 하나가 작업대 앞에 선다. 오른손에 날 있는 부싯돌 조각(EXP01이 만드는 것과 같은 꼴). 작업대 위에 소켓에 세운 나무 널,
+받침돌(정적), 풀 끈, 가벼운 돌과 무거운 돌. 스크립트 제어기(B 명령만): 널을 잘라(S04) → 떨어진 토막을 받침돌 위에 끝이 내밀게 얹고(쌓기) →
+끈으로 감아 묶고(K04 감기 결합) → 내민 끝에 가벼운 돌(버틴다), 다음에 무거운 돌(묶음이 풀려 무너진다)을 얹는다.
+버팀·무너짐은 Jolt 접촉과 묶음 상한(끈의 인장 강도·감은 수·당긴 힘·지렛대)이 정한다."""
+import numpy as np
+from ..w_world.world import World
+from ..i_interface.puppet import Puppet, axis_angle, qmul
+from ..i_interface import body_spec as bs
+from .common import prism
+from . import exp01
+from .exp01 import step, TOP, STICK_AT
+
+SUPPORT = np.array([0.44, -0.25]); SUP_H = 0.08; SUP_HALF = (0.05, 0.03)
+LIGHT_AT, HEAVY_AT, CORD_AT = np.array([0.32, -0.40]), np.array([0.62, 0.02]), np.array([0.44, -0.38])
+
+
+def build(seed=0, threads=4, turns=2, pull=20.0):
+    w = World(seed=seed, threads=threads, air=dict(half=8.0, height=6.0)); k = w.add_agent(*exp01.HOME)
+    x0, x1, y0, y1 = exp01.BENCH
+    w.add_object('granite', 'box', [(x1 - x0) / 2, (y1 - y0) / 2, TOP / 2], [(x0 + x1) / 2, (y0 + y1) / 2, TOP / 2], static=True)
+    SX, SY, SH = 0.006, 0.04, 0.30                             # 널 4 cm(y) × 0.6 cm(x) × 30 cm, 소켓 깊이 8 cm
+    for cx, cy, hx, hy in ((STICK_AT[0] - SX / 2 - 0.0055, STICK_AT[1], 0.005, SY / 2 + 0.01), (STICK_AT[0] + SX / 2 + 0.0055, STICK_AT[1], 0.005, SY / 2 + 0.01),
+                           (STICK_AT[0], STICK_AT[1] - SY / 2 - 0.0055, SX / 2 + 0.0005, 0.005), (STICK_AT[0], STICK_AT[1] + SY / 2 + 0.0055, SX / 2 + 0.0005, 0.005)):
+        w.add_object('granite', 'box', [hx, hy, 0.04], [cx, cy, TOP + 0.04], static=True)
+    plank = w.add_object('wood', 'hull', prism((SX, SY), (SX, SY), SH), [*STICK_AT, TOP + 0.0005])
+    support = w.add_object('granite', 'box', [*SUP_HALF, SUP_H / 2], [*SUPPORT, TOP + SUP_H / 2], static=True)
+    light = w.add_object('granite', 'box', [0.025, 0.025, 0.025], [*LIGHT_AT, TOP + 0.026])            # 약 0.33 kg
+    heavy = w.add_object('granite', 'box', [0.06, 0.06, 0.06], [*HEAVY_AT, TOP + 0.061])               # 약 4.6 kg
+    p = Puppet(w, k)
+    # 오른손: 날 반대쪽 2 cm만 손바닥 아래에 든 얇은 쐐기 조각(날은 손 −y 면 밖 1.5 cm, 쐐기각 약 8°)
+    x, q, _ = p.hand_pose(1); hy = bs.HAND['half'][1]; z0 = x[2] - bs.HAND['half'][2] - 0.006
+    ye = x[1] - hy - 0.015
+    P = np.array([[xx, ye, z0 + 0.0025] for xx in (-0.02, 0.02)] + [[xx, ye + 0.035, z] for xx in (-0.02, 0.02) for z in (z0, z0 + 0.005)])
+    flake = w.add_object('flint', 'hull', P - [x[0], 0, 0], [x[0], 0, 0], sleep_allowed=False)
+    w.core.grip(k, 1)
+    # 끈(3 mm × 3 mm × 16 cm): 받침돌 옆 작업대 위
+    cord = w.add_object('fiber', 'hull', prism((0.16, 0.003), (0.16, 0.003), 0.003), [*CORD_AT, TOP + 0.0005])
+    V = w.geom.get(flake)['V']; Vw, _ = w.mesh_world(flake)
+    edge = tuple(int(i) for i in np.nonzero(np.abs(Vw[:, 1] - ye) < 1e-6)[0][:2])
+    sc = dict(world=w, puppet=p, k=k, stick=plank, plank=plank, support=support, light=light, heavy=heavy, flake=flake, cord=cord, turns=turns, pull=pull)
+    step(sc, p.wait(0.5))
+    sc['edge'] = edge
+    return sc
+
+
+def beam_state(w, o):
+    """토막의 높이(가장 낮은 점)와 기울기(긴 축과 수평면의 각, rad)."""
+    V, _ = w.mesh_world(o); X = V - V.mean(0); ax = np.linalg.eigh(X.T @ X)[1][:, -1]
+    return float(V[:, 2].min()), float(np.arcsin(min(1.0, abs(ax[2]))))
+
+
+def place_beam(sc, rec, piece, h=1, picked=False):
+    """(쥔) 토막의 긴 축을 x로 돌려 받침돌 위에 얹는다: 받침 +x 모서리 밖으로 7 cm 내민다."""
+    w, p = sc['world'], sc['puppet']
+    if not picked:
+        yield from exp01.pick(sc, rec, piece, h=h)
+        if not rec['picked']: return
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.12], q=q, T=0.5)
+    V, _ = w.mesh_world(piece); X = V - V.mean(0); ax = np.linalg.eigh(X.T @ X)[1][:, -1]
+    ang = np.arctan2(ax[1], ax[0]); q1 = qmul(axis_angle([0, 0, 1], -ang), p.hand_pose(h)[1])
+    x, _, _ = p.hand_pose(h); yield from p.goto(h, x, q=q1, T=0.8)
+    V, _ = w.mesh_world(piece); c = V.mean(0); x, _, _ = p.hand_pose(h); L = float(np.ptp(V[:, 0]))
+    goal = np.array([SUPPORT[0] + SUP_HALF[0] + 0.07 - L / 2, SUPPORT[1], TOP + SUP_H + (c[2] - V[:, 2].min()) + 0.004])
+    yield from p.goto(h, goal + [0, 0, 0.06] - (c - x), q=q1, T=0.8)
+    yield from p.goto(h, goal - (c - x), q=q1, T=0.6)
+    p.release(h); yield from p.wait(0.4)
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.12], q=q, T=0.5)
+    rec['beam'] = piece; rec['beam_placed'] = beam_state(w, piece)
+
+
+def lash(sc, rec, h=1):
+    """끈을 쥐고 받침 위 묶을 자리로 가져가 감기 명령(손 기준 점, 감은 수, 당기는 힘)을 낸다."""
+    w, p = sc['world'], sc['puppet']
+    yield from exp01.pick(sc, rec, sc['cord'], h=h)
+    if not rec['picked']: rec['binding'] = None; return
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.1], q=q, T=0.5)
+    V, _ = w.mesh_world(rec['beam']); zb = V[:, 2].min()
+    P = np.array([SUPPORT[0], SUPPORT[1], zb])                   # 토막 밑면과 받침 윗면이 닿는 자리
+    x, q, _ = p.hand_pose(h)
+    yield from p.goto(h, P + [0, -0.03, 0.12], q=q, T=1.0)
+    x, q, _ = p.hand_pose(h)
+    from ..o_optics.scene import quat_mat
+    p.wrap(h, quat_mat(np.asarray(q)[None])[0].T @ (P - x), sc['turns'], sc['pull']); yield
+    rec['binding'] = getattr(p, 'last_wrap', None)
+    yield from p.wait(0.3)
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.1, 0.1, 0.1], q=q, T=0.6)
+
+
+def load(sc, rec, stone, key, h=1, settle=3.0):
+    """돌을 쥐어 토막의 내민 끝 위에 놓고 놓는다. settle초 뒤 묶음·토막 상태를 적는다."""
+    w, p = sc['world'], sc['puppet']
+    yield from exp01.pick(sc, rec, stone, h=h)
+    if not rec['picked']: rec[key] = None; return
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.15], q=q, T=0.6)
+    Vb, _ = w.mesh_world(rec['beam']); end = Vb[np.argmax(Vb[:, 0])]
+    Vs, _ = w.mesh_world(stone); cs = Vs.mean(0); x, _, _ = p.hand_pose(h)
+    goal = np.array([end[0] - 0.02, SUPPORT[1], Vb[:, 2].max() + (cs[2] - Vs[:, 2].min()) + 0.004])
+    yield from p.goto(h, goal + [0, 0, 0.06] - (cs - x), q=q, T=0.8)
+    yield from p.goto(h, goal - (cs - x), q=q, T=0.6)
+    p.release(h); yield from p.wait(0.3)
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.05, 0, 0.12], q=q, T=0.5)
+    yield from p.wait(settle)
+    z, tilt = beam_state(w, rec['beam'])
+    rec[key] = dict(binding=w.binding_alive(rec['binding']) if rec.get('binding') is not None else None, z=z, tilt=tilt,
+                    stone_z=float(w.mesh_world(stone)[0][:, 2].min()))
+
+
+def script(sc, rec):
+    w, p = sc['world'], sc['puppet']
+    rec['edge'] = sc['edge']
+    yield from exp01.route(p, (exp01.BENCH[0] - 0.22, STICK_AT[1] + 0.22, 0.0))
+    yield from exp01.saw(sc, rec, sc['flake'], strokes=300)
+    if rec.get('cut_s') is None: return
+    x, q, _ = p.hand_pose(1); yield from p.goto(1, x + [-0.05, 0, 0.1], q=q, T=0.5)
+    yield from exp01.put_down(sc, 1, (0.10, 0.45))               # 조각은 작업대 밖 땅에
+    yield from p.wait(1.0)
+    pieces = [o for o in exp01.wood_pieces(w) if o != sc['plank']]
+    if not pieces: return
+    rec['cut_piece'] = top = pieces[0]
+    V, _ = w.mesh_world(top); spot, _ = exp01.stand_for(V.mean(0)[:2])
+    yield from exp01.route(p, spot)
+    yield from exp01.pick(sc, rec, top)
+    if not rec['picked']: return
+    x, q, _ = p.hand_pose(1); yield from p.goto(1, x + [0, 0, 0.12], q=q, T=0.5)
+    yield from exp01.route(p, (exp01.BENCH[0] - 0.22, SUPPORT[1] + 0.22, 0.0))
+    yield from place_beam(sc, rec, top, picked=True)
+    yield from lash(sc, rec)
+    if rec.get('binding') is None: return
+    yield from load(sc, rec, sc['light'], 'light')
+    yield from load(sc, rec, sc['heavy'], 'heavy')

@@ -66,6 +66,7 @@ class World:
         self.changed = set(); self.removed = set()   # 렌더에 보낼 새·바뀐 몸체, 지운 칸
         self.split_hooks = []        # 함수(부모 물체, 새 물체): 조각이 온도 등을 이어받는다
         self.t_mod = {}              # 모듈별 벽시계 시간(P08 타이머)
+        self.bindings = {}           # 감기 결합: 묶음 번호 -> 정보(구속은 코어 스냅숏에 있다)
         from ..s_solids.fracture import Fracture
         from ..s_solids.cutting import Cutting
         self.fracture = Fracture(self); self.cutting = Cutting(self)
@@ -201,6 +202,44 @@ class World:
         self.core.remove_body(b); self.body_obj.pop(b, None); s = b & 0x7FFFFF
         self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
 
+    def wrap(self, k, h, pos_hand, turns, pull):
+        """감기 결합(S05 축약, ARCHITECTURE 3.7절): 개체 k의 손 h가 쥔 끈(인장 강도가 있는 물체)을 손 기준 점 pos 둘레에 turns번 감아
+        pull로 당긴다. 그 둘레 5 cm 안에서 서로 닿은 두 물체(끈·개체 몸 제외)를 고정 구속으로 묶는다. 물체 ID는 B에서 오지 않는다.
+        상한(30 ms 창 평균): 힘 = 2·감은 수·σ_t·끈 단면(가닥이 끊어진다), 토크 = 힘 × 지렛대(두 물체 가운데 작은 쪽 크기의 절반, ≤ 5 cm).
+        당김이 5 N 미만이면 헐거워 묶이지 않는다. 끈은 그 자리에 남아 첫 물체에 붙는다(보이는 것 = 부딪히는 것). 묶은 셋은 서로 부딪치지 않는다.
+        반환: 묶음 번호 또는 None. shortcut: 끈의 모양(감긴 고리)은 그리지 않는다. 끈은 처음 모양 그대로 붙는다."""
+        from ..s_solids.section import max_dim, min_thickness
+        cord = int(self.core.gripped(k, h)); co = self.body_obj.get(cord)
+        if cord < 0 or co is None: return None
+        mat = materials.get(self.objects[co]['material'])
+        if 'tensile_strength' not in mat or pull < 5.0 or turns < 1: return None
+        X = self.core.poses64(np.array([self.agents[k]['hand'][h]], np.uint32))[0]
+        from ..o_optics.scene import quat_mat
+        P = quat_mat(X[None, 3:7])[0] @ np.asarray(pos_hand, float) + X[:3]
+        rows = np.concatenate(self.events['pairs']) if self.events['pairs'] else np.zeros((0, 18))
+        skip = self.agent_body_set() | {cord}; best = None
+        for r in rows:
+            a, b = int(r[0]), int(r[1])
+            if a in skip or b in skip or a not in self.body_obj or b not in self.body_obj: continue
+            d = np.linalg.norm(r[5:8] - P)
+            if d < 0.05 and (best is None or d < best[0]): best = (d, a, b, r[5:8].copy())
+        if best is None: return None
+        _, a, b, C = best; oa, ob = self.body_obj[a], self.body_obj[b]
+        t = min_thickness(self.geom.get(co)['V']); A = t * t
+        F = 2 * turns * mat['tensile_strength'] * A
+        lever = min(0.05, 0.5 * min(max_dim(self.geom.get(oa)['V']), max_dim(self.geom.get(ob)['V'])))
+        g = 1000 + len(self.bindings)
+        if self.objects[oa].get('static'): a, b, oa, ob = b, a, ob, oa                 # 끈은 움직이는 쪽에 붙인다
+        self.core.release(k, h)
+        h1 = self.core.bind(a, b, C, F, F * lever, g); h2 = self.core.bind(a, cord, C, F, F * lever, g)
+        for x in (a, b, cord):
+            if not self.objects[self.body_obj[x]].get('static'): self.core.set_group(x, g)
+        self.bindings[g] = dict(bodies=(a, b), cord=cord, F=F, T=F * lever, cons=(h1, h2), turns=turns, pull=pull)
+        return g
+
+    def binding_alive(self, g):
+        return all(self.core.constraint_alive(c) for c in self.bindings[g]['cons'])
+
     def split_object(self, obj, m, c, gap=0.0):
         """세계 평면 m·x = c로 볼록 물체를 나눈다(S02·S04 → S03·M03). gap > 0이면 두 평면 사이 판은 분진(절단 홈).
         가장 큰 조각이 원래 물체로 남고(revision +1) 나머지는 부모의 속도·각속도를 이어받은 새 물체다. 가장 긴 치수가 D9 미만이거나 두께가 THIN 미만인 조각은 분진.
@@ -289,7 +328,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors))
+                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings)
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -303,7 +342,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         return w

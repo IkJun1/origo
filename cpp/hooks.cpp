@@ -199,4 +199,19 @@ void World::hook() {
 		bool over = std::max(fn, 0.0f) > c.fmax || shear > c.fmax + prm.grip_mu * std::max(-fn, 0.0f) || sr.Length() / span > c.tmax;
 		if (over) release(int(k), h, 1);
 	}
+	// 묶음(감기 결합, 3.7절): 같은 창 평균의 힘·토크가 상한을 넘으면 그 묶음의 구속을 모두 푼다
+	for (size_t i = 0; i < cons.size(); ++i) {
+		ConSpec &c = cons[i]; if (!c.alive || c.bind < 0 || c.fmax <= 0) continue;
+		auto *fc = static_cast<FixedConstraint *>(c.c.GetPtr());
+		Vec3 lp = fc->GetTotalLambdaPosition(), lr = fc->GetTotalLambdaRotation();
+		c.win.push_back({lp.GetX(), lp.GetY(), lp.GetZ(), lr.GetX(), lr.GetY(), lr.GetZ()}); if (c.win.size() > W) c.win.pop_front();
+		Vec3 sp = Vec3::sZero(), sr = Vec3::sZero(); for (auto &e : c.win) { sp += Vec3(e[0], e[1], e[2]); sr += Vec3(e[3], e[4], e[5]); }
+		float span = float(W) * dt;
+		if (sp.Length() / span > c.fmax || sr.Length() / span > c.tmax) {
+			int g = c.bind;
+			for (size_t j = 0; j < cons.size(); ++j) if (cons[j].alive && cons[j].bind == g) {
+				ev_release.insert(ev_release.end(), {double(tick), -1.0, double(g), double(cons[j].b), 1.0});
+				bi().ActivateBody(BodyID(cons[j].a)); bi().ActivateBody(BodyID(cons[j].b)); remove_constraint(int(j)); }
+		}
+	}
 }

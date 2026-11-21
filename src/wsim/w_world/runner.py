@@ -54,7 +54,7 @@ class Runner:
         self.prev = np.zeros(0, np.uint32); self.first_frame = True
         self.queue = []                                   # B 명령 대기열(7.1절 지연)
         self.S = np.zeros(n, contract.SENSE)
-        self.rejected = 0; self.frame_tick = -1; self.kicks = None
+        self.rejected = 0; self.frame_tick = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
             p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); self.procs.append(p); self.rconn = a
@@ -160,19 +160,26 @@ class Runner:
             self.queue.append(k)
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)
-        rows = np.stack([contract.zero_row()] * n); grips = [(0, 0)] * n
+        rows = np.stack([contract.zero_row()] * n); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
         if self.b_procs and len(self.queue) > self.delay_ctl:
             kk = self.queue.pop(0)
             for i, cn in enumerate(self.bconn):
                 while not cn.poll(1.0):
                     if not all(p.is_alive() for p in self.procs): raise RuntimeError('a child process died')
-                rows[i], grips[i], why = contract.unpack_cmd(cn.recv_bytes(), kk)
+                b = cn.recv_bytes(); rows[i], grips[i], why = contract.unpack_cmd(b, kk)
                 if why: self.rejected += 1
+                else: wraps[i], self.voices[i] = contract.unpack_extra(b)
+        elif self.driver is not None:                     # B 없이 스크립트 제어기(관찰자로 실험 보기): 같은 B 명령 꼴
+            rows = self.driver()
         t2 = time.perf_counter(); self.t.add('wait_b', t2 - t1)
         for i, (gl, gr) in enumerate(grips):
             for h, g in enumerate((gl, gr)):
                 if g == 1: w.core.grip(i, h)
                 elif g == 2: w.core.release(i, h)
+        for i, wr in enumerate(wraps):                    # 감기: 끈을 쥔 손(오른손 먼저)
+            if wr is None: continue
+            for h in (1, 0):
+                if w.wrap(i, h, wr[:3], int(wr[3]), float(wr[4])) is not None: break
         if self.kicks: self.kicks(k)
         t3 = time.perf_counter(); self.t.add('ctl_python', t3 - t2)
         tj0 = w.core.timers()

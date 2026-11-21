@@ -27,7 +27,7 @@ def minjerk(s):
 class Puppet:
     def __init__(self, world, k):
         self.w, self.k = world, k; self.row = contract.zero_row(); self.row[23:25] = 1.0
-        self.grips = [0, 0]; self.voice = np.zeros(160, np.float32)
+        self.grips = [0, 0]; self.voice = np.zeros(160, np.float32); self.wraps = [None, None]
         for h in range(2): self.hold(h)
 
     # ---- 정답 읽기(계획용) ----
@@ -56,6 +56,7 @@ class Puppet:
         x, q, _ = self.hand_pose(h); self.set_hand(h, x, q_world=q)
 
     def grip(self, h): self.grips[h] = 1
+    def wrap(self, h, pos_hand, turns, pull): self.wraps[h] = (np.asarray(pos_hand, float), turns, pull)   # 감기(손 기준 점, 감은 수, 당기는 힘)
     def release(self, h): self.grips[h] = 2
 
     def apply(self):
@@ -64,6 +65,8 @@ class Puppet:
             if self.grips[h] == 1: self.w.core.grip(self.k, h)
             elif self.grips[h] == 2: self.w.core.release(self.k, h)
         self.grips = [0, 0]
+        for h in range(2):
+            if self.wraps[h] is not None: self.last_wrap = self.w.wrap(self.k, h, *self.wraps[h]); self.wraps[h] = None
         return self.row.copy()
 
     # ---- 동작(생성기) ----

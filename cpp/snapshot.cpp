@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 2;
+static const uint32 FORMAT = 3;
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
@@ -38,7 +38,7 @@ std::string World::save() {
 	}
 	o.put(uint64(cons.size()));
 	for (auto &c : cons) {
-		o.put(c.kind); o.put(c.a); o.put(c.b); o.vec(c.p); o.put(c.alive); o.put(c.fmax); o.put(c.tmax); o.put(c.agent); o.put(c.hand);
+		o.put(c.kind); o.put(c.a); o.put(c.b); o.vec(c.p); o.put(c.alive); o.put(c.fmax); o.put(c.tmax); o.put(c.agent); o.put(c.hand); o.put(c.bind);
 		o.vec(std::vector<std::array<float, 6>>(c.win.begin(), c.win.end()));
 	}
 	std::vector<int> order;   // Jolt는 구속을 지울 때 마지막 것과 자리를 바꾼다. 복원은 이 순서로 더한다
@@ -67,7 +67,7 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	}
 	uint64 nc = in.get<uint64>(); w->cons.resize(nc);
 	for (auto &c : w->cons) {
-		c.kind = in.get<int>(); c.a = in.get<uint32>(); c.b = in.get<uint32>(); c.p = in.vec<float>(); c.alive = in.get<bool>(); c.fmax = in.get<float>(); c.tmax = in.get<float>(); c.agent = in.get<int>(); c.hand = in.get<int>();
+		c.kind = in.get<int>(); c.a = in.get<uint32>(); c.b = in.get<uint32>(); c.p = in.vec<float>(); c.alive = in.get<bool>(); c.fmax = in.get<float>(); c.tmax = in.get<float>(); c.agent = in.get<int>(); c.hand = in.get<int>(); c.bind = in.get<int>();
 		for (auto &e : in.vec<std::array<float, 6>>()) c.win.push_back(e);
 	}
 	for (int h : in.vec<int>()) { auto &c = w->cons[h]; c.c = w->make_constraint(c); w->ps->AddConstraint(c.c); }

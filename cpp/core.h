@@ -48,7 +48,8 @@ struct BodySpec {
 enum CKind : int { C_FIXED = 0, C_POINT = 1, C_HINGE = 2, C_BASE = 3 };
 struct ConSpec {
 	int kind = 0; uint32 a = 0, b = 0; std::vector<float> p; bool alive = true;
-	float fmax = 0, tmax = 0; int agent = -1, hand = -1;   // 쥐기: 유지 상한(10 ms 창 평균), 누구의 손
+	float fmax = 0, tmax = 0; int agent = -1, hand = -1;   // 쥐기: 유지 상한(창 평균), 누구의 손
+	int bind = -1;                                          // 묶음 번호(감기 결합, 같은 번호의 구속은 함께 풀린다)
 	std::deque<std::array<float, 6>> win;                  // 쥐기 창 버퍼(스텝별 위치·회전 충격량)
 	Ref<Constraint> c;
 };

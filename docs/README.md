@@ -51,7 +51,7 @@
 
 ## 진행 순서
 
-현재 **4단계(걸어 다니는 뼈대)를 마쳤고 5단계(실험 주도 개발, EXP01부터) 시작 전**이다. 엔진은 2026-11-13에 정했다(Jolt + SAPIEN 렌더러, ENGINE_MEASUREMENTS 10절). 단계를 마치면 이 절에 결과 문서 경로를 적는다.
+현재 **5단계(실험 주도 개발) 진행 중**이다(2026-11-21): EXP01·EXP03 통과, EXP04는 감기 결합(코어·`World.wrap`·계약)까지 붙였고 장면 스크립트가 아직 통과하지 않는다, EXP09 미착수. 결과는 [ARCHITECTURE.md](ARCHITECTURE.md) 14절, 위임 결정 A33~A46은 11절. 엔진은 2026-11-13에 정했다(Jolt + SAPIEN 렌더러, ENGINE_MEASUREMENTS 10절). 단계를 마치면 이 절에 결과 문서 경로를 적는다.
 
 - 0단계 결과: [REQUIREMENTS.md](REQUIREMENTS.md) (2026-11-12 확정)
 - 0단계 보충: [MANIPULATION_LEVELS.md](MANIPULATION_LEVELS.md) (2026-11-12 확정)

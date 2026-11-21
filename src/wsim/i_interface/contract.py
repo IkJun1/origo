@@ -21,11 +21,12 @@ FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 �
 AMBIENT_K = 293.15
 
 
-def pack_cmd(row31, grips, tick, voice=None):
+def pack_cmd(row31, grips, tick, voice=None, wrap=None):
     c = np.zeros((), CMD); c['version'] = VERSION; c['tick'] = tick
     c['torso'] = row31[0:3]; c['hand_x'] = row31[3:9].reshape(2, 3); c['hand_q'] = row31[9:17].reshape(2, 4); c['hand_v'] = row31[17:23].reshape(2, 3)
     c['stiff'] = row31[23:25]; c['ff'] = row31[25:31].reshape(2, 3); c['grip'] = grips
     if voice is not None: c['voice'] = voice
+    if wrap is not None: c['wrap'] = wrap
     return c.tobytes()
 
 
@@ -54,6 +55,13 @@ def unpack_cmd(b, expect_tick):
             or b[_OFF['eat']] > 1 or np.abs(voice).max() > 2e4:
         return zero_row(), (0, 0), 'range'
     return f.copy(), g, None
+
+
+def unpack_extra(b):
+    """검사를 통과한 명령의 감기(손 기준 점 3, 감은 수, 당기는 힘)와 발성 파형(160, Pa). 감기는 감은 수 ≥ 1일 때만 낸다."""
+    wrap = np.frombuffer(b, '<f4', 5, _OFF['wrap']).astype(float); voice = np.frombuffer(b, '<f4', 160, _OFF['voice']).copy()
+    ok = np.abs(wrap[:3]).max() <= 1.5 and 0 <= wrap[3] <= 20 and 0 <= wrap[4] <= 1000
+    return (wrap if ok and wrap[3] >= 1 else None), voice
 
 
 # ---- 감각 묶음 조립(A 쪽) ----
