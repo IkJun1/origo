@@ -14,7 +14,7 @@ K_DIFF = 1.0          # 난류 확산 m²/s(어림, 미검증)
 class Air:
     O2_REF = O2_FRAC_MASS * RHO     # 보통 공기의 산소 밀도 kg/m³
 
-    def __init__(self, world, center=(0.0, 0.0), half=64.0, height=24.0, cell=2.0, wind=(0.0, 0.0, 0.0), z0=-2.0):
+    def __init__(self, world, center=(0.0, 0.0), half=64.0, height=16.0, cell=2.0, wind=(0.0, 0.0, 0.0), z0=-2.0):
         self.w = world; self.cell = cell; self.wind = np.asarray(wind, float)
         self.o = np.array([center[0] - half, center[1] - half, z0]); n = int(round(2 * half / cell)); nz = int(round(height / cell))
         self.shape = (n, n, nz); self.V = cell ** 3
@@ -44,40 +44,44 @@ class Air:
         self.T[self.idx(p)] += Q / (RHO * CP * self.V)
 
     def step(self, dt):
-        """이류(바람 + 부력) → 확산 → 경계 교환. 칸 사이 이동은 닫혀 있고, 경계로 나간/들어온 양만 장부에 적는다."""
+        """이류(바람 + 부력) → 확산 → 경계 교환. 칸 사이 이동은 닫혀 있고, 경계로 나간/들어온 양만 장부에 적는다.
+        종 넷과 열(ρ c_p V T)을 한 배열(5, nx, ny, nz)로 묶어 한꺼번에 민다."""
         dx = self.cell
         buoy = np.clip(0.5 * np.sqrt(np.maximum(self.T - AMBIENT, 0.0) / AMBIENT * 9.81 * dx), 0, 2.0)
         vel = [np.full(self.shape, self.wind[0]), np.full(self.shape, self.wind[1]), self.wind[2] + buoy]
-        amb = {s: (self.O2_REF * self.V if s == 'O2' else 0.0) for s in SPECIES}
-        flux = {s: 0.0 for s in SPECIES}                  # 경계로 나간 양 − 들어온 양
-        for s in (*SPECIES, 'T'):
-            q = self.T * RHO * CP * self.V if s == 'T' else self.f[s]; qa = AMBIENT * RHO * CP * self.V if s == 'T' else amb[s]
-            for ax in range(3):
-                c = np.clip(vel[ax] * dt / dx, -0.9, 0.9)          # 풍상 차분의 안정 한도(넘는 속도는 자른다)
-                pad = [(0, 0)] * 3; pad[ax] = (1, 1)
-                qp = np.pad(q, pad, constant_values=qa)            # 경계 밖은 보통 공기
-                cp = np.pad(c, pad, mode='edge')                   # 경계 밖 속도 = 경계 칸 속도
-                sl = lambda a, b: tuple(slice(a, (None if b == 0 else b)) if k == ax else slice(None) for k in range(3))
-                # 면 유속은 풍상 칸의 속도와 양: 칸에서 나가는 양과 이웃이 받는 양이 같다(질량 보존)
-                out = np.abs(c) * q
-                inn = np.maximum(cp[sl(0, -2)], 0) * qp[sl(0, -2)] + np.maximum(-cp[sl(2, 0)], 0) * qp[sl(2, 0)]
-                if s != 'T':
-                    lo = tuple(0 if k == ax else slice(None) for k in range(3)); hi = tuple(-1 if k == ax else slice(None) for k in range(3))
-                    flux[s] += float((out[hi] * (c[hi] > 0)).sum() + (out[lo] * (c[lo] < 0)).sum()
-                                     - (np.maximum(c[lo], 0) * qa).sum() - (np.maximum(-c[hi], 0) * qa).sum())   # 경계 밖(속도 = 경계 칸)에서 들어온 보통 공기
-                q = q - out + inn
-            # 확산(명시, K dt / dx² = 0.125 < 1/6): 경계는 보통 공기
-            D = K_DIFF * dt / dx ** 2; lap = -6 * q
-            for ax in range(3):
-                pad = [(0, 0)] * 3; pad[ax] = (1, 1); qp = np.pad(q, pad, constant_values=qa)
-                sl = lambda a, b: tuple(slice(a, (None if b == 0 else b)) if k == ax else slice(None) for k in range(3))
-                lap = lap + qp[sl(0, -2)] + qp[sl(2, 0)]
-                if s != 'T':
-                    lo = tuple(0 if k == ax else slice(None) for k in range(3)); hi = tuple(-1 if k == ax else slice(None) for k in range(3))
-                    flux[s] += float(D * ((q[lo] - qa).sum() + (q[hi] - qa).sum()))
-            q = q + D * lap
-            if s == 'T': self.T = q / (RHO * CP * self.V)
-            else: self.f[s] = q
+        K = len(SPECIES)
+        q = np.stack([self.f[s] for s in SPECIES] + [self.T * RHO * CP * self.V])
+        qa = np.array([self.O2_REF * self.V if s == 'O2' else 0.0 for s in SPECIES] + [AMBIENT * RHO * CP * self.V])
+        qa4 = qa[:, None, None, None]
+        fluxv = np.zeros(K + 1)                           # 경계로 나간 양 − 들어온 양
+        def padq(x, ax):                                  # 경계 밖은 보통 공기
+            shp = list(x.shape); shp[ax + 1] += 2; y = np.empty(shp)
+            idx = [slice(None)] * 4; idx[ax + 1] = slice(1, -1); y[tuple(idx)] = x
+            for j in (0, -1): idx[ax + 1] = j; y[tuple(idx)] = qa[:, None, None]
+            return y
+        def S(ax, a, b, nd=4):
+            o = [slice(None)] * nd; o[ax + nd - 3] = slice(a, None if b == 0 else b); return tuple(o)
+        def F(ax, j, nd=4):
+            o = [slice(None)] * nd; o[ax + nd - 3] = j; return tuple(o)
+        for ax in range(3):
+            c = np.clip(vel[ax] * dt / dx, -0.9, 0.9)    # 풍상 차분의 안정 한도(넘는 속도는 자른다)
+            pad = [(0, 0)] * 3; pad[ax] = (1, 1); cp = np.pad(c, pad, mode='edge')   # 경계 밖 속도 = 경계 칸 속도
+            qp = padq(q, ax)
+            # 면 유속은 풍상 칸의 속도와 양: 칸에서 나가는 양과 이웃이 받는 양이 같다(질량 보존)
+            out = np.abs(c)[None] * q
+            inn = np.maximum(cp[S(ax, 0, -2, 3)], 0)[None] * qp[S(ax, 0, -2)] + np.maximum(-cp[S(ax, 2, 0, 3)], 0)[None] * qp[S(ax, 2, 0)]
+            clo, chi = c[F(ax, 0, 3)], c[F(ax, -1, 3)]
+            fluxv += ((out[F(ax, -1)] * (chi > 0)).sum((1, 2)) + (out[F(ax, 0)] * (clo < 0)).sum((1, 2))
+                      - np.maximum(clo, 0).sum() * qa - np.maximum(-chi, 0).sum() * qa)   # 경계 밖에서 들어온 보통 공기
+            q = q - out + inn
+        D = K_DIFF * dt / dx ** 2; lap = -6 * q           # 확산(명시, K dt / dx² = 0.125 < 1/6): 경계는 보통 공기
+        for ax in range(3):
+            qp = padq(q, ax); lap += qp[S(ax, 0, -2)] + qp[S(ax, 2, 0)]
+            fluxv += D * ((q[F(ax, 0)] - qa4[:, :, :, 0]).sum((1, 2)) + (q[F(ax, -1)] - qa4[:, :, :, 0]).sum((1, 2)))
+        q = q + D * lap
+        for i, s in enumerate(SPECIES): self.f[s] = q[i]
+        self.T = q[K] / (RHO * CP * self.V)
+        flux = {s: float(fluxv[i]) for i, s in enumerate(SPECIES)}
         led = self.w.ledger
         for s in SPECIES:                                  # 경계 교환을 장부에: 장부 계정이 배열 합과 같게(경계 유량 flux[s]와 반올림까지 같다)
             d = led[self.account(s)] - float(self.f[s].sum())

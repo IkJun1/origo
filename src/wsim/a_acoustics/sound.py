@@ -1,21 +1,19 @@
-"""소리 프로세스(4.1절). 4단계: 합성 없음(빈 파형, 모의). 사건당 0.86 ms(EM 3.6 22)를 쓰는 가짜 부하로 예산을 확인한다."""
-import time
+"""소리 프로세스(4.1절, A49): 물리 프로세스가 보낸 작업(음원과 경로)으로 충돌음을 합성하고 두 귀 지연 줄을 돌려 블록을 공유 메모리에 쓴다.
+상태를 바꾸지 않는 세계의 함수다. 복원 때는 물리 프로세스가 최근 1초 작업을 다시 보낸다('replay')."""
 import numpy as np
 from ..o_optics.bus import Bus, STOP, SOUND_READY, SOUND_DONE
-
-COST_S = 0.86e-3
-
-
-def busy(sec):
-    t = time.perf_counter() + sec
-    while time.perf_counter() < t: pass
+from .acoustics import Renderer
 
 
 def main(bus_args, conn):
-    bus = Bus(*bus_args[:3], name=bus_args[3]); bus.ctr[SOUND_READY] = 1
+    bus = Bus(*bus_args[:3], name=bus_args[3]); rd = Renderer(bus.n_cams); bus.ctr[SOUND_READY] = 1
     while not bus.ctr[STOP]:
         if not conn.poll(0.001): continue
-        tick, n_events = conn.recv()
-        busy(n_events * COST_S)                     # shortcut: 합성 대신 시간만 쓴다. EXP09에서 PyImpact 발췌로 바꾼다
-        bus.ctr[SOUND_DONE] = tick
+        m = conn.recv()
+        if m[0] == 'job':
+            bus.audio[(m[1]['tick'] // 5) % 2] = rd.render(m[1]); bus.ctr[SOUND_DONE] = m[1]['tick']
+        elif m[0] == 'replay':
+            rd = Renderer(bus.n_cams)
+            for j in m[1]: rd.render(j)
+            if m[1]: bus.audio[(m[1][-1]['tick'] // 5) % 2] = rd.out; bus.ctr[SOUND_DONE] = m[1][-1]['tick']
     bus.close()

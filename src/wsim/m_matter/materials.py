@@ -5,16 +5,17 @@
 # fracture_energy J/m2: 취성 재료의 균열 표면 에너지 G_c = K_Ic²(1−ν²)/Y (S02)
 # cut_strength Pa: 날 접촉 압력이 이를 넘으면 잘린다. cut_energy J/m3: 잘라 낸 부피당 일(S04)
 # color: 렌더 반사색 RGB(시각 물성, 사전 지식). B에는 영상으로만 닿는다
+# impact_modes: 충돌음 모드 표 이름(PyImpact 측정 자료: stone, wood_hard). 없으면 그 물체는 울리지 않는다(흙)
 MATERIALS = {
     'granite': dict(density=2650.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.50, 0.47, 0.44),
-                    youngs=55e9, poisson=0.25, fracture_energy=38.0, k=2.8, c=790.0, emissivity=0.9,
+                    youngs=55e9, poisson=0.25, fracture_energy=38.0, k=2.8, c=790.0, emissivity=0.9, impact_modes='stone',
                     source='밀도·마찰: 일반 공학 표 어림(미검증). μ_r: 단단한 면 위 돌 구름 어림 0.01~0.05(미검증). '
                            'Y 50~70 GPa, K_Ic 1.2~1.6 MPa√m → G_c ≈ 38 J/m2(어림, 미검증)'),
     'flint': dict(density=2600.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.30, 0.28, 0.27),
-                  youngs=80e9, poisson=0.15, fracture_energy=24.0, k=3.0, c=750.0, emissivity=0.9,
+                  youngs=80e9, poisson=0.15, fracture_energy=24.0, k=3.0, c=750.0, emissivity=0.9, impact_modes='stone',
                   source='부싯돌(처트). Y 70~90 GPa, K_Ic 1.2~1.8 MPa√m → G_c ≈ 24 J/m2(어림, 미검증). 밀도 2.6 g/cm3'),
     'wood': dict(density=600.0, friction=0.5, restitution=0.3, rolling=0.03, color=(0.55, 0.40, 0.25),
-                 youngs=10e9, poisson=0.35, cut_strength=7e6, cut_energy=2e7,
+                 youngs=10e9, poisson=0.35, cut_strength=7e6, cut_energy=2e7, impact_modes='wood_hard',
                  k=0.12, c=1700.0, emissivity=0.9, ignition_T=600.0, char_ignition_T=650.0, char_onset_T=550.0, flame_spread=0.004,
                  burn_flux=0.012, char_flux=0.0025, char_yield=0.25, ash_frac=0.04, o2_vol=1.2, hc_vol=14e6, hc_char=30e6, smoke_yield=0.01,
                  source='건조 침엽수 어림(미검증). 절삭 강도: 결 직각 압축·전단 강도 4~10 MPa 어림. 절삭 에너지 20 J/cm3 어림(미검증). '
@@ -28,7 +29,7 @@ MATERIALS = {
                   youngs=1e9, poisson=0.3,
                   source='황토(산화철 점토) 덩이 어림(미검증). 안료(M02 확장, EXP10)'),
     'fiber': dict(density=1300.0, friction=0.7, restitution=0.0, rolling=0.05, color=(0.65, 0.58, 0.38),
-                  youngs=2e9, poisson=0.3, tensile_strength=20e6,
+                  youngs=2e9, poisson=0.3, tensile_strength=20e6, impact_modes='wood_hard',
                   source='풀·나무껍질 섬유를 꼰 끈 어림: 인장 강도 10~50 MPa(미검증). 감기 결합(S05 축약)의 가닥 강도'),
     'skin': dict(density=1000.0, friction=0.8, restitution=0.0, rolling=0.0, color=(0.75, 0.57, 0.45),
                  youngs=1e6, poisson=0.45,

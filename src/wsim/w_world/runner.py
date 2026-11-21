@@ -15,7 +15,7 @@ def slot(ids):
 
 
 FAKE = dict(      # 아직 없는 모듈은 8.1절 예산만큼 시간을 쓴다: (주기 틱, 1회 ms). 형상 사건은 EXP01, 열·불·공기는 EXP03에서 실제 모듈로 바꿨다
-    water=(20, 0.28), sound_rays=(500, 7.5))
+    water=(20, 0.28))   # 소리 가림 광선은 EXP09에서 실제(acoustics.plan)
 
 
 def busy(ms):
@@ -40,9 +40,10 @@ class Timers(dict):
 
 
 class Runner:
-    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0):
+    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0, b_voice=()):
         self.delay_ctl = delay_ticks // PERIODS['control']
         self.w = world; self.t = Timers(); self.ctx = mp.get_context('spawn'); self.procs = []
+        world.acoustics.remote = sound; world.acoustics.last_job = None; self.sent = []   # 앞서(장면 만들기) 그린 작업은 소리 프로세스에 없다
         n = len(world.agents)
         self.bus = Bus(MAX_SLOTS, n, bs.CAMERA['res'])          # 칸 = Jolt 몸체 인덱스
         self.ids = np.array(world.core.ids(), np.uint32)
@@ -66,12 +67,12 @@ class Runner:
             a.send(self.package())
         if sound:
             a, b = self.ctx.Pipe(); from ..a_acoustics import sound as S
-            p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); self.procs.append(p); self.sconn = a
+            p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); self.procs.append(p); self.sconn = a; self.sproc = p
         self.bconn = []
         if b_procs:
             from ..i_interface import b_mock
             for k in range(n):
-                a, b = self.ctx.Pipe(); p = self.ctx.Process(target=b_mock.main, args=(k, b, self.bus.args() if render else None, render, corrupt_every), daemon=True); p.start(); self.procs.append(p); self.bconn.append(a)
+                a, b = self.ctx.Pipe(); p = self.ctx.Process(target=b_mock.main, args=(k, b, self.bus.args() if render else None, render, corrupt_every, k in b_voice), daemon=True); p.start(); self.procs.append(p); self.bconn.append(a)
         t0 = time.perf_counter()
         while (render and not self.bus.ctr[RENDER_READY]) or (sound and not self.bus.ctr[SOUND_READY]) or (observer and not self.bus.ctr[OBS_READY]):
             if time.perf_counter() - t0 > 300: raise RuntimeError('render/sound process did not start')
@@ -139,6 +140,7 @@ class Runner:
         from .world import World
         periodic = self.w.periodic
         self.w = World.restore(blob, self.w.threads); self.w.periodic = periodic; self.w.on_frame.append(self._frame)
+        if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
         self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True
         # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다
         for cn in self.bconn:
@@ -152,7 +154,13 @@ class Runner:
         self.observer_commands()
         w = self.w; k = w.clock.tick; n = len(w.agents)
         t = time.perf_counter()
-        # 1) 감각 묶음 S_k를 보낸다(B가 있으면)
+        # 1) 감각 묶음 S_k를 보낸다(B가 있으면). 청각은 앞 제어 틱 작업의 블록(소리 프로세스가 한 틱 동안 합성한다)
+        if self.sound and len(self.sent) >= 2:                # 한 작업 앞 블록: 소리 프로세스가 물리 한 틱 동안 합성한다(청각 30 ms 늦음, A50)
+            t_s = time.perf_counter(); need = self.sent[-2]
+            while self.bus.ctr[SOUND_DONE] < need and not self.bus.ctr[STOP]:
+                if not self.sproc.is_alive(): raise RuntimeError("sound process died")
+                time.sleep(0)
+            w.acoustics.out = self.bus.audio[(need // 5) % 2].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
         if self.b_procs:
             S = contract.build_senses(w, k, max(self.frame_tick, 0), self.S)
             mv = memoryview(S.view(np.uint8)); sz = contract.SENSE.itemsize
@@ -183,6 +191,7 @@ class Runner:
         if self.kicks: self.kicks(k)
         t3 = time.perf_counter(); self.t.add('ctl_python', t3 - t2)
         tj0 = w.core.timers()
+        if np.any(self.voices): w.voice_in = self.voices
         w.control_tick(rows)
         self.mesh_changed()
         tj1 = w.core.timers()
@@ -190,7 +199,7 @@ class Runner:
         w.t_mod.clear()
         self.t.add('jolt', tj1['jolt_s'] - tj0['jolt_s']); self.t.add('step_hook', tj1['hook_s'] - tj0['hook_s']); self.t.add('contact_read', tj1['read_s'] - tj0['read_s'])
         n_ev = sum(len(e) for e in w.events['start'])
-        if self.sound: self.sconn.send((w.clock.tick, n_ev))
+        if self.sound: self.sconn.send(('job', w.acoustics.last_job)); self.sent = (self.sent + [w.acoustics.last_job['tick']])[-2:]   # 합성·지연 줄은 소리 프로세스(A49)
         self.t.add('control_tick_total', time.perf_counter() - t3)
 
     def run(self, sim_s, realtime=False):

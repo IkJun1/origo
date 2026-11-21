@@ -73,6 +73,8 @@ class World:
         from ..t_thermal.heat import Heat
         from ..c_chem.fire import Fire
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
+        from ..a_acoustics.acoustics import Acoustics
+        self.acoustics = Acoustics(self); self.voice_in = None   # voice_in: (개체, 160) 이 제어 틱의 발성(B 명령)
         self.split_hooks += [self.heat.on_split, self.fire.on_split]
         self.air_args = dict(air or {})
         self.periodic_core = [(PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick)]
@@ -322,6 +324,10 @@ class World:
             P = np.concatenate(prs); self.cutting.consume(P, DT)
             self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
+        t0 = time.perf_counter()
+        if self.agents: self.acoustics.step(self.clock.tick, self.voice_in, np.concatenate(imp) if imp else ())
+        self.voice_in = None
+        self.t_mod['sound'] = self.t_mod.get('sound', 0.0) + time.perf_counter() - t0
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check()
 
     def check_state(self, arrays=()):
@@ -338,7 +344,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings)
+                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, acoustics=self.acoustics.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -352,7 +358,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         return w

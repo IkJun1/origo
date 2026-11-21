@@ -11,7 +11,7 @@ from wsim.w_world.runner import Runner
 from wsim.o_optics.bus import E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_GPU, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, OBS_GPU, OBS_FRAMES
 
 TARGET = 4.0
-BUDGET = dict(jolt=300, contact_read=34, step_hook=60, ctl=40, shape_events=50, fake_water=28, fake_heat=20, fake_fire=20, fake_air=75, fake_sound_rays=30, frame=13)
+BUDGET = dict(jolt=300, contact_read=34, step_hook=60, ctl=40, shape_events=50, fake_water=28, fake_heat=20, fake_fire=20, fake_air=75, sound=30, frame=13)
 
 
 def stormer(w, sleepers, n_tiles, rng, base):

@@ -121,6 +121,7 @@ def build_senses(world, tick, frame_tick, out=None):
         out['touch'][..., 2] = np.where(t[..., 0] > 1e-6, t[..., 2] / np.maximum(t[..., 0], 1e-12), out['air_temp'][:, None])
     else:
         out['touch'][..., 2] = out['air_temp'][:, None]
+    if world.acoustics.out is not None and world.acoustics.out.shape[0] == n: out['audio'] = world.acoustics.out   # 두 귀 16 kHz 10 ms(A04)
     heat = world.heat.bodies
     for k in range(n):                                    # 쥔 물체는 손과 부딪치지 않는다(A27): 손바닥 칸(손 −z 면 4칸)에 그 겉 온도를 준다
         for h in range(2):

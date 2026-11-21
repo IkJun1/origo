@@ -65,6 +65,9 @@ class Puppet:
             if self.grips[h] == 1: self.w.core.grip(self.k, h)
             elif self.grips[h] == 2: self.w.core.release(self.k, h)
         self.grips = [0, 0]
+        if np.any(self.voice):                            # 발성(입 1 m 앞 음압 파형, B 명령)
+            if self.w.voice_in is None: self.w.voice_in = np.zeros((len(self.w.agents), 160), np.float32)
+            self.w.voice_in[self.k] = self.voice
         for h in range(2):
             if self.wraps[h] is not None: self.last_wrap = self.w.wrap(self.k, h, *self.wraps[h]); self.wraps[h] = None
         return self.row.copy()

@@ -9,7 +9,7 @@ WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, SOUND_READY, SOUND_DONE, RENDER_GP
 class Bus:
     def __init__(self, n_slots, n_cams, res, name=None):
         self.n_slots, self.n_cams, self.res = n_slots, n_cams, res
-        sizes = [N_CTR * 8, n_slots * 7 * 4, n_slots * 4, n_slots, n_cams * res * res * 3, n_cams * 8]
+        sizes = [N_CTR * 8, n_slots * 7 * 4, n_slots * 4, n_slots, n_cams * res * res * 3, n_cams * 8, 2 * n_cams * 2 * 160 * 4]   # 끝: 두 귀 소리 블록(작업 순서로 두 칸 고리)
         self.offs = np.concatenate([[0], np.cumsum(sizes)]).astype(int)
         if name is None:
             self.shm = shared_memory.SharedMemory(create=True, size=int(self.offs[-1])); self.owner = True
@@ -22,12 +22,13 @@ class Bus:
         self.active = np.ndarray((n_slots,), np.uint8, b, o[3])
         self.img = np.ndarray((n_cams, res, res, 3), np.uint8, b, o[4])
         self.img_tick = np.ndarray((n_cams,), np.int64, b, o[5])
-        if self.owner: self.ctr[:] = 0; self.ctr[[WRITTEN, TAKEN, RENDERED]] = -1; self.img_tick[:] = -1
+        self.audio = np.ndarray((2, n_cams, 2, 160), np.float32, b, o[6])
+        if self.owner: self.ctr[:] = 0; self.ctr[[WRITTEN, TAKEN, RENDERED, SOUND_DONE]] = -1; self.img_tick[:] = -1
 
     def args(self):
         return (self.n_slots, self.n_cams, self.res, self.shm.name)
 
     def close(self):
-        for a in ('ctr', 'pose', 'rev', 'active', 'img', 'img_tick'): delattr(self, a)
+        for a in ('ctr', 'pose', 'rev', 'active', 'img', 'img_tick', 'audio'): delattr(self, a)
         self.shm.close()
         if self.owner: self.shm.unlink()
