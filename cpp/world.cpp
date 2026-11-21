@@ -124,8 +124,10 @@ int World::add_constraint(int kind, uint32 a, uint32 b, const std::vector<float>
 	c.p = {pa.GetX(), pa.GetY(), pa.GetZ(), pb.GetX(), pb.GetY(), pb.GetZ()};
 	Vec3 X = Vec3::sAxisX(), Y = Vec3::sAxisY();
 	if (kind == C_HINGE) { X = Vec3(w.at(3), w.at(4), w.at(5)).Normalized(); Y = X.GetNormalizedPerpendicular(); }
+	if (kind == C_ELASTIC) { X = Vec3(w.at(5), w.at(6), w.at(7)).Normalized(); Y = X.GetNormalizedPerpendicular(); }   // X = 막대 축
 	for (const RMat44 *T : {&Ta, &Tb}) { Vec3 x = T->Multiply3x3(X), y = T->Multiply3x3(Y); c.p.insert(c.p.end(), {x.GetX(), x.GetY(), x.GetZ(), y.GetX(), y.GetY(), y.GetZ()}); }
 	if (kind == C_HINGE) c.p.insert(c.p.end(), {w.at(6), w.at(7)});
+	if (kind == C_ELASTIC) c.p.insert(c.p.end(), {w.at(3), w.at(4)});   // 회전 강성 N·m/rad, 감쇠 N·m·s/rad
 	c.c = make_constraint(c); ps->AddConstraint(c.c);
 	cons.push_back(c); return int(cons.size()) - 1;
 }
@@ -136,6 +138,21 @@ Ref<Constraint> World::make_constraint(const ConSpec &c) {
 	if (c.kind == C_FIXED) { auto *f = new FixedConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mAxisX1 = xa; f->mAxisY1 = ya; f->mAxisX2 = xb; f->mAxisY2 = yb; s = f; }
 	else if (c.kind == C_POINT) { auto *f = new PointConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; s = f; }
 	else if (c.kind == C_HINGE) { auto *f = new HingeConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mHingeAxis1 = xa; f->mNormalAxis1 = ya; f->mHingeAxis2 = xb; f->mNormalAxis2 = yb; f->mLimitsMin = p[18]; f->mLimitsMax = p[19]; s = f; }
+	else if (c.kind == C_ELASTIC) {   // 휘는 막대 마디: 이동은 고정, 세 회전은 처음 상대 자세로 돌아가는 스프링(StiffnessAndDamping)
+		auto *f = new SixDOFConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPosition1 = pa; f->mPosition2 = pb;
+		f->mAxisX1 = xa; f->mAxisY1 = ya; f->mAxisX2 = xb; f->mAxisY2 = yb;
+		using A = SixDOFConstraintSettings::EAxis;
+		f->MakeFixedAxis(A::TranslationX); f->MakeFixedAxis(A::TranslationY); f->MakeFixedAxis(A::TranslationZ);
+		f->mNumVelocityStepsOverride = 30;   // 단단한 스프링 사슬: 반복을 늘린다(기본 10/2에서 마디 11개가 발산했다)
+		f->MakeFixedAxis(A::RotationX);   // 비틀림은 단단히(가는 마디의 축 둘레 관성 ~1e-7이 스프링과 함께 풀이를 발산시켰다)
+		for (auto ax : {A::RotationY, A::RotationZ}) f->mMotorSettings[ax].mSpringSettings = SpringSettings(ESpringMode::StiffnessAndDamping, p[18], p[19]);
+		keep = f;
+		BodyID ids[2] = {BodyID(c.a), BodyID(c.b)}; BodyLockMultiWrite lk(ps->GetBodyLockInterfaceNoLock(), ids, 2);
+		Ref<Constraint> r = f->Create(*lk.GetBody(0), *lk.GetBody(1)); auto *six = static_cast<SixDOFConstraint *>(r.GetPtr());
+		for (auto ax : {A::RotationY, A::RotationZ}) six->SetMotorState(ax, EMotorState::Position);
+		six->SetTargetOrientationCS(Quat::sIdentity());
+		return r;
+	}
 	else {   // 몸통: 세계에 대해 z 이동과 x·y 회전을 고정, x·y 이동과 z 회전은 힘 상한이 있는 속도 구동(I05)
 		auto *f = new SixDOFConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPosition1 = pa; f->mPosition2 = pb;
 		using A = SixDOFConstraintSettings::EAxis;

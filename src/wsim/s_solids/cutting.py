@@ -17,6 +17,14 @@ KEEP_D = 5e-3        # 홈이 날을 붙잡는 거리
 SLIDE_MIN = 5e-4     # 새 홈을 여는 제어 틱 미끄럼 거리
 
 
+def grain_props(mat, g, m):
+    """홈 평면 법선 m과 결 g(세계, 없으면 등방)로 (절삭 강도, 절삭 에너지). (m·g)² = 1이면 결을 끊는 홈(자르기), 0이면 결을 품는 홈(켜기)."""
+    if g is None or 'cut_strength_rip' not in mat: return mat['cut_strength'], mat['cut_energy']
+    c2 = float(m @ g) ** 2
+    return (mat['cut_strength_rip'] + (mat['cut_strength'] - mat['cut_strength_rip']) * c2,
+            mat['cut_energy_rip'] + (mat['cut_energy'] - mat['cut_energy_rip']) * c2)
+
+
 def tool_contact(Vw, E, n_into, depth=0.0, axis=None):
     """도구 꼭짓점 Vw(세계), 대상 쪽 법선 n_into. 가장 깊은 점에서 δ0 + depth 들어간 단면의 (넓이, 날 방향, 날 길이, 폭).
     axis를 주면 날 방향을 그것으로 두고(미끄럼 축) 폭은 그에 수직으로 잰다. 없으면 단면의 긴 주축."""
@@ -61,7 +69,8 @@ class Cutting:
             A, e0, L0, _ = tool_contact(Vw, E, n_into)
             if A <= 0: continue
             A *= min(1.0, float(np.ptp(Vg @ e0)) / max(L0, 1e-9))          # 날이 대상보다 길면 닿는 길이만큼만(대상 폭)
-            if f / A <= mat['cut_strength']: continue                    # 무딘 날: 문질러질 뿐 잘리지 않는다
+            gw = w.grain_world(go)
+            if f / A <= min(mat['cut_strength'], mat.get('cut_strength_rip', mat['cut_strength'])): continue   # 무딘 날: 문질러질 뿐(결별 문턱은 홈 평면을 안 뒤에)
             S = np.array([[r[12], r[15], r[16]], [r[15], r[13], r[17]], [r[16], r[17], r[14]]])
             s_ax = np.linalg.eigh(S)[1][:, -1]                          # 미끄럼 축(왕복해도 같은 축)
             R, x = w.body_frame(go)
@@ -78,7 +87,9 @@ class Cutting:
             else: continue
             pl, ml, wk, Vrem = k
             c_world = m_world @ (R @ pl + x)
-            Vrem += r[3] / mat['cut_energy']
+            strength, energy = grain_props(mat, gw, m_world)
+            if f / A <= strength: continue                               # 결을 끊는 홈은 결을 품는 홈보다 센 압력이 든다
+            Vrem += r[3] / energy
             need = section(Vg, Eg, m_world, c_world)[0] * wk
             self.log.append((w.clock.tick, go, f / A, Vrem, need))
             if Vrem >= need:

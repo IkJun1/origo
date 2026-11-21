@@ -68,6 +68,7 @@ class World:
         self.split_hooks = []        # 함수(부모 물체, 새 물체): 조각이 온도 등을 이어받는다
         self.t_mod = {}              # 모듈별 벽시계 시간(P08 타이머)
         self.bindings = {}           # 감기 결합: 묶음 번호 -> 정보(구속은 코어 스냅숏에 있다)
+        self.sticks = {}             # 휘는 막대(S01): 번호 -> dict(objs, joints)
         from ..s_solids.fracture import Fracture
         from ..s_solids.cutting import Cutting
         self.fracture = Fracture(self); self.cutting = Cutting(self)
@@ -117,10 +118,11 @@ class World:
         return k
 
     # ---- 물체 ----
-    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None, water=0.0):
+    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None, water=0.0, grain=None):
         """kind: 'hull'(점 구름), 'box'(반치수), 'capsule'(반길이, 반지름; 축 = 로컬 z). 질량·관성은 정확한 형상에서(A1).
         static: 움직이지 않는 물체(받침돌, 작업대). fund_from: 질량을 이 장부 계정에서 옮겨 온다(조각). 없으면 세계를 만들 때의 처음 재고다.
-        water: 물체가 머금은 물(kg, 처음 재고. T02 증발은 이 계정에서 공기 증기로)."""
+        water: 물체가 머금은 물(kg, 처음 재고. T02 증발은 이 계정에서 공기 증기로).
+        grain: 결 방향(몸체 좌표 단위 벡터). 결이 있는 재료(물성 split_energy)에서 주지 않으면 형상의 가장 긴 주축(캡슐은 축)."""
         mat = materials.get(material); rho = mat['density']; obj = len(self.objects)
         if kind == 'hull':
             hm = hull_mesh(size); V, F = hm.vertices, hm.faces; m, com, I = mesh_mass_props(V, F, rho)
@@ -150,6 +152,12 @@ class World:
         b = self.core.add_body(jk, np.asarray(params, np.float32), np.asarray(pos, float), np.asarray(q, np.float32), ka.STATIC if static else ka.DYNAMIC, ka.L_STATIC if static else ka.L_MOVING,
                                mat['friction'], mat['restitution'], mat['rolling'], float(m), np.asarray(I, np.float32), sleep_allowed, lc, obj, active and not static)
         self.objects[obj] = dict(body=b, kind=kind, material=material, static=static); self._index(obj)
+        if 'split_energy' in mat:
+            if grain is None:
+                g = self.geom.get(obj)
+                if 'V' in g: Vc = g['V'] - g['V'].mean(0); grain = np.linalg.eigh(Vc.T @ Vc)[1][:, -1]
+                else: grain = [0.0, 0.0, 1.0]
+            gv = np.asarray(grain, float); self.objects[obj]['grain'] = gv / np.linalg.norm(gv)
         if fund_from is None: self.ledger.open(('object', obj), float(m))
         else: self.ledger.open(('object', obj)); self.ledger.transfer(fund_from, ('object', obj), float(m))
         if water: self.ledger.open(('water', obj), float(water))
@@ -184,6 +192,40 @@ class World:
             o = self.body_obj.get(x)
             if o is not None and not self.objects[o].get('static'): inv += 1.0 / self.ledger[('object', o)]
         return 1.0 / inv if inv > 0 else 0.0
+
+    STICK_ZETA = 0.05                # 휘는 막대 마디의 감쇠비(나무 내부 감쇠 1~2%보다 크게: 마디 진동을 빨리 잠재운다, 어림)
+
+    def add_stick(self, material, length, width, n, center, direction=(1, 0, 0), sleep_allowed=True):
+        """휘는 막대(S01 축약 '휘는 막대는 재료군별 축약 모델'): 정사각 단면 width, n개 마디(같은 재료 부품의 결합체, M02)를
+        회전 스프링 마디로 잇는다. 마디 강성 k = E·I / ℓ(Hencky 막대 사슬, I = w⁴/12), 휨 상한 M = 휨 강도 × w³/6을 넘으면 그 마디가 부러진다.
+        결은 막대 방향. 마디끼리는 부딪치지 않는다(같은 묶음 번호). 반환: 막대 번호."""
+        mat = materials.get(material); d = np.asarray(direction, float); d /= np.linalg.norm(d); c = np.asarray(center, float)
+        a = np.cross([1.0, 0, 0], d); s_ = np.linalg.norm(a); cth = d[0]
+        q = [1.0, 0, 0, 0] if s_ < 1e-9 else [np.cos(np.arctan2(s_, cth) / 2), *(a / s_ * np.sin(np.arctan2(s_, cth) / 2))]
+        if s_ < 1e-9 and cth < 0: q = [0, 0, 0, 1.0]
+        l = length / n; objs = [self.add_object(material, 'box', [l / 2, width / 2, width / 2], c + (-length / 2 + (i + 0.5) * l) * d, q=q, sleep_allowed=sleep_allowed, grain=[1, 0, 0]) for i in range(n)]
+        sid = 3_000_000 + len(self.sticks); I = width ** 4 / 12; k = mat['youngs'] * I / l
+        mseg = self.ledger[('object', objs[0])]; damp = 2 * self.STICK_ZETA * np.sqrt(k * mseg * l * l / 3)
+        M = mat.get('bend_strength', 1e12) * width ** 3 / 6
+        for o in objs: self.core.set_bind(self.objects[o]['body'], sid)
+        joints = [self.core.elastic(self.objects[objs[i]]['body'], self.objects[objs[i + 1]]['body'], c + (-length / 2 + (i + 1) * l) * d, d, float(k), float(damp), 1e9, float(M), sid + 1 + i)
+                  for i in range(n - 1)]
+        self.sticks[sid] = dict(objs=objs, joints=joints, k=k, M=M, length=length, width=width)
+        return sid
+
+    def stick_parts(self, sid):
+        """막대가 부러진 뒤의 토막들: 이어진 마디 물체 목록의 목록."""
+        st = self.sticks[sid]; parts = [[st['objs'][0]]]
+        for i, h in enumerate(st['joints']):
+            if self.core.constraint_alive(h): parts[-1].append(st['objs'][i + 1])
+            else: parts.append([st['objs'][i + 1]])
+        return parts
+
+    def grain_world(self, obj):
+        """결 방향(세계). 결이 없는 물체는 None."""
+        g = self.objects[obj].get('grain')
+        if g is None: return None
+        R, _ = self.body_frame(obj); return R @ g
 
     def body_frame(self, obj):
         from ..o_optics.scene import quat_mat
@@ -309,7 +351,7 @@ class World:
         self.core.set_velocity(b, (v + np.cross(wv, R @ com + x - c0)).astype(np.float32), wv.astype(np.float32))
         out = [obj]
         for V1, F1, (m1, com1, _) in meshes[1:]:
-            k = self.add_object(o['material'], 'hull', V1, X[:3], X[3:7], fund_from=dust)
+            k = self.add_object(o['material'], 'hull', V1, X[:3], X[3:7], fund_from=dust, grain=o.get('grain'))   # 조각은 부모 몸체 좌표로 만든다: 결을 그대로 잇는다
             self.core.set_velocity(self.objects[k]['body'], (v + np.cross(wv, R @ com1 + x - c0)).astype(np.float32), wv.astype(np.float32))
             for f in self.split_hooks: f(obj, k)
             out.append(k)
@@ -359,6 +401,7 @@ class World:
         if self.agents: self.acoustics.step(self.clock.tick, self.voice_in, np.concatenate(imp) if imp else ())
         self.voice_in = None
         self.t_mod['sound'] = self.t_mod.get('sound', 0.0) + time.perf_counter() - t0
+        self.core.clear_push()                                           # 시험 하중(push)은 이 제어 틱 동안만
         if self.bindings: self._watch_bindings()
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
@@ -376,7 +419,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, acoustics=self.acoustics.state(), water=self.water.state())
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, acoustics=self.acoustics.state(), water=self.water.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -390,7 +433,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water

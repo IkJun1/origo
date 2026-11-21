@@ -22,7 +22,7 @@ def lashed(**kw):
 
 
 def push(sc, F, seconds):
-    """날을 −x(자루·손 쪽)로 F(N)만큼 민다(물리 스텝마다 힘, 날 가운데에). 손이 자루를 쥐고 버틴다: 힘이 묶음을 지난다."""
+    """날을 −x(자루 쪽)로 F(N)만큼 민다(물리 스텝마다 힘, 날 가운데에). 자루가 정적이라 힘이 모두 묶음을 지난다."""
     w = sc['world']; b = w.objects[sc['blade']]['body']; p = sc['puppet']
     for _ in range(int(round(seconds / 0.01))):
         x = w.mesh_world(sc['blade'])[0].mean(0)                         # 날 가운데(몸체 원점은 날에서 멀다)
@@ -37,10 +37,10 @@ def hold_tool(sc, rec):
 
 @pytest.mark.parametrize('cord, turns, pull, mode', [((0.003, 0.16), 3, 30.0, 'loosen'), ((0.002, 0.16), 1, 100.0, 'break')])   # 두 경우 모두 1.5배가 쥐기 상한(300 N) 밑
 def test_s05_binding_limit_and_release_mode(cord, turns, pull, mode):
-    sc, rec = lashed(cord=cord, pull=pull, turns=turns); w = sc['world']; g = w.bindings[rec['binding']]
+    sc, rec = lashed(cord=cord, pull=pull, turns=turns, static_handle=True); w = sc['world']; g = w.bindings[rec['binding']]   # 손 쥐기 상한(300 N)과 섞이지 않게
     A = cord[0] ** 2; sig = materials.get('fiber')['tensile_strength']
     assert abs(g['F'] / min(2 * turns * sig * A, 2 * turns * pull) - 1) <= 1e-3 and g['mode'] == mode     # 끈 단면은 장부 부피 / 길이
-    hold_tool(sc, rec); n_fiber = sum(v['material'] == 'fiber' for v in w.objects.values() if v['body'] is not None); m0 = w.ledger.total()
+    n_fiber = sum(v['material'] == 'fiber' for v in w.objects.values() if v['body'] is not None); m0 = w.ledger.total()
     push(sc, 0.7 * g['F'], 1.0); assert w.binding_alive(rec['binding'])
     push(sc, 1.5 * g['F'], 0.5); assert not w.binding_alive(rec['binding'])
     step(sc, sc['puppet'].wait(0.5))

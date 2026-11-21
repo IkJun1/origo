@@ -46,7 +46,7 @@ struct BodySpec {
 	double pos[3] = {0, 0, 0}; float rot[4] = {1, 0, 0, 0}; // 만들 때 자세(w x y z). 저장 때 현재 자세로 갱신
 };
 // 구속 표의 한 행. 설정은 몸체 질량 중심 좌표로 바꿔 둔다(복원 때 같은 구속이 된다)
-enum CKind : int { C_FIXED = 0, C_POINT = 1, C_HINGE = 2, C_BASE = 3 };
+enum CKind : int { C_FIXED = 0, C_POINT = 1, C_HINGE = 2, C_BASE = 3, C_ELASTIC = 4 };   // ELASTIC: 이동 고정 + 회전 스프링(휘는 막대 마디, S01)
 struct ConSpec {
 	int kind = 0; uint32 a = 0, b = 0; std::vector<float> p; bool alive = true;
 	float fmax = 0, tmax = 0; int agent = -1, hand = -1;   // 쥐기: 유지 상한(창 평균), 누구의 손
@@ -108,7 +108,7 @@ struct World {
 	std::map<uint64, PairState> pairs;                      // 열쇠 = (작은 인덱스 << 32) | 큰 인덱스
 	std::vector<double> fwork; std::vector<uint32> fwork_ids; // 몸체 인덱스별 마찰 일 누적(다음 advance가 비움)
 	std::vector<uint8> motion_ix; std::vector<float> rolling_ix; std::vector<int> agent_ix, part_ix;   // 훅이 쓰는 인덱스별 표(지도 검색을 피한다)
-	std::vector<std::pair<uint32, std::array<float, 6>>> push_force;   // 다음 advance 동안 스텝마다 거는 힘(힘 3, 점 3): 시험 하중
+	std::vector<std::pair<uint32, std::array<float, 6>>> push_force;   // clear_push까지 스텝마다 거는 힘(힘 3, 점 3): 시험 하중. World.control_tick이 제어 틱 끝에 비운다(한 제어 틱에 advance가 여러 번일 수 있다)
 	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
 	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도) 합

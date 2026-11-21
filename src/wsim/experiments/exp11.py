@@ -15,8 +15,8 @@ HANDLE_AT = np.array([0.40, -0.25]); HANDLE = (0.22, 0.024, 0.024)
 CORD_AT = np.array([0.44, -0.38])
 
 
-def build(seed=0, threads=4, turns=3, pull=30.0, cord=(0.003, 0.16)):
-    """cord: (굵기, 길이) m."""
+def build(seed=0, threads=4, turns=3, pull=30.0, cord=(0.003, 0.16), static_handle=False):
+    """cord: (굵기, 길이) m. static_handle: 자루를 움직이지 않게(묶음 강도 시험: 하중이 모두 묶음을 지난다)."""
     w = World(seed=seed, threads=threads, air=dict(half=8.0, height=6.0)); k = w.add_agent(*exp01.HOME)
     x0, x1, y0, y1 = BENCH
     w.add_object('granite', 'box', [(x1 - x0) / 2, (y1 - y0) / 2, TOP / 2], [(x0 + x1) / 2, (y0 + y1) / 2, TOP / 2], static=True)
@@ -27,7 +27,7 @@ def build(seed=0, threads=4, turns=3, pull=30.0, cord=(0.003, 0.16)):
     plank = w.add_object('wood', 'hull', prism((SX, SY), (SX, SY), SH), [*STICK_AT, TOP + 0.0005])
     w.add_object('granite', 'box', list(STOP_HALF), [*STOP_AT, TOP + STOP_HALF[2]], static=True)   # 멈춤 돌(과하중 시험)
     L, Wd, Hh = HANDLE
-    handle = w.add_object('wood', 'hull', prism((L, Wd), (L, Wd), Hh), [*HANDLE_AT, TOP + 0.0005])
+    handle = w.add_object('wood', 'hull', prism((L, Wd), (L, Wd), Hh), [*HANDLE_AT, TOP + 0.0005], static=static_handle)
     xe = HANDLE_AT[0] + L / 2 + 0.02; xb = xe - 0.055; z = TOP + 0.0005 + Hh + 0.0005          # 날: 자루 끝에서 2 cm 내밀고 3.5 cm 겹친다(무게 중심이 자루 위)
     yc = HANDLE_AT[1]; P = np.array([[xb, yc + y, zz] for y in (-0.02, 0.02) for zz in (z, z + 0.007)] + [[xe, yc + y, z + 0.002] for y in (-0.02, 0.02)])
     blade = w.add_object('flint', 'hull', P - [xe, HANDLE_AT[1], 0], [xe, HANDLE_AT[1], 0], sleep_allowed=False)

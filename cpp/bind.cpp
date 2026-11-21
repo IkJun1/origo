@@ -140,7 +140,7 @@ struct PyWorld {
 		}
 		return o;
 	}
-	void push(uint32 id, F32 F, F64 P) { w->push_force.push_back({id, {F.at(0), F.at(1), F.at(2), float(P.at(0)), float(P.at(1)), float(P.at(2))}}); }   // 다음 advance의 스텝마다 힘(시험 하중)
+	void push(uint32 id, F32 F, F64 P) { w->push_force.push_back({id, {F.at(0), F.at(1), F.at(2), float(P.at(0)), float(P.at(1)), float(P.at(2))}}); }   // clear_push까지 스텝마다 힘(시험 하중)
 	void set_temps(U32 ids, F32 T) { for (py::ssize_t i = 0; i < ids.size(); ++i) w->temp_ix[BodyID(ids.data()[i]).GetIndex()] = T.data()[i]; }
 	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
@@ -178,6 +178,8 @@ PYBIND11_MODULE(_core, m) {
 		.def("remove_constraint", [](PyWorld &s, int h) { s.w->remove_constraint(h); })
 		.def("bind", [](PyWorld &s, uint32 a, uint32 b, F64 point, float fmax, float tmax, int group) {   // 감기 결합: 상한 있는 고정 구속(묶음 번호)
 			int h = s.w->add_constraint(C_FIXED, a, b, {float(point.at(0)), float(point.at(1)), float(point.at(2))}, fmax, tmax); s.w->cons[h].bind = group; return h; })
+		.def("elastic", [](PyWorld &s, uint32 a, uint32 b, F64 point, F64 axis, float k, float c, float fmax, float tmax, int group) {   // 휘는 막대 마디: 축(막대 방향) 둘레 비틀림은 고정, 굽힘 두 축은 회전 스프링, 상한(30 ms 창)을 넘으면 부러진다
+			int h = s.w->add_constraint(C_ELASTIC, a, b, {float(point.at(0)), float(point.at(1)), float(point.at(2)), k, c, float(axis.at(0)), float(axis.at(1)), float(axis.at(2))}, fmax, tmax); s.w->cons[h].bind = group; return h; })
 		.def("constraint_alive", [](PyWorld &s, int h) { return s.w->cons.at(h).alive; })
 		.def("add_agent", &PyWorld::add_agent).def("set_commands", &PyWorld::set_commands)
 		.def("set_vmax", [](PyWorld &s, int k, float v) { s.w->agents.at(k).vmax = v; })
@@ -185,7 +187,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("push", &PyWorld::push).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("push", &PyWorld::push).def("clear_push", [](PyWorld &s) { s.w->push_force.clear(); }).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();

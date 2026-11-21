@@ -29,7 +29,6 @@ void World::advance(int n) {
 		t_jolt += t2 - t1; t_hook += (t1 - t0) + (now() - t2);
 	}
 	for (auto &kv : pairs) if (kv.second.adv_steps) emit_pair(kv.second);
-	push_force.clear();
 }
 
 // 충돌 사건(S02 입력): 시작 틱, 낸 틱, 몸체 a b, 시작 스텝의 점·법선·접근 속도, 10 ms 창(그 전에 끝나면 끝까지)의 법선 충격량, 첫 스텝 직전 상대 속도 v_b − v_a,
@@ -216,8 +215,9 @@ void World::hook() {
 	// 묶음(감기 결합, 3.7절): 같은 창 평균의 힘·토크가 상한을 넘으면 그 묶음의 구속을 모두 푼다
 	for (size_t i = 0; i < cons.size(); ++i) {
 		ConSpec &c = cons[i]; if (!c.alive || c.bind < 0 || c.fmax <= 0) continue;
-		auto *fc = static_cast<FixedConstraint *>(c.c.GetPtr());
-		Vec3 lp = fc->GetTotalLambdaPosition(), lr = fc->GetTotalLambdaRotation();
+		Vec3 lp, lr;
+		if (c.kind == C_ELASTIC) { auto *six = static_cast<SixDOFConstraint *>(c.c.GetPtr()); lp = six->GetTotalLambdaPosition(); lr = six->GetTotalLambdaMotorRotation(); }   // 휨 모멘트 = 스프링 토크
+		else { auto *fc = static_cast<FixedConstraint *>(c.c.GetPtr()); lp = fc->GetTotalLambdaPosition(); lr = fc->GetTotalLambdaRotation(); }
 		c.win.push_back({lp.GetX(), lp.GetY(), lp.GetZ(), lr.GetX(), lr.GetY(), lr.GetZ()}); if (c.win.size() > W) c.win.pop_front();
 		Vec3 sp = Vec3::sZero(), sr = Vec3::sZero(); for (auto &e : c.win) { sp += Vec3(e[0], e[1], e[2]); sr += Vec3(e[3], e[4], e[5]); }
 		float span = float(W) * dt;

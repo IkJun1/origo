@@ -12,7 +12,7 @@ from . import exp01
 from .exp01 import step, TOP, STICK_AT
 
 SUPPORT = np.array([0.44, -0.25]); SUP_H = 0.08; SUP_HALF = (0.05, 0.03)
-LIGHT_AT, HEAVY_AT, CORD_AT, LAY_AT = np.array([0.32, -0.40]), np.array([0.42, -0.08]), np.array([0.44, -0.38]), np.array([0.40, 0.06])
+LIGHT_AT, HEAVY_AT, CORD_AT, LAY_AT = np.array([0.32, -0.40]), np.array([0.42, -0.08]), np.array([0.44, -0.38]), np.array([0.50, 0.03])
 
 
 def build(seed=0, threads=4, turns=2, pull=20.0):
@@ -140,13 +140,15 @@ def script(sc, rec, lash_it=True):
     x, q, _ = p.hand_pose(0); yield from p.goto(0, x + [0, 0, 0.06], q=q, T=0.5)
     V, _ = w.mesh_world(top); x, _, _ = p.hand_pose(0); low = V[:, 2].min()
     yield from p.goto(0, [LAY_AT[0], LAY_AT[1], x[2] + 0.02], q=q, T=1.0)   # 빈 자리로 옮겨
+    V, _ = w.mesh_world(top); x, q, _ = p.hand_pose(0)
+    yield from p.goto(0, x - [0, 0, V[:, 2].min() - TOP - 0.03], q=q, T=0.6)   # 밑을 3 cm 위까지 내리고
+    q1 = qmul(axis_angle([0, 1, 0], -np.pi / 2), q); x, _, _ = p.hand_pose(0)
+    yield from p.goto(0, x, q=q1, T=1.2)                           # 쥔 채 손을 돌려 토막을 눕힌다(밑끝이 위로 돌아 작업대에 닿지 않는다)
     V, _ = w.mesh_world(top); x, _, _ = p.hand_pose(0)
-    yield from p.goto(0, x - [0, 0, V[:, 2].min() - TOP - 0.01], q=q, T=0.6)   # 밑을 1 cm 위까지 내리고
-    x, _, _ = p.hand_pose(0)
-    for i in range(8):                                             # +x로 밀며 놓아 작업대 안쪽(+x)으로 넘어뜨린다
-        p.set_hand(0, x + [0.06 * (i + 1) / 8, 0, 0.0], [0.75, 0, 0], q); yield
-    p.release(0); yield from p.wait(1.5)                           # 넘어져 눕는다
-    x, q, _ = p.hand_pose(0); yield from p.goto(0, x + [-0.05, 0.05, 0.1], q=q, T=0.5)
+    yield from p.goto(0, x - [0, 0, V[:, 2].min() - TOP - 0.01], q=q1, T=0.6)   # 누운 토막을 1 cm 위까지 내려
+    p.release(0); x, q, _ = p.hand_pose(0); yield from p.goto(0, x + [0, 0, 0.10], q=q, T=0.4)   # 놓고 손을 곧게 든다
+    yield from p.wait(1.0)
+    x, q, _ = p.hand_pose(0); yield from p.goto(0, x + [-0.05, 0.05, 0.0], q=q, T=0.5)
     V, _ = w.mesh_world(top); spot, _ = exp01.stand_for(V.mean(0)[:2])
     yield from exp01.route(p, spot)
     yield from exp01.pick(sc, rec, top)

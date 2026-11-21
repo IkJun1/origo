@@ -8,7 +8,11 @@
   막힌다). 한 충돌에서는 균열이 가장 깊이 들어가는 물체 하나만 깨진다. 에너지가 클수록 조각이 크다.
   shortcut: 균열은 평면 하나다(실제 조개껍질 모양 균열은 옆으로 좁다). 곧은 모서리를 치면 모서리 전체 길이로 뻗는다. 조각 모양이 감각으로
   틀려 보이면 원뿔 균열 + 볼록 분해로 바꾼다.
-- 결과는 물성(Y, ν, G_c)·형상·충돌에서만 나온다. 재료 이름으로 갈리지 않는다."""
+- 결과는 물성(Y, ν, G_c)·형상·충돌에서만 나온다. 재료 이름으로 갈리지 않는다.
+- 결이 있는 재료(물성 split_energy, 물체 grain)는 쐐기 쪼개기다(S01 축약 '나무 결은 방향별 강도', EXP02): 날이 있는 도구(δ0 단면 폭 ≤ WEDGE_W)가
+  치면 균열 평면은 날과 타격 방향을 품고, 결과 거의 나란하면 결을 따라 돈다. 파괴 에너지 G = G_결 + (G_끊음 − G_결)·(평면 법선·결)².
+  균열 넓이 η_s·E_i / G는 같은 평면에 쌓이고(타격마다 깊어진다), 쌓인 넓이가 그 평면의 단면에 닿으면 둘로 갈라진다. 무딘 도구는 쪼개지 못한다.
+  shortcut: 덜 갈라진 균열은 형상에 없다(보이지 않는다). 결은 곧다(옹이·뒤틀림 없음)."""
 import math
 import numpy as np
 from .section import basis, section, edges, surface_along
@@ -17,10 +21,14 @@ from ..o_optics.scene import quat_mat
 ETA = 0.015                  # 충돌 에너지 중 균열 표면으로 가는 비율(모델 계수, 어림·미검증: 손 타격 2~3 m/s에서 조각 2~5 cm가 되는 값)
 GAMMA = math.radians(22.0)   # Hertz 원뿔 균열이 표면과 이루는 각(유리 원뿔 끼인각 136°에서, 사전 지식)
 A_FLOOR = 2e-4               # 이보다 작은 균열(조각 약 2 cm 미만)은 보이는 결과가 없다(미세 손상, D9와 같은 크기)
+ETA_SPLIT = 0.3              # 쐐기 타격 에너지 중 결을 따른 균열로 가는 비율(어림·미검증: 1 kg 돌도끼 6~9 m/s 한두 번에 지름 10 cm 통나무 끝이 갈라지는 값)
+WEDGE_W = 2e-3               # 도구가 δ0 깊이에서 이 폭 이하면 날(쐐기)이다(30° 쐐기 0.3 mm, 반지름 3 cm 둥근 돌 약 11 mm)
+KEEP_SPLIT = 0.02             # 새 타격이 기존 균열 평면에서 이 거리(벌어진 균열 입구로 쐐기가 미끄러져 드는 폭: 등 두께 3.5 cm 쐐기의 절반 남짓, 어림·미검증) 안이면 날 방향과 상관없이 그 균열을 넓힌다(쐐기가 열린 틈으로 들어간다)
 
 
 def compliance(mat):
-    return (1 - mat.get('poisson', 0.3) ** 2) / mat['youngs']
+    """Hertz 접촉에서 물체가 저장하는 몫의 유연도. 국소 접촉 강성(contact_modulus: 나무는 결 직각·눌림)이 있으면 그것."""
+    return (1 - mat.get('poisson', 0.3) ** 2) / mat.get('contact_modulus', mat['youngs'])
 
 
 def tilt_dirs(V, p, n_in, d):
@@ -57,8 +65,41 @@ class Fracture:
     def __init__(self, world):
         self.w = world; self.log = []          # (틱, 물체, E_i, A_req, δ, 결과 물체 목록)
 
-    def state(self): return None
-    def load(self, s): pass
+        self.cracks = {}                      # 물체 -> (몸체 좌표 평면 법선 m, c, 쌓인 넓이 m²)
+
+    def state(self): return {k: (v[0].copy(), v[1], v[2]) for k, v in self.cracks.items()}
+    def load(self, s): self.cracks = {k: (v[0].copy(), v[1], v[2]) for k, v in (s or {}).items()}
+
+    def wedge(self, obj, tool_body, X0t, Ei, mat, n_in, p, X0):
+        """쐐기 쪼개기(모듈 설명). 다루었으면 True(결이 있는 물체는 원뿔 균열로 가지 않는다)."""
+        w = self.w; to = w.body_obj.get(tool_body)
+        if to is None or 'V' not in w.geom.get(to): return True
+        gt = w.geom.get(to); Et = gt.get('E')
+        if Et is None: Et = gt['E'] = edges(gt['F'])
+        Rt = quat_mat(np.asarray(X0t[3:7])[None])[0]; Vt = gt['V'] @ Rt.T + X0t[:3]
+        from .cutting import tool_contact
+        A, e0, L, W = tool_contact(Vt, Et, n_in)
+        if A <= 0 or W > WEDGE_W: return True                             # 무딘 도구: 결을 벌리지 못한다
+        R0 = quat_mat(np.asarray(X0[3:7])[None])[0]
+        g = w.objects[obj]['grain']; pl = R0.T @ (p - X0[:3]); nl = R0.T @ n_in; el = R0.T @ e0
+        m = np.cross(el, nl); m /= np.linalg.norm(m) + 1e-300
+        c2 = float(m @ g) ** 2; G = mat['split_energy'] + (mat['fracture_energy'] - mat['split_energy']) * c2
+        if c2 < 0.5: m = m - (m @ g) * g; m /= np.linalg.norm(m)            # 결과 거의 나란한 균열은 결을 따라 돈다
+        A_add = ETA_SPLIT * Ei / G
+        if A_add < A_FLOOR: return True                                   # 톱질·가벼운 접촉의 작은 충돌은 균열을 열지 않는다(쌓이지도 않는다)
+        gg = w.geom.get(obj); Eo = gg.get('E')
+        if Eo is None: Eo = gg['E'] = edges(gg['F'])
+        cr = self.cracks.get(obj)
+        if cr is not None and abs(cr[0] @ pl - cr[1]) < KEEP_SPLIT: m, c, acc = cr[0], cr[1], cr[2] + A_add
+        else: c, acc = float(m @ pl), A_add
+        full = section(gg['V'], Eo, m, c)[0]
+        self.log.append((w.clock.tick, obj, Ei, A_add, acc, full))
+        if full <= 0: return True
+        if acc < full: self.cracks[obj] = (m, c, acc); return True
+        self.cracks.pop(obj, None)
+        R, x = w.body_frame(obj); mw = R @ m
+        w.split_object(obj, mw, float(mw @ (R @ (m * c) + x)))
+        return True
 
     def consume(self, rows):
         w = self.w
@@ -75,6 +116,9 @@ class Fracture:
             for bid, mat, share, n_in, d, X0 in ((a, ma, ca / (ca + cb), -n, vrel, r[16:23]), (b, mb, cb / (ca + cb), n, -vrel, r[23:30])):
                 obj = w.body_obj.get(bid)
                 if obj is None or 'fracture_energy' not in mat or w.objects[obj].get('static') or 'V' not in w.geom.get(obj): continue
+                if 'split_energy' in mat and w.objects[obj].get('grain') is not None:          # 결이 있는 재료: 쐐기 쪼개기
+                    other = b if bid == a else a; Xo = r[23:30] if bid == a else r[16:23]
+                    self.wedge(obj, other, Xo, E * share, mat, n_in, p, X0); continue
                 A_req = ETA * E * share / mat['fracture_energy']
                 if A_req < A_FLOOR or np.linalg.norm(d) == 0: continue
                 g = w.geom.get(obj); Ed = g.get('E')
