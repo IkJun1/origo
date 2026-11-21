@@ -14,7 +14,7 @@ def red_mask(img):
 def frame(r, n=4):
     for _ in range(n): r.control_tick()
     r.run(0.0)                                                 # 마지막 프레임 렌더까지 기다린다
-    return r.bus.img[0].copy()
+    return r.bus.latest(0).copy()
 
 
 def test_render_left_right_shape_change_and_E():
@@ -32,7 +32,7 @@ def test_render_left_right_shape_change_and_E():
         img2 = frame(r, 8); m2 = red_mask(img2)
         assert 0 < m2.sum() < 0.8 * m.sum()                                  # 형상이 바뀐 뒤 영상도 바뀐다
         assert r.bus.ctr[E_CHECKED] >= 4 and r.bus.ctr[E_BAD] == 0          # 16 제어 틱 = 프레임 5장
-        assert r.bus.ctr[RENDERED] == r.bus.ctr[WRITTEN] and r.bus.img_tick[0] == r.bus.ctr[WRITTEN]
+        assert r.bus.ctr[RENDERED] == r.bus.ctr[WRITTEN] and r.bus.img_tick[:, 0].max() == r.bus.ctr[WRITTEN]
     finally:
         r.close()
 

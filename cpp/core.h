@@ -42,7 +42,7 @@ struct BodySpec {
 	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...) compound(r, 부품 수, [점 수, 점...]...: 볼록 부품 여럿, 용기)
 	int motion = 2; int layer = L::MOVING; float friction = 0.5f, restitution = 0.0f, rolling = 0.0f;
 	float mass = 0; std::array<float, 9> inertia{};          // 질량 중심 기준 관성(외부에서 계산해 덮어씀, A1)
-	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0;   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체
+	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0, bind = 0;   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체. bind: 감기 묶음 번호(같은 묶음끼리 부딪치지 않는다, 쥐어도 유지)
 	double pos[3] = {0, 0, 0}; float rot[4] = {1, 0, 0, 0}; // 만들 때 자세(w x y z). 저장 때 현재 자세로 갱신
 };
 // 구속 표의 한 행. 설정은 몸체 질량 중심 좌표로 바꿔 둔다(복원 때 같은 구속이 된다)
@@ -78,11 +78,16 @@ struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는�
 // 개체 몸(sub 0)은 같은 개체의 몸·쥔 물체와 부딪치지 않는다(3.5절). 같은 개체가 두 손에 쥔 물체끼리는 부딪친다(몸돌 치기)
 struct AgentGroupFilter : public GroupFilter {
 	bool CanCollide(const CollisionGroup &a, const CollisionGroup &b) const override {
-		return a.GetGroupID() == CollisionGroup::cInvalidGroup || a.GetGroupID() != b.GetGroupID() || (a.GetSubGroupID() != 0 && b.GetSubGroupID() != 0); }
+		// 부분 무리 번호 = 묶음 번호 << 2 | 쥠(0 몸, 1 쥔 물체). 같은 묶음은 부딪치지 않고, 그 밖은 개체 무리 규칙(A27)
+		uint32 sa = a.GetSubGroupID(), sb = b.GetSubGroupID();
+		if ((sa >> 2) != 0 && (sa >> 2) == (sb >> 2)) return false;
+		return a.GetGroupID() == CollisionGroup::cInvalidGroup || b.GetGroupID() == CollisionGroup::cInvalidGroup || a.GetGroupID() != b.GetGroupID() || ((sa & 3) != 0 && (sb & 3) != 0); }
 };
 struct World {
 	Ref<AgentGroupFilter> group_filter;   // init_jolt 뒤에 만든다(Jolt 할당자)
 	void set_group(uint32 id, int g, int sub = 0);
+	CollisionGroup make_group(const BodySpec &s) const;
+	void group_bound(uint32 id, int g, int sub);   // 그 몸체와 같은 감기 묶음 전부에 개체 무리를 준다(쥔 도구에 묶인 날이 몸과 부딪치지 않게)
 	struct BPLI : public BroadPhaseLayerInterface {
 		uint GetNumBroadPhaseLayers() const override { return 2; }
 		BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer l) const override { return BroadPhaseLayer(l == L::STATIC ? 0 : 1); }
@@ -103,6 +108,7 @@ struct World {
 	std::map<uint64, PairState> pairs;                      // 열쇠 = (작은 인덱스 << 32) | 큰 인덱스
 	std::vector<double> fwork; std::vector<uint32> fwork_ids; // 몸체 인덱스별 마찰 일 누적(다음 advance가 비움)
 	std::vector<uint8> motion_ix; std::vector<float> rolling_ix; std::vector<int> agent_ix, part_ix;   // 훅이 쓰는 인덱스별 표(지도 검색을 피한다)
+	std::vector<std::pair<uint32, std::array<float, 6>>> push_force;   // 다음 advance 동안 스텝마다 거는 힘(힘 3, 점 3): 시험 하중
 	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
 	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도) 합
@@ -130,6 +136,7 @@ struct World {
 	void grip(int agent, int hand);
 	void release(int agent, int hand, int reason);
 	void held_inertia(uint32 id, bool on);
+	void held_inertia_bound(uint32 id, bool on);   // 같은 감기 묶음 전부(쥔 도구에 묶인 가벼운 날·끈, A36)
 	// 진행
 	void advance(int n);
 	void actuate();

@@ -54,7 +54,7 @@ class Runner:
         self.prev = np.zeros(0, np.uint32); self.first_frame = True
         self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
         self.S = np.zeros(n, contract.SENSE)
-        self.rejected = 0; self.frame_tick = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
+        self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
             p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); self.procs.append(p); self.rconn = a
@@ -116,7 +116,7 @@ class Runner:
         self.w.core.poses_into(ids, P, R, A)
         self.w.check_state((P,))                     # 정지 규칙: 프레임마다
         sl = slot(ids); self.bus.pose[sl] = P; self.bus.rev[sl] = R; self.bus.active[sl] = A
-        self.bus.ctr[WRITTEN] = tick; self.frame_tick = tick
+        self.bus.ctr[WRITTEN] = tick; self.prev_frame = self.frame_tick; self.frame_tick = tick
         self.t.add('frame_export', time.perf_counter() - t1)
 
     def observer_commands(self):
@@ -143,7 +143,7 @@ class Runner:
         periodic = self.w.periodic
         self.w = World.restore(blob, self.w.threads); self.w.periodic = periodic; self.w.on_frame.append(self._frame)
         if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
-        self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True
+        self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True; self.frame_tick = self.prev_frame = -1   # 새 시간선: 앞 프레임이 없다
         # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다
         if self.queue: self._wait_b(self.queue[-1][0])
         self.queue.clear()
@@ -163,7 +163,7 @@ class Runner:
                 time.sleep(0)
             w.acoustics.out = self.bus.audio[(need // 5) % 2].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
         if self.b_procs:
-            self.bus.sense[self.seq % RING] = contract.build_senses(w, k, max(self.frame_tick, 0), self.S)
+            self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
             self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)

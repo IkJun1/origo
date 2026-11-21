@@ -13,9 +13,10 @@ def main(k, bus_args, wait_image=True, corrupt_every=0, voice=False):
     while not bus.ctr[STOP]:
         if bus.ctr[SENSE_SEQ] < seq: time.sleep(1e-4); continue
         s = bus.sense[seq % RING, k].copy()
-        if wait_image:                              # 결정론: S_k가 가리키는 프레임 영상이 올 때까지 기다린다
-            while bus.img_tick[k] < s['frame_tick'] and not bus.ctr[STOP]: time.sleep(0)
-            img = bus.img[k].copy()                 # 영상을 실제로 읽는다(대용 B는 쓰지 않는다)
+        if wait_image and s['frame_tick'] >= 0:     # 결정론: S_k가 가리키는 프레임 영상이 올 때까지 기다린다(−1 = 아직 영상 없음)
+            sl = bus.img_slot(s['frame_tick'])
+            while bus.img_tick[sl, k] != s['frame_tick'] and not bus.ctr[STOP]: time.sleep(0)
+            img = bus.img[sl, k].copy()             # 그 프레임의 영상을 읽는다(대용 B는 쓰지 않는다)
         row, grips = scripted.command(k, float(s['tick']) * DT)
         if corrupt_every and (int(s['tick']) // 5) % corrupt_every == corrupt_every - 1: row = row.copy(); row[3] = np.nan
         v = None

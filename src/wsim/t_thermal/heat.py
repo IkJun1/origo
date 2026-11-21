@@ -25,11 +25,13 @@ def grid(L):
     return h, dist
 
 
-def solve(T, h, dist, k, rc, q, dt):
-    """암시적 오일러 한 걸음(넓이당). T (n, N), 칸 두께 h, 칸 중심 거리 dist (n, N−1), k, ρc (n), 겉 열흐름 q (n) W/m²."""
+def solve(T, h, dist, k, rc, q, dt, hs=None, Tinf=None):
+    """암시적 오일러 한 걸음(넓이당). T (n, N), 칸 두께 h, 칸 중심 거리 dist (n, N−1), k, ρc (n), 겉 열흐름 q (n) W/m².
+    hs, Tinf: 겉 칸의 열전달 계수(W/m²K)와 바깥 온도 — 겉 손실을 암시적으로 푼다(마찰 자리처럼 겉 열흐름이 크면 명시적 복사가 발산했다)."""
     C = rc[:, None] * h / dt; G = k[:, None] / dist
     a = np.zeros_like(T); b = C.copy(); c = np.zeros_like(T); d = C * T
     b[:, :-1] += G; b[:, 1:] += G; a[:, 1:] = -G; c[:, :-1] = -G; d[:, 0] += q
+    if hs is not None: b[:, 0] += hs; d[:, 0] += hs * Tinf
     n = T.shape[1]                                            # 묶음 토마스 풀이
     cp = np.zeros_like(T); dp = np.zeros_like(T)
     cp[:, 0] = c[:, 0] / b[:, 0]; dp[:, 0] = d[:, 0] / b[:, 0]
@@ -156,8 +158,8 @@ class Heat:
                 b.spot_idle += dt
         q_ext = np.array([(fluxes or {}).get(o, 0.0) for o in objs])
         Ts = np.array([b.T[0] for b in B])
-        q = q_ext + H_CONV * (T_air - Ts) + eps * SIGMA * (T_air ** 4 - Ts ** 4)
-        T = solve(np.stack([b.T for b in B]), h, dist, k, rc, q, dt)
+        hs = H_CONV + eps * SIGMA * (T_air ** 2 + Ts ** 2) * (T_air + Ts)     # 대류 + 선형화한 복사(암시적)
+        T = solve(np.stack([b.T for b in B]), h, dist, k, rc, q_ext, dt, hs, T_air)
         W = np.stack([b.water for b in B])
         T, W, evap = self._boil(T, W, h, rc, B)
         for i, b in enumerate(B): b.T = T[i]; b.water = W[i]
@@ -166,8 +168,8 @@ class Heat:
         if sp:
             Bs = [B[i] for i in sp]; Tsp = np.stack([b.spot_T for b in Bs])
             qf = np.array([b.friction / dt / b.spot_A + (spot_fluxes or {}).get(b.obj, 0.0) for b in Bs])
-            Ts0 = Tsp[:, 0]; qs = qf + q_ext[sp] + H_CONV * (T_air[sp] - Ts0) + eps[sp] * SIGMA * (T_air[sp] ** 4 - Ts0 ** 4)
-            Tsp = solve(Tsp, h[sp], dist[sp], k[sp], rc[sp], qs, dt)
+            Ts0 = Tsp[:, 0]; hs2 = H_CONV + eps[sp] * SIGMA * (T_air[sp] ** 2 + Ts0 ** 2) * (T_air[sp] + Ts0)
+            Tsp = solve(Tsp, h[sp], dist[sp], k[sp], rc[sp], qf + q_ext[sp], dt, hs2, T_air[sp])
             Wsp = np.stack([b.spot_water for b in Bs])
             Tsp, Wsp, ev2 = self._boil(Tsp, Wsp, h[sp], rc[sp], Bs, area=np.array([b.spot_A for b in Bs]))
             for j, b in enumerate(Bs):

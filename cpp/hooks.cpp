@@ -19,6 +19,7 @@ void World::advance(int n) {
 		for (auto &pt : pending_torque) { Body *b = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(pt.first)); if (b && b->IsActive()) b->AddTorque(pt.second); }
 		pending_torque.clear();
 		actuate(); apply_fluid();
+		for (auto &pf : push_force) bi().AddForce(BodyID(pf.first), Vec3(pf.second[0], pf.second[1], pf.second[2]), RVec3(pf.second[3], pf.second[4], pf.second[5]), EActivation::Activate);
 		ps->GetActiveBodies(EBodyType::RigidBody, act);
 		for (BodyID b : act) { const Body *x = ps->GetBodyLockInterfaceNoLock().TryGetBody(b); v_pre[b.GetIndex()] = x->GetLinearVelocity(); w_pre[b.GetIndex()] = x->GetAngularVelocity(); }
 		double t1 = now();
@@ -28,6 +29,7 @@ void World::advance(int n) {
 		t_jolt += t2 - t1; t_hook += (t1 - t0) + (now() - t2);
 	}
 	for (auto &kv : pairs) if (kv.second.adv_steps) emit_pair(kv.second);
+	push_force.clear();
 }
 
 // 충돌 사건(S02 입력): 시작 틱, 낸 틱, 몸체 a b, 시작 스텝의 점·법선·접근 속도, 10 ms 창(그 전에 끝나면 끝까지)의 법선 충격량, 첫 스텝 직전 상대 속도 v_b − v_a,

@@ -71,7 +71,7 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	Quat q(s.rot[1], s.rot[2], s.rot[3], s.rot[0]); if (!q.IsNormalized()) q = q.Normalized();   // 이미 단위면 그대로(되살린 몸체의 비트 유지)
 	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), q, EMotionType(s.motion), ObjectLayer(s.layer));
 	b.mFriction = s.friction; b.mRestitution = s.restitution; b.mLinearDamping = 0; b.mAngularDamping = 0;   // J-4
-	if (s.group >= 0) b.mCollisionGroup = CollisionGroup(group_filter, CollisionGroup::GroupID(s.group), CollisionGroup::SubGroupID(s.sub));
+	b.mCollisionGroup = make_group(s);
 	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
 	set_mass(s, b);
 	Body *body = with_id ? bi().CreateBodyWithID(BodyID(s.id), b) : bi().CreateBody(b);
@@ -196,7 +196,7 @@ void World::grip(int k, int h) {
 	RVec3 P = bi().GetCenterOfMassPosition(hand);
 	ag.grip[h] = add_constraint(C_FIXED, ag.hand[h], best, {float(P.GetX()), float(P.GetY()), float(P.GetZ())}, prm.grip_F, prm.grip_T);
 	ConSpec &c = cons[ag.grip[h]]; c.agent = k; c.hand = h;
-	set_group(best, k, 1); held_inertia(best, true);
+	group_bound(best, k, 1); held_inertia_bound(best, true);
 }
 
 // 쥔 물체의 관성 하한(위임 결정 A36): 손(관성 ~1e-3)과 아주 작은 조각(~1e-7)을 고정 구속으로 이으면 반복 풀이가 수렴하지 않아
@@ -209,9 +209,25 @@ void World::held_inertia(uint32 id, bool on) {
 	lk.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
 }
 
+void World::held_inertia_bound(uint32 id, bool on) {
+	int b = bodies.at(id).bind;
+	if (b == 0) { held_inertia(id, on); return; }
+	for (auto &kv : bodies) if (kv.second.bind == b) held_inertia(kv.first, on);
+}
+
+CollisionGroup World::make_group(const BodySpec &s) const {
+	if (s.group < 0 && s.bind == 0) return CollisionGroup();
+	return CollisionGroup(group_filter, s.group < 0 ? CollisionGroup::cInvalidGroup : CollisionGroup::GroupID(s.group), CollisionGroup::SubGroupID((uint32(s.bind) << 2) | uint32(s.sub)));
+}
+
+void World::group_bound(uint32 id, int g, int sub) {
+	int b = bodies.at(id).bind;
+	if (b == 0) { set_group(id, g, sub); return; }
+	for (auto &kv : bodies) if (kv.second.bind == b) set_group(kv.first, g, sub);
+}
+
 void World::set_group(uint32 id, int g, int sub) {
-	bodies.at(id).group = g; bodies.at(id).sub = sub;
-	bi().SetCollisionGroup(BodyID(id), g < 0 ? CollisionGroup() : CollisionGroup(group_filter, CollisionGroup::GroupID(g), CollisionGroup::SubGroupID(sub)));
+	BodySpec &s = bodies.at(id); s.group = g; s.sub = sub; bi().SetCollisionGroup(BodyID(id), make_group(s));
 }
 
 void World::release(int k, int h, int reason) {   // reason: 0 놓기 명령, 1 상한 초과, 2 물체 제거
@@ -221,5 +237,5 @@ void World::release(int k, int h, int reason) {   // reason: 0 놓기 명령, 1 
 	ps->GetBodyInterfaceNoLock().ActivateBody(BodyID(c.b));
 	remove_constraint(g); ag.grip[h] = -1;
 	bool still = false; for (int o = 0; o < 2; ++o) if (ag.grip[o] >= 0 && cons[ag.grip[o]].b == c.b) still = true;
-	if (!still) { set_group(c.b, -1); held_inertia(c.b, false); }
+	if (!still) { group_bound(c.b, -1, 0); held_inertia_bound(c.b, false); }
 }

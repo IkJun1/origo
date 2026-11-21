@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 3;
+static const uint32 FORMAT = 4;
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
@@ -34,7 +34,7 @@ std::string World::save() {
 		for (int k = 0; k < 3; ++k) s.pos[k] = p[k];
 		s.rot[0] = q.GetW(); s.rot[1] = q.GetX(); s.rot[2] = q.GetY(); s.rot[3] = q.GetZ();
 		o.put(s.id); o.put(s.kind); o.vec(s.p); o.put(s.motion); o.put(s.layer); o.put(s.friction); o.put(s.restitution); o.put(s.rolling);
-		o.put(s.mass); o.put(s.inertia); o.put(s.allow_sleep); o.put(s.linear_cast); o.put(s.rev); o.put(s.object); o.put(s.group); o.put(s.sub); o.put(s.pos); o.put(s.rot);
+		o.put(s.mass); o.put(s.inertia); o.put(s.allow_sleep); o.put(s.linear_cast); o.put(s.rev); o.put(s.object); o.put(s.group); o.put(s.sub); o.put(s.bind); o.put(s.pos); o.put(s.rot);
 	}
 	o.put(uint64(cons.size()));
 	for (auto &c : cons) {
@@ -61,7 +61,7 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	uint64 nb = in.get<uint64>();
 	for (uint64 i = 0; i < nb; ++i) {
 		BodySpec s; s.id = in.get<uint32>(); s.kind = in.get<int>(); s.p = in.vec<float>(); s.motion = in.get<int>(); s.layer = in.get<int>(); s.friction = in.get<float>(); s.restitution = in.get<float>(); s.rolling = in.get<float>();
-		s.mass = in.get<float>(); s.inertia = in.get<std::array<float, 9>>(); s.allow_sleep = in.get<bool>(); s.linear_cast = in.get<bool>(); s.rev = in.get<uint32>(); s.object = in.get<int64_t>(); s.group = in.get<int>(); s.sub = in.get<int>();
+		s.mass = in.get<float>(); s.inertia = in.get<std::array<float, 9>>(); s.allow_sleep = in.get<bool>(); s.linear_cast = in.get<bool>(); s.rev = in.get<uint32>(); s.object = in.get<int64_t>(); s.group = in.get<int>(); s.sub = in.get<int>(); s.bind = in.get<int>();
 		auto pos = in.get<std::array<double, 3>>(); auto rot = in.get<std::array<float, 4>>(); std::copy(pos.begin(), pos.end(), s.pos); std::copy(rot.begin(), rot.end(), s.rot);
 		uint32 rev = s.rev; w->add_body(s, EActivation::Activate, true); w->bodies[s.id].rev = rev;
 	}
@@ -72,7 +72,7 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	}
 	for (int h : in.vec<int>()) { auto &c = w->cons[h]; c.c = w->make_constraint(c); w->ps->AddConstraint(c.c); }
 	uint64 na = in.get<uint64>(); for (uint64 i = 0; i < na; ++i) w->add_agent(in.get<Agent>());
-	for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0) w->held_inertia(w->cons[a.grip[h]].b, true);   // RestoreState 전에(속도만 되살린다)
+	for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0) w->held_inertia_bound(w->cons[a.grip[h]].b, true);   // RestoreState 전에(속도만 되살린다)
 	uint64 np = in.get<uint64>();
 	for (uint64 i = 0; i < np; ++i) {
 		uint64 key = in.get<uint64>(); PairState s; s.start = in.get<int64_t>(); s.quiet = in.get<int>(); s.jn = in.get<double>(); s.jwin = in.get<double>(); s.work = in.get<double>(); s.slip = in.get<double>(); s.v0 = in.get<double>();

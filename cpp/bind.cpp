@@ -140,6 +140,7 @@ struct PyWorld {
 		}
 		return o;
 	}
+	void push(uint32 id, F32 F, F64 P) { w->push_force.push_back({id, {F.at(0), F.at(1), F.at(2), float(P.at(0)), float(P.at(1)), float(P.at(2))}}); }   // 다음 advance의 스텝마다 힘(시험 하중)
 	void set_temps(U32 ids, F32 T) { for (py::ssize_t i = 0; i < ids.size(); ++i) w->temp_ix[BodyID(ids.data()[i]).GetIndex()] = T.data()[i]; }
 	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
@@ -184,7 +185,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("push", &PyWorld::push).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();
@@ -194,7 +195,10 @@ PYBIND11_MODULE(_core, m) {
 			return py::make_tuple(1.0 / mp->GetInverseMass(), o, std::vector<float>{com.GetX(), com.GetY(), com.GetZ()}); })
 		.def("hand_forces", [](PyWorld &s) { py::array_t<float> o({py::ssize_t(s.w->agents.size()), py::ssize_t(2), py::ssize_t(3)}); for (size_t k = 0; k < s.w->agents.size(); ++k) std::copy(&s.w->agents[k].force[0][0], &s.w->agents[k].force[0][0] + 6, o.mutable_data() + k * 6); return o; })
 		.def("set_rev", [](PyWorld &s, uint32 id, uint32 rev) { s.w->bodies.at(id).rev = rev; })   // 얼렸다가 되살린 몸체가 같은 revision을 갖게
-		.def("set_group", [](PyWorld &s, uint32 id, int g) { s.w->set_group(id, g); })
+		.def("set_group", [](PyWorld &s, uint32 id, int g, int sub) { s.w->set_group(id, g, sub); }, py::arg("id"), py::arg("g"), py::arg("sub") = 0)
+		.def("group_bound", [](PyWorld &s, uint32 id, int g, int sub) { s.w->group_bound(id, g, sub); s.w->held_inertia_bound(id, g >= 0); })
+		.def("set_bind", [](PyWorld &s, uint32 id, int bind) { BodySpec &b = s.w->bodies.at(id); b.bind = bind; s.w->bi().SetCollisionGroup(BodyID(id), s.w->make_group(b)); })   // 감기 묶음(0 = 없음)
+		.def("set_pose", [](PyWorld &s, uint32 id, F64 x, F32 q) { s.w->bi().SetPositionAndRotation(BodyID(id), RVec3(x.at(0), x.at(1), x.at(2)), Quat(q.at(1), q.at(2), q.at(3), q.at(0)).Normalized(), EActivation::Activate); })
 		.def("is_active", [](PyWorld &s, uint32 id) { return s.w->bi().IsActive(BodyID(id)); })
 		.def("deactivate", [](PyWorld &s, uint32 id) { s.w->bi().DeactivateBody(BodyID(id)); })
 		.def("optimize", [](PyWorld &s) { s.w->ps->OptimizeBroadPhase(); })

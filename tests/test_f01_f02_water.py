@@ -129,7 +129,7 @@ def test_water_is_visible_to_agent_eyes():
     r = Runner(w, render=True, sound=False, b_procs=False, fake=None)
     def water_px():
         for _ in range(8): r.control_tick()
-        r.run(0.0); img = r.bus.img[0].astype(int)
+        r.run(0.0); img = r.bus.latest(0).astype(int)
         return int((img[..., 2] - img[..., 0] > 20).sum())            # 물: 파랑이 빨강보다 뚜렷이 크다(흙은 빨강 쪽, 하늘은 회색)
     try:
         full = water_px()

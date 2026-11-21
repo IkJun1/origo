@@ -49,8 +49,9 @@ def main(bus_args, conn, e_every=0):
         rs.scene.update_render()
         for c in cams: c.take_picture()
         for k, c in enumerate(cams):
-            bus.img[k] = (c.get_picture('Color')[..., :3] * 255).astype(np.uint8)   # 값은 이미 [0, 1]
-            bus.img_tick[k] = tick
+            sl = bus.img_slot(tick)
+            bus.img[sl, k] = (c.get_picture('Color')[..., :3] * 255).astype(np.uint8)   # 값은 이미 [0, 1]
+            bus.img_tick[sl, k] = tick
         if e_every and frames % e_every == 0:                # E 검사: 렌더에 넣은 자세 = 물리가 쓴 자세(단정밀도 비트)
             bad = 0
             for s in np.nonzero(rs.free_)[0]:

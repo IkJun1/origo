@@ -252,16 +252,33 @@ class World:
             near.sort(); best = (0.0, near[0][1], near[1][1], P.copy())
         _, a, b, C = best; oa, ob = self.body_obj[a], self.body_obj[b]
         A = self.ledger[('object', co)] / mat['density'] / max_dim(self.geom.get(co)['V'])   # 끈 단면 = 부피 / 길이
-        F = min(2 * turns * mat['tensile_strength'] * A, 2 * turns * pull)                     # 가닥이 끊어지거나, 당겨 둔 힘을 넘으면 감긴 끈이 미끄러진다
+        Fs, Fp = 2 * turns * mat['tensile_strength'] * A, 2 * turns * pull; F = min(Fs, Fp)   # 가닥이 끊어지거나, 당겨 둔 힘을 넘으면 감긴 끈이 미끄러진다
         lever = min(0.05, 0.5 * min(max_dim(self.geom.get(oa)['V']), max_dim(self.geom.get(ob)['V'])))
         g = 1000 + len(self.bindings)
         if self.objects[oa].get('static'): a, b, oa, ob = b, a, ob, oa                 # 끈은 움직이는 쪽에 붙인다
         self.core.release(k, h)
         h1 = self.core.bind(a, b, C, F, F * lever, g); h2 = self.core.bind(a, cord, C, F, F * lever, g)
-        for x in (a, b, cord):
-            if not self.objects[self.body_obj[x]].get('static'): self.core.set_group(x, g)
-        self.bindings[g] = dict(bodies=(a, b), cord=cord, F=F, T=F * lever, cons=(h1, h2), turns=turns, pull=pull)
+        for x in (a, b, cord): self.core.set_bind(x, g)                  # 묶은 셋은 서로 부딪치지 않는다(쥐어도 유지, 코어 무리 필터)
+        for kk in range(len(self.agents)):                               # 묶을 때 이미 쥔 쪽이 있으면 묶음 전부가 그 개체의 쥔 무리로
+            for hh in (0, 1):
+                if int(self.core.gripped(kk, hh)) in (a, b): self.core.group_bound(int(self.core.gripped(kk, hh)), kk, 1)
+        self.bindings[g] = dict(bodies=(a, b), cord=cord, F=F, T=F * lever, cons=(h1, h2), turns=turns, pull=pull, mode='break' if Fs <= Fp else 'loosen', released=None)
         return g
+
+    def _watch_bindings(self):
+        """풀린 묶음(코어가 30 ms 창 상한으로 구속을 놓았다): 가닥 강도가 상한을 정했으면 끈이 끊어진다(가운데에서 두 토막),
+        당긴 힘이 정했으면 감긴 끈이 미끄러져 풀린다(끈은 그대로). 묶였던 셋은 다시 서로 부딪친다."""
+        for g, b in self.bindings.items():
+            if b.get('released', 0) is not None or self.binding_alive(g): continue
+            b['released'] = self.clock.tick; held = {int(self.core.gripped(k, h)) for k in range(len(self.agents)) for h in (0, 1)}
+            for x in (*b['bodies'], b['cord']):
+                if x in self.body_obj and self.objects[self.body_obj[x]]['body'] == x:
+                    self.core.set_bind(x, 0)
+                    if x not in held: self.core.set_group(x, -1)                   # 쥔 몸체만 쥔 개체 무리에 남는다
+            co = self.body_obj.get(b['cord'])
+            if b['mode'] == 'break' and co is not None and self.objects[co]['body'] is not None:
+                V, _ = self.mesh_world(co); c = V.mean(0); _, _, Vt = np.linalg.svd(V - c); ax = Vt[0]
+                b['pieces'] = self.split_object(co, ax, float(ax @ c))
 
     def binding_alive(self, g):
         return all(self.core.constraint_alive(c) for c in self.bindings[g]['cons'])
@@ -342,6 +359,7 @@ class World:
         if self.agents: self.acoustics.step(self.clock.tick, self.voice_in, np.concatenate(imp) if imp else ())
         self.voice_in = None
         self.t_mod['sound'] = self.t_mod.get('sound', 0.0) + time.perf_counter() - t0
+        if self.bindings: self._watch_bindings()
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
     def check_state(self, arrays=()):
