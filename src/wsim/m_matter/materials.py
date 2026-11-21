@@ -43,6 +43,11 @@ MATERIALS = {
     'skin': dict(density=1000.0, friction=0.8, restitution=0.0, rolling=0.0, color=(0.75, 0.57, 0.45),
                  youngs=1e6, poisson=0.45,
                  source='개체 몸(손·팔). 연조직 Y 0.1~10 MPa 어림(미검증). 몸 쪽 충돌 에너지 몫을 정하는 데만 쓴다'),
+    'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.52, 0.42, 0.32),
+                  youngs=1e6, poisson=0.45, cut_strength=2e6, cut_energy=5e5, k=0.45, c=3500.0, emissivity=0.95,
+                  blunt_lethal=4.0, vital_frac=0.35,
+                  source='동물 몸·사체(털가죽 + 살, 한 재료로, G03 EXP07). 연조직 Y 1 MPa 어림. 가죽 절삭 강도 약 2 MPa, 살을 자르는 에너지 '
+                         '약 1.5 kJ/m²를 홈 너비 3 mm로 나눈 5e5 J/m³(어림·미검증). 둔기 치사 에너지 4 J/kg, 급소 깊이 = 몸 두께의 0.35(어림·미검증)'),
 }
 SKIN = MATERIALS['skin']['color']
 

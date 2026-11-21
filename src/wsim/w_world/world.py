@@ -73,7 +73,8 @@ class World:
         from ..s_solids.cutting import Cutting
         self.fracture = Fracture(self); self.cutting = Cutting(self)
         from ..m_matter.marks import Marks
-        self.marks = Marks(self)
+        from ..g_ecology.animals import Animals
+        self.marks = Marks(self); self.animals = Animals(self)
         from ..t_thermal.heat import Heat
         from ..c_chem.fire import Fire
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
@@ -395,7 +396,9 @@ class World:
         # 사건 소비(2절 4): 깨짐·절단 → 형상 변경 → 조각 등록
         import time
         t0 = time.perf_counter(); imp = self.events['impact']; prs = self.events['pairs']
-        if imp: self.fracture.consume(np.concatenate(imp))
+        if imp:
+            I = np.concatenate(imp); self.fracture.consume(I)
+            if self.animals.a: self.animals.consume(I)
         if prs:
             P = np.concatenate(prs); self.cutting.consume(P, DT); self.marks.consume(P, DT)
             self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
@@ -405,6 +408,7 @@ class World:
         self.voice_in = None
         self.t_mod['sound'] = self.t_mod.get('sound', 0.0) + time.perf_counter() - t0
         self.core.clear_push()                                           # 시험 하중(push)은 이 제어 틱 동안만
+        if self.animals.a: self.animals.step(PERIODS['control'] * DT)   # 다음 제어 틱의 걷는 힘(push)을 건다
         if self.bindings: self._watch_bindings()
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
@@ -422,7 +426,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), acoustics=self.acoustics.state(), water=self.water.state())
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), acoustics=self.acoustics.state(), water=self.water.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -436,7 +440,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water

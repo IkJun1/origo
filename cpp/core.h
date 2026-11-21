@@ -42,7 +42,7 @@ struct BodySpec {
 	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...) compound(r, 부품 수, [점 수, 점...]...: 볼록 부품 여럿, 용기)
 	int motion = 2; int layer = L::MOVING; float friction = 0.5f, restitution = 0.0f, rolling = 0.0f;
 	float mass = 0; std::array<float, 9> inertia{};          // 질량 중심 기준 관성(외부에서 계산해 덮어씀, A1)
-	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0, bind = 0;   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체. bind: 감기 묶음 번호(같은 묶음끼리 부딪치지 않는다, 쥐어도 유지)
+	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0, bind = 0; bool upright = false;   // upright: 기울지 않는다(이동 셋 + z축 회전만, 동물 몸, G03)   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체. bind: 감기 묶음 번호(같은 묶음끼리 부딪치지 않는다, 쥐어도 유지)
 	double pos[3] = {0, 0, 0}; float rot[4] = {1, 0, 0, 0}; // 만들 때 자세(w x y z). 저장 때 현재 자세로 갱신
 };
 // 구속 표의 한 행. 설정은 몸체 질량 중심 좌표로 바꿔 둔다(복원 때 같은 구속이 된다)
@@ -87,6 +87,7 @@ struct World {
 	Ref<AgentGroupFilter> group_filter;   // init_jolt 뒤에 만든다(Jolt 할당자)
 	void set_group(uint32 id, int g, int sub = 0);
 	CollisionGroup make_group(const BodySpec &s) const;
+	static EAllowedDOFs dofs(const BodySpec &s) { return s.upright ? EAllowedDOFs::TranslationX | EAllowedDOFs::TranslationY | EAllowedDOFs::TranslationZ | EAllowedDOFs::RotationZ : EAllowedDOFs::All; }
 	void group_bound(uint32 id, int g, int sub);   // 그 몸체와 같은 감기 묶음 전부에 개체 무리를 준다(쥔 도구에 묶인 날이 몸과 부딪치지 않게)
 	struct BPLI : public BroadPhaseLayerInterface {
 		uint GetNumBroadPhaseLayers() const override { return 2; }

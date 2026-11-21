@@ -53,3 +53,29 @@ def box_bowl(a=0.28, H=0.14, t=0.01):
     parts = [box([-o, -o, 0], [o, o, t]), box([-o, -o, t], [-h, o, t + H]), box([h, -o, t], [o, o, t + H]),
              box([-h, -o, t], [h, -h, t + H]), box([-h, h, t], [h, o, t + H])]
     return parts, box([-h, -h, t], [h, h, t + H])
+
+
+def launch_dir(R, T, speed, g=9.81):
+    """R에서 T로 speed로 던질 때의 낮은 포물선 방향(단위 벡터). 닿지 못하면 45°."""
+    d = np.asarray(T, float) - np.asarray(R, float); dx = float(np.hypot(d[0], d[1])); dz = float(d[2]); h = d[:2] / max(dx, 1e-9)
+    disc = speed ** 4 - g * (g * dx * dx + 2 * dz * speed * speed)
+    th = np.arctan2(speed * speed - np.sqrt(disc), g * dx) if disc >= 0 else np.pi / 4
+    return np.array([h[0] * np.cos(th), h[1] * np.cos(th), np.sin(th)])
+
+
+def throw(p, h, obj_point, release, target, speed=6.0, run=0.35):
+    """L2 던지기(MANIPULATION_LEVELS 2절): 쥔 물체의 점 obj_point(세계, 지금)가 release를 speed로 지나며 target으로 날아가게
+    손을 그 방향으로 가속하고(일정 가속), 지나기 한 제어 틱 전에 놓는다(놓기 명령은 다음 틱에 걸린다). 손 기준 위치는 고정으로 본다."""
+    d = launch_dir(release, target, speed)
+    x, q, _ = p.hand_pose(h); off = np.asarray(obj_point, float) - x
+    start = np.asarray(release, float) - d * run - off
+    yield from p.goto(h, start, q=q, T=0.6)
+    yield from p.wait(0.3)
+    T_acc = 2 * run / speed; n = int(np.ceil(T_acc / 0.01)); released = False
+    for i in range(1, n + 8):
+        t = min(i * 0.01, T_acc); s_ = 0.5 * speed / T_acc * t * t if i * 0.01 <= T_acc else run + speed * (i * 0.01 - T_acc)
+        v = speed / T_acc * t if i * 0.01 <= T_acc else speed
+        p.set_hand(h, start + d * s_, d * v, q)
+        if not released and (i + 1) * 0.01 >= T_acc: p.release(h); released = True
+        yield
+    x, _, _ = p.hand_pose(h); yield from p.goto(h, x - d * 0.1, q=q, T=0.4)

@@ -73,7 +73,7 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	b.mFriction = s.friction; b.mRestitution = s.restitution; b.mLinearDamping = 0; b.mAngularDamping = 0;   // J-4
 	b.mCollisionGroup = make_group(s);
 	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
-	set_mass(s, b);
+	set_mass(s, b); b.mAllowedDOFs = dofs(s);
 	Body *body = with_id ? bi().CreateBodyWithID(BodyID(s.id), b) : bi().CreateBody(b);
 	if (!body) throw std::runtime_error("body limit reached");
 	s.id = body->GetID().GetIndexAndSequenceNumber();
@@ -98,7 +98,7 @@ void World::set_shape(uint32 id, const std::vector<float> &hull, float mass, con
 	BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), b);
 	MassProperties mp; mp.mMass = mass; mp.mInertia = Mat44::sIdentity();
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = inertia[r * 3 + c];
-	lk.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
+	lk.GetBody().GetMotionProperties()->SetMassProperties(dofs(bodies.at(id)), mp);
 	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});   // 작아진 형상 위의 잠든 몸체(J-6)
 }
 
@@ -223,7 +223,7 @@ void World::held_inertia(uint32 id, bool on) {
 	BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), BodyID(id)); if (!lk.Succeeded()) return;
 	MassProperties mp; mp.mMass = s.mass; mp.mInertia = Mat44::sIdentity();
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = s.inertia[r * 3 + c] + (on && r == c ? prm.held_I : 0.0f);
-	lk.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
+	lk.GetBody().GetMotionProperties()->SetMassProperties(dofs(bodies.at(id)), mp);
 }
 
 void World::held_inertia_bound(uint32 id, bool on) {
