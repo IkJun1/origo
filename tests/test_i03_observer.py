@@ -50,3 +50,9 @@ def test_observer_window_character_view():
     for name in ('observer_free.png', 'observer_char.png'):
         img = np.asarray(Image.open(os.path.join(out, name)))
         assert img.std() > 3, name                                          # 무언가 그렸다
+
+
+def test_observer_runs_experiment_scene():
+    """실험 장면(EXP09)을 관찰자(화면 밖)로 실시간 진행한다: 스크립트 제어기가 Runner의 driver로 B 명령을 낸다."""
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'bench', 'exp_view.py'), '09', '--offscreen', '--sim', '1.0', '--speed', '2'], capture_output=True, text=True, timeout=600)
+    assert r.stdout.strip().splitlines()[-1].startswith('ok'), r.stdout[-1000:] + r.stderr[-2000:]
