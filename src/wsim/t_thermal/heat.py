@@ -67,10 +67,10 @@ class Heat:
     def get(self, obj):
         b = self.bodies.get(obj)
         if b is None:
-            w = self.w; V = w.geom.get(obj).get('V')
+            w = self.w; g = w.geom.get(obj); V = g.get('V', g.get('Vh'))       # 부품 형상(그릇)은 부품을 이어 붙인 열 메시
             if V is None: return None
             import trimesh
-            tm = trimesh.Trimesh(V, w.geom.get(obj)['F'], process=False); A = float(tm.area)
+            tm = trimesh.Trimesh(V, g.get('F', g.get('Fh')), process=False); A = float(tm.area)
             mass = w.ledger[('object', obj)]
             water = w.ledger[('water', obj)] if ('water', obj) in w.ledger.index else 0.0
             L = float(abs(tm.volume)) / A                       # 판 반두께 = 부피 / 겉넓이(판이면 반두께, 막대면 r/2): 열용량이 맞는다

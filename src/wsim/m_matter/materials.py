@@ -43,6 +43,15 @@ MATERIALS = {
     'skin': dict(density=1000.0, friction=0.8, restitution=0.0, rolling=0.0, color=(0.75, 0.57, 0.45),
                  youngs=1e6, poisson=0.45,
                  source='개체 몸(손·팔). 연조직 Y 0.1~10 MPa 어림(미검증). 몸 쪽 충돌 에너지 몫을 정하는 데만 쓴다'),
+    'clay': dict(density=1900.0, friction=0.7, restitution=0.0, rolling=0.1, color=(0.55, 0.47, 0.38),
+                 youngs=1e7, poisson=0.45, contact_modulus=1e7, cut_strength=1e5, cut_energy=2e5, k=1.0, c=1400.0, emissivity=0.9,
+                 yield_wet=2e4, yield_dry=1e8, sinter_A=1.54e+09, sinter_Ea=2.0e5, sinter_T=723.0, leak_A=3e-6, fired='fired_clay',
+                 source='점토(물 18%의 빚을 수 있는 점토, EXP05 M04 S01). 소성 항복 응력 젖음 20 kPa(손으로 빚는 점토 10~50 kPa 어림) ~ 마름 100 MPa. '
+                        '굽기(도자기화): 450 °C 위에서 Arrhenius(E_a 200 kJ/mol, 600 °C 10분에 다 바뀜). 노천 소성 토기가 물을 담게 되는 것은 소결(800 °C~)이 아니라 점토 광물의 탈수(450~700 °C)다(사전 지식·미검증, 위임 결정 A65). '
+                        '덜 구운 그릇의 스밈을 구멍 넓이 3 mm² × (1 − 구운 정도)로 둔다(날 그릇이 1~3분에 다 샌다는 어림, A66)'),
+    'fired_clay': dict(density=1800.0, friction=0.6, restitution=0.1, rolling=0.05, color=(0.70, 0.38, 0.25),
+                       youngs=2e10, poisson=0.25, fracture_energy=20.0, k=0.8, c=900.0, emissivity=0.9, impact_modes='stone',
+                       source='구운 점토(토기). Y 10~30 GPa, 깨지는 재료(어림·미검증)'),
     'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.52, 0.42, 0.32),
                   youngs=1e6, poisson=0.45, cut_strength=2e6, cut_energy=5e5, k=0.45, c=3500.0, emissivity=0.95,
                   blunt_lethal=4.0, vital_frac=0.35,

@@ -74,7 +74,8 @@ class World:
         self.fracture = Fracture(self); self.cutting = Cutting(self)
         from ..m_matter.marks import Marks
         from ..g_ecology.animals import Animals
-        self.marks = Marks(self); self.animals = Animals(self)
+        from ..s_solids.clay import Clay
+        self.marks = Marks(self); self.animals = Animals(self); self.clay = Clay(self)
         from ..t_thermal.heat import Heat
         from ..c_chem.fire import Fire
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
@@ -108,6 +109,7 @@ class World:
         import time
         t0 = time.perf_counter(); dt = PERIODS['heat'] * DT
         fl = self.fire.step(dt, self.heat); self.heat.step(dt, fl, self.fire.spot_flux)
+        if self.clay.p: self.clay.heat_tick(dt)
         self.t_mod['heat_fire'] = self.t_mod.get('heat_fire', 0.0) + time.perf_counter() - t0
 
     def _air_tick(self, tick):
@@ -148,7 +150,7 @@ class World:
             V = np.concatenate([h.vertices for h in ms]); F = np.concatenate([h.faces + o for h, o in zip(ms, off)]); m, com, I = mesh_mass_props(V, F, rho)
             params = [self.hull_radius, len(ms)] + [x for h in ms for x in [len(h.vertices), *np.asarray(h.vertices, np.float32).ravel()]]
             jk = ka.COMPOUND; mind = float(min(np.ptp(h.vertices, 0).min() for h in ms))
-            self.geom.parts[obj] = dict(material=material, primitive=('compound', [(h.vertices, h.faces) for h in ms]), rev=0)   # 'V'가 없어 절단·파쇄·열 판 모형 밖(shortcut)
+            self.geom.parts[obj] = dict(material=material, primitive=('compound', [(h.vertices, h.faces) for h in ms]), rev=0, Vh=V, Fh=F)   # 'V'가 없어 절단·파쇄 밖(shortcut). 열은 부품을 이은 메시 Vh·Fh
         else:
             raise ValueError(kind)
         lc = self.linear_cast_small and mind < SMALL and not static
@@ -248,9 +250,9 @@ class World:
         """정확한 메시를 세계 좌표로(꼭짓점, 모서리)."""
         from ..s_solids.section import edges
         g = self.geom.get(obj)
-        if 'E' not in g: g['E'] = edges(g['F'])
+        if 'E' not in g: g['E'] = edges(g['F'] if 'F' in g else g['Fh'])     # 부품 형상(그릇)은 부품을 이은 메시
         R, x = self.body_frame(obj)
-        return g['V'] @ R.T + x, g['E']
+        return (g['V'] if 'V' in g else g['Vh']) @ R.T + x, g['E']
 
     def dust(self, material):
         k = ('dust', material)
@@ -401,6 +403,7 @@ class World:
             if self.animals.a: self.animals.consume(I)
         if prs:
             P = np.concatenate(prs); self.cutting.consume(P, DT); self.marks.consume(P, DT)
+            if self.clay.p: self.clay.consume(P, DT)
             self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
         t0 = time.perf_counter()
@@ -426,7 +429,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), acoustics=self.acoustics.state(), water=self.water.state())
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), acoustics=self.acoustics.state(), water=self.water.state())
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -440,7 +443,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water
