@@ -3,7 +3,7 @@
 - 지표수 침투: 고인 물이 같은 능력으로 흙에 스민다.
 - 증발: 잠재 증발량 PET × 흙 수분 비율(β = (θ − 위조점)/(포장 용수량 − 위조점), 0~1). 고인 물은 PET 그대로. 수증기는 공기 격자 바닥 칸으로.
 - 배수: 포장 용수량을 넘는 물은 하루 시간 상수로 지하수 계정으로 빠진다(shortcut: 지하수는 돌아오지 않는다. 샘·하천 기저 유출은 6단계).
-- 식물 흡수: `take`(G02가 부른다).
+- 식물 흡수: `take`(물), `take_N`(질소, 칸마다 재고. 되돌림은 없다: shortcut, 죽은 식물 분해가 생기면 돌려준다).
 배열 합 = 장부 ('water', 'soil'). 모든 이동은 장부 이체다(물 수지 A).
 shortcut: 증발 잠열이 땅·공기를 식히지 않는다. 젖은 흙 색이 바뀌지 않는다."""
 import numpy as np
@@ -15,14 +15,16 @@ DRAIN_TAU = 86400.0
 
 
 class Soil:
-    ACCOUNT = ('water', 'soil'); GROUND = ('water', 'ground')
+    ACCOUNT = ('water', 'soil'); GROUND = ('water', 'ground'); N_ACCOUNT = ('nutrient', 'soil')
 
     def __init__(self, world, surf, theta0=0.2):
         m = materials.get('soil'); self.w = world; self.surf = surf
         self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
         self.A = surf.cell ** 2
         self.S = np.full(surf.h.shape, theta0 * self.depth)          # 칸마다 흙 물 깊이(m)
+        self.N = np.full(surf.h.shape, m['nitrogen'] * self.A)        # 칸마다 식물이 쓸 수 있는 질소(kg). 장부 ('nutrient', 'soil')
         led = world.ledger
+        if self.N_ACCOUNT not in led.index: led.open(self.N_ACCOUNT, float(self.N.sum()))
         if self.ACCOUNT not in led.index: led.open(self.ACCOUNT, self.mass())
         if self.GROUND not in led.index: led.open(self.GROUND, 0.0)
         self.rain = 0.0; self.pet = PET; self.vapor_out = 0.0
@@ -77,10 +79,18 @@ class Soil:
         if got > 0: self.S[j, i] -= got / (self.A * RHO); self.w.ledger.transfer(self.ACCOUNT, dst, got)
         return got
 
+    def take_N(self, x, y, kg, dst):
+        """식물 질소 흡수(G02): 칸의 질소에서 kg까지. 실제 꺼낸 양."""
+        j, i = self.surf.ij(x, y); got = float(min(max(kg, 0.0), self.N[j, i]))
+        if got > 0: self.N[j, i] -= got; self.w.ledger.transfer(self.N_ACCOUNT, dst, got)
+        return got
+
     def check(self):
         a, b = self.mass(), self.w.ledger[self.ACCOUNT]
         if abs(a - b) > 1e-9 * max(abs(b), 1e-6): raise RuntimeError(f'soil water array {a} != ledger {b}')
         if self.S.min() < 0: raise RuntimeError('negative soil water')
+        n = float(self.N.sum()); m = self.w.ledger[self.N_ACCOUNT]
+        if abs(n - m) > 1e-9 * max(m, 1e-9) or self.N.min() < 0: raise RuntimeError(f'soil N array {n} != ledger {m}')
 
-    def state(self): return dict(S=self.S.copy(), rain=self.rain, pet=self.pet)
-    def load(self, st): self.S = st['S'].copy(); self.rain = st['rain']; self.pet = st['pet']
+    def state(self): return dict(S=self.S.copy(), N=self.N.copy(), rain=self.rain, pet=self.pet)
+    def load(self, st): self.S = st['S'].copy(); self.N = st['N'].copy(); self.rain = st['rain']; self.pet = st['pet']

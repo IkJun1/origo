@@ -25,7 +25,8 @@ class RenderScene:
         import sapien
         self.sapien = sapien
         self.scene = sapien.Scene()
-        self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.scene.add_directional_light([0.3, 0.2, -1], [1, 1, 1], shadow=False)
+        self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([0.3, 0.2, -1], [1, 1, 1], shadow=False)
+        if pkg.get('sun') is not None: self.set_sun(pkg['sun'])
         self.mats = {}; self.color = pkg.get('colors', {}); self.mat = self.material(pkg.get('terrain_color', (0.40, 0.33, 0.25)))
         self.add_static(pkg['terrain'])
         self.tris = {}; self.mesh_rev = np.full(n_slots, -1, np.int64)
@@ -60,8 +61,17 @@ class RenderScene:
         elif m[0] == 'color': self.set_color(m[1], m[2])
         elif m[0] == 'water': self.set_water(m[1])
         elif m[0] == 'marks': self.set_marks(m[1], m[2])
+        elif m[0] == 'sun': self.set_sun(m[1])
         else: return False
         return True
+
+    def set_sun(self, L):
+        """해 조명(O03, Sky.light): 해 쪽 방향 dir의 반대로 비추는 평행광(세기 sun)과 하늘 주변광(sky). 해가 지면 평행광 0."""
+        d = -np.asarray(L['dir'], float) if L['sun'] > 0 else np.array([0.0, 0.0, -1.0]); d /= np.linalg.norm(d)
+        a = np.cross([1.0, 0, 0], d); sn = np.linalg.norm(a); ang = np.arctan2(sn, d[0])             # SAPIEN 평행광은 몸 x축으로 비춘다
+        a = a / sn if sn > 1e-9 else np.array([0, 0, 1.0])
+        self.sun.set_local_pose(self.sapien.Pose([0, 0, 0], [np.cos(ang / 2), *(np.sin(ang / 2) * a)]))
+        self.sun.set_color([L['sun']] * 3); self.scene.set_ambient_light([L['sky']] * 3); self.light = dict(L)
 
     def set_water(self, tris):
         """지표수 수면(물 모듈이 보낸 세계 좌표 삼각형). 없으면 지운다."""

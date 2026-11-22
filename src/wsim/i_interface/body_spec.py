@@ -10,6 +10,15 @@ EYE_Z, EAR_GAP = 1.55, 0.18
 DRIVE = dict(K=3000.0, D=2 * math.sqrt(3000.0 * 1.0), Fmax=300.0, Pmax=500.0, Kr=60.0, Tmax=30.0,
              grip_F=300.0, grip_T=15.0, grip_reach=0.005, torso_force=800.0, grip_window=0.030, grip_mu=0.8, held_I=1e-4, palm_z=-0.08)
 WALK, RUN, LOAD_LIMIT = 1.4, 5.0, 40.0
+SQUAT = dict(depth=0.75, rate=0.7, walk=0.3, gap=0.02)              # 쪼그리기(M9, 위임 결정 A69): 몸통을 0.75 m 낮춘다(어깨 0.60 m, 눈 0.80 m). 0.7 m/s로 내려가고, 쪼그려 걷기 0.3 m/s
+
+
+def torso_capsule(depth):
+    """몸통을 depth만큼 낮췄을 때의 캡슐(반길이, 반지름[, 몸체 z 중심 이동]). 맨 아래가 땅 위 gap보다 내려가면 다리를 접은 만큼 캡슐 아래를 줄인다
+    (위 끝은 몸체에 대해 그대로). 질량·관성·구속 점은 그대로다."""
+    T = TORSO; top = T['half_len'] + T['radius']; bottom = max(-top, depth - (T['z'] - SQUAT['gap']))
+    if bottom <= -top: return [T['half_len'], T['radius']]
+    return [(top - bottom) / 2 - T['radius'], T['radius'], (top + bottom) / 2]
 CAMERA = dict(res=128, fov=1.2, period_ticks=16)
 TOUCH_CELLS = 96
 DELAY_TICKS = 20                                                   # 감각 → 명령 고정 지연 40 ms

@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
@@ -39,7 +40,7 @@ namespace L { static constexpr ObjectLayer STATIC = 0, MOVING = 1, AGENT = 2, NU
 // 몸체 표의 한 행(5절): 같은 몸체를 같은 ID로 다시 만드는 데 필요한 전부
 enum Kind : int { BOX = 0, SPHERE = 1, CAPSULE = 2, HULL = 3, HEIGHTFIELD = 4, COMPOUND = 5 };
 struct BodySpec {
-	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r, 축 = 로컬 z) hull(r, 점...) heightfield(n cell 높이...) compound(r, 부품 수, [점 수, 점...]...: 볼록 부품 여럿, 용기)
+	uint32 id = 0; int kind = 0; std::vector<float> p;     // 형상 인자: box(hx hy hz r) sphere(r) capsule(반길이 r [z 중심 이동], 축 = 로컬 z, 질량 중심은 몸체 원점) hull(r, 점...) heightfield(n cell 높이...) compound(r, 부품 수, [점 수, 점...]...: 볼록 부품 여럿, 용기)
 	int motion = 2; int layer = L::MOVING; float friction = 0.5f, restitution = 0.0f, rolling = 0.0f;
 	float mass = 0; std::array<float, 9> inertia{};          // 질량 중심 기준 관성(외부에서 계산해 덮어씀, A1)
 	bool allow_sleep = true, linear_cast = false; uint32 rev = 0; int64_t object = -1; int group = -1, sub = 0, bind = 0; bool upright = false;   // upright: 기울지 않는다(이동 셋 + z축 회전만, 동물 몸, G03)   // group: 개체 번호, sub 0 = 몸, 1 = 쥔 물체. bind: 감기 묶음 번호(같은 묶음끼리 부딪치지 않는다, 쥐어도 유지)
@@ -61,7 +62,8 @@ struct Command {   // 제어 틱마다 바뀌는 구동기 명령(몸통 기준 
 struct Agent {
 	uint32 torso, upper[2], fore[2], hand[2]; int base = -1; int grip[2] = {-1, -1};
 	float shoulder[2][3];                                   // 어깨 점(몸통 몸체 좌표)
-	float vmax = 1.4f; Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
+	float vmax = 1.4f; float depth = 0, squat = 0;          // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
+	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
 };
 struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손
 struct PairState {     // 접촉 사건 누적(3.1절)
@@ -71,7 +73,7 @@ struct PairState {     // 접촉 사건 누적(3.1절)
 	double adv_jn = 0, adv_work = 0, adv_slip = 0, adv_p[3] = {0, 0, 0}, adv_n[3] = {0, 0, 0}, adv_S[6] = {}; int adv_steps = 0;   // adv_S: Σ v_t v_tᵀ dt(미끄럼 축)   // 이번 advance 요약(절단·열 입력)
 };
 struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
-	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f;
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f;
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };
 
@@ -134,6 +136,9 @@ struct World {
 	void remove_constraint(int h);
 	// 개체
 	int add_agent(const Agent &a);
+	void remove_last_agent();
+	void reshape(uint32 id, int kind, const std::vector<float> &p);   // 형상만 바꾼다(질량·관성 그대로, revision + 1)
+	void apply_squat(Agent &a);
 	void grip(int agent, int hand);
 	void release(int agent, int hand, int reason);
 	void held_inertia(uint32 id, bool on);

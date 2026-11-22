@@ -17,19 +17,20 @@ CMD = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('torso', '<f4', 3), ('hand_x', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_v', '<f4', (2, 3)),
     ('stiff', '<f4', 2), ('ff', '<f4', (2, 3)), ('grip', '<i1', 2), ('wrap', '<f4', 5), ('eat', '<u1'), ('voice', '<f4', 160),
     ('gaze', '<f4'),                                                     # 고개 숙임(rad, + 아래, −0.6~1.2). 눈 카메라가 몸통 y축 둘레로 숙는다(A62)
+    ('posture', '<u1'),                                                  # 자세 0 = 서기, 1 = 쪼그리기(M9, A69)
 ])
 GAZE = (-0.6, 1.2)
 FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 검사가 보는 이름 조각
 AMBIENT_K = 293.15
 
 
-def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0):
+def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0):
     c = np.zeros((), CMD); c['version'] = VERSION; c['tick'] = tick
     c['torso'] = row31[0:3]; c['hand_x'] = row31[3:9].reshape(2, 3); c['hand_q'] = row31[9:17].reshape(2, 4); c['hand_v'] = row31[17:23].reshape(2, 3)
     c['stiff'] = row31[23:25]; c['ff'] = row31[25:31].reshape(2, 3); c['grip'] = grips
     if voice is not None: c['voice'] = voice
     if wrap is not None: c['wrap'] = wrap
-    c['gaze'] = gaze
+    c['gaze'] = gaze; c['posture'] = posture
     return c.tobytes()
 
 
@@ -60,7 +61,7 @@ def unpack_cmds(bs_, expect_tick):
     qn = np.einsum('mij,mij->mi', f[:, 9:17].reshape(m, 2, 4), f[:, 9:17].reshape(m, 2, 4))
     fin = np.isfinite(f).all(1) & np.isfinite(wr).all(1) & np.isfinite(v).all(1)
     with np.errstate(invalid='ignore'):
-        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4) | ~np.isfinite(c['gaze']) | (c['gaze'] < GAZE[0]) | (c['gaze'] > GAZE[1])
+        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4) | ~np.isfinite(c['gaze']) | (c['gaze'] < GAZE[0]) | (c['gaze'] > GAZE[1]) | (c['posture'] > 1)
     for j, i in enumerate(keep):
         why[i] = 'version' if c['version'][j] != VERSION else 'tick' if c['tick'][j] != expect_tick else 'nonfinite' if not fin[j] else 'range' if bad[j] else None
         if why[i] is not None: continue
@@ -74,6 +75,11 @@ def unpack_gaze(c):
     """검사를 통과한 명령 배열(CMD)의 고개 숙임(rad). 비정상 값은 0."""
     g = np.asarray(c['gaze'], float)
     return np.where(np.isfinite(g), np.clip(g, *GAZE), 0.0)
+
+
+def unpack_posture(c):
+    """검사를 통과한 명령 배열의 자세(0 서기, 1 쪼그리기)."""
+    return np.minimum(np.asarray(c['posture'], int), 1)
 
 
 def unpack_cmd(b, expect_tick):
@@ -132,6 +138,7 @@ def build_senses(world, tick, frame_tick, out=None):
     out['version'] = VERSION; out['tick'] = tick; out['frame_tick'] = frame_tick
     for name, m in PROPRIO:
         out[name] = X[:, c:c + m].reshape(out[name].shape); c += m
+    out['posture'] = [world.core.squat_depth(k) > 0 for k in range(n)] if world.posture.any() or world.squatting else 0
     air = world.air
     if not hasattr(world, '_torso_ids'): world._torso_ids = np.array([a['torso'] for a in world.agents], np.uint32)
     Xt = world.core.poses64(world._torso_ids)[:, :3]

@@ -8,6 +8,7 @@ from .clock import PERIODS
 from ..m_matter.ledger import LedgerError
 
 MAX_SLOTS = 16384
+SUN_TICKS = 30_000
 
 
 def slot(ids):
@@ -32,7 +33,7 @@ def package(w):
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
-    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), marks=marks)
+    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick))
 
 
 class Timers(dict):
@@ -93,6 +94,7 @@ class Runner:
             msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
             msgs += [('color', int(slot(w.objects[o]['body'])), w.fire.colors[o]) for o in sorted(w.recolor) if w.objects[o]['body'] is not None]
             msgs += [('marks', int(slot(w.objects[o]['body'])), w.marks.mesh(o)) for o in sorted(w.marks.changed) if w.objects[o]['body'] is not None]
+            if w.clock.tick % SUN_TICKS == 0: msgs.append(('sun', w.sky.light(w.clock.tick)))   # 해 조명은 모의 1분마다(해가 0.25° 움직인다)
             if w.clock.tick % PERIODS['water'] == 0:
                 wm = w.water.mesh()
                 if wm is not None: msgs.append(('water', wm))
@@ -175,6 +177,7 @@ class Runner:
             q, kk = self.queue.pop(0); self._wait_b(q)
             C = self.bus.cmd[q % RING].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
             w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
+            w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
             self.rejected += sum(y is not None for y in why)
         elif self.driver is not None:                     # B 없이 스크립트 제어기(관찰자로 실험 보기): 같은 B 명령 꼴
             rows = self.driver()

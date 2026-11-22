@@ -149,7 +149,7 @@ struct PyWorld {
 		Params &p = w->prm;
 		for (auto kv : d) { std::string k = py::str(kv.first); float v = kv.second.cast<float>();
 			if (k == "K") p.K = v; else if (k == "D") p.D = v; else if (k == "Fmax") p.Fmax = v; else if (k == "Pmax") p.Pmax = v; else if (k == "Kr") p.Kr = v; else if (k == "Tmax") p.Tmax = v;
-			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v;
+			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v;
 			else if (k == "palm_z") p.palm[2] = v; else throw std::invalid_argument("unknown param " + k); }
 	}
 };
@@ -183,6 +183,10 @@ PYBIND11_MODULE(_core, m) {
 		.def("constraint_alive", [](PyWorld &s, int h) { return s.w->cons.at(h).alive; })
 		.def("add_agent", &PyWorld::add_agent).def("set_commands", &PyWorld::set_commands)
 		.def("set_vmax", [](PyWorld &s, int k, float v) { s.w->agents.at(k).vmax = v; })
+		.def("set_squat", [](PyWorld &s, int k, float d) { s.w->agents.at(k).squat = d; })   // 몸통을 낮출 목표 깊이(m, 0 = 서기). 코어가 squat_rate로 움직인다
+		.def("squat_depth", [](PyWorld &s, int k) { return s.w->agents.at(k).depth; })
+		.def("remove_last_agent", [](PyWorld &s) { s.w->remove_last_agent(); })
+		.def("reshape", [](PyWorld &s, uint32 id, int kind, F32 p) { s.w->reshape(id, kind, vecf(p)); })
 		.def("grip", [](PyWorld &s, int k, int h) { s.w->grip(k, h); }).def("release", [](PyWorld &s, int k, int h) { s.w->release(k, h, 0); })
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
@@ -209,6 +213,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("save", [](PyWorld &s) { return py::bytes(s.w->save()); })
 		.def_static("restore", [](py::bytes b, int threads) { return new PyWorld(World::restore(std::string(b), threads)); })
 		.def_property_readonly("tick", [](PyWorld &s) { return s.w->tick; })
+		.def("skip_ticks", [](PyWorld &s, int64_t n) { if (n < 0) throw std::invalid_argument("skip_ticks: n >= 0"); s.w->tick += n; })   // 빨리감기(P06): 물리 없이 시계만
 		.def_property_readonly("dt", [](PyWorld &s) { return s.w->dt; })
 		.def_property_readonly("n_agents", [](PyWorld &s) { return s.w->agents.size(); });
 }

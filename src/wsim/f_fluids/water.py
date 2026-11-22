@@ -121,7 +121,8 @@ class Water:
 
     def tick(self, tick):
         w = self.w; dt = self.PERIOD_S
-        if tick % self.SOIL_TICKS == 0: self.soil.step(self.SOIL_TICKS * 0.002)
+        if tick % self.SOIL_TICKS == 0:
+            self.soil.step(self.SOIL_TICKS * 0.002); w.plants.wet_tick()
         for x, y, q in self.springs: self.surf.add(x, y, q * dt, ('external', 'world'))
         self._crows = self.containers.step(dt)                       # 용기 먼저: 넘친 물이 이번 지표수 갱신에 들어간다
         b_old = self.surf.box; self.surf.step(dt); s = self.surf

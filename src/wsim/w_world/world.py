@@ -10,7 +10,7 @@ from ..m_matter import materials
 from ..k_mech import agents as ka
 from ..i_interface import body_spec as bs
 
-SNAPSHOT_VERSION = 3
+SNAPSHOT_VERSION = 4
 SMALL = 0.10          # 최소 치수가 이보다 작은 몸체는 LinearCast(EM 3.8 1d, 12절 11)
 D9 = 0.02             # 조각 크기 하한(REQUIREMENTS D9): 가장 긴 치수가 이보다 작은 조각은 분진
 THIN = 0.002          # 두께 하한: 가장 얇은 방향 두께가 이보다 작은 조각(깎인 비늘)도 분진(위임 결정 A35, 미검증)
@@ -48,11 +48,12 @@ class _Dummy:
 
 
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, _core_world=None):
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, _core_world=None):
         """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역).
-        heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로)."""
+        heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로). climate: 날씨 생성기 인자(sky.CLIMATE를 덮어씀)."""
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
+        self.posture = np.zeros(0, int); self.torso_shape = []; self.squatting = False   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
         self.objects = {}            # 물체 id -> dict(body, kind, material)
         self.body_obj = {}
         self.agents = []             # 개체마다 몸체 id dict
@@ -83,7 +84,10 @@ class World:
         self.acoustics = Acoustics(self); self.voice_in = None   # voice_in: (개체, 160) 이 제어 틱의 발성(B 명령)
         self.split_hooks += [self.heat.on_split, self.fire.on_split]
         self.air_args = dict(air or {})
-        self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick)]
+        self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick), (PERIODS['aggregate'], self._hour_tick)]
+        from .sky import Sky
+        from ..g_ecology.plants import Plants
+        self.climate = dict(climate or {}); self.sky = Sky(seed, self.climate); self.plants = Plants(self); self._wx = {}
         if _core_world is not None:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
@@ -98,6 +102,43 @@ class World:
         from ..f_fluids.air import Air
         from ..f_fluids.water import Water
         self.air = Air(self, **self.air_args); self.water = Water(self)
+        self.ledger.open(('external', 'atmosphere'))                 # 식물 탄소(CO2 − O2)가 오가는 바깥(G02)
+        self._set_weather(0)
+
+    # ---- 한 시간 과정(날씨·해·식물, 6.3·6.4절): 상세와 빨리감기가 같은 함수를 부른다 ----
+    def hour_wx(self, tick):
+        """틱 tick에서 끝나는 한 시간의 날씨·해(Sky.hour). 같은 틱이면 같은 값이라 다시 계산하지 않게 둔다(저장하지 않는다)."""
+        if tick not in self._wx:
+            if len(self._wx) > 4: self._wx.clear()
+            self._wx[tick] = self.sky.hour(tick)
+        return self._wx[tick]
+
+    def _set_weather(self, tick):
+        """tick부터 한 시간의 비·잠재 증발량을 흙에 준다."""
+        wx = self.hour_wx(tick + PERIODS['aggregate']); s = self.water.soil; s.rain = wx['rain']; s.pet = wx['pet']
+
+    def _hour_tick(self, tick):
+        import time
+        t0 = time.perf_counter(); self.plants.hourly(tick, self.hour_wx(tick)); self._set_weather(tick)
+        self.t_mod['hour'] = self.t_mod.get('hour', 0.0) + time.perf_counter() - t0
+
+    def fast_forward(self, hours):
+        """빨리감기(P06, ARCHITECTURE 6.4절): 개체가 없을 때만. 상세 물리(강체·물 흐름·열·공기)는 멈추고, 한 시간 과정(흙 버킷, 날씨·해, 식물)만
+        한 시간 경계마다 돈다. 시계는 경계로 건너뛴다(계산한 경계만큼만). 움직이는 물체·타는 불이 있으면 거부한다(얼릴 수 없다).
+        shortcut: 빨리감기 동안 고인 물은 흐르지 않고(흙 버킷이 스밈·증발만 한다) 물체 온도는 그대로다(주변 온도로의 완화는 6단계)."""
+        hours = Clock.check(hours)
+        if self.agents: raise RuntimeError('fast_forward: agents present (P06 is for a world without agents)')
+        act = [b for b in self.core.active_ids() if b in self.body_obj]
+        if act: raise RuntimeError(f'fast_forward: {len(act)} bodies are awake')
+        if any(b.flaming or b.glowing for b in self.fire.burn.values()): raise RuntimeError('fast_forward: fire burning')
+        if self.clock.tick % PERIODS['control']: raise RuntimeError('fast_forward only at control tick boundary')
+        Hk = PERIODS['aggregate']; S = self.water.SOIL_TICKS; soil = self.water.soil
+        for _ in range(hours):
+            b = (self.clock.tick // Hk + 1) * Hk
+            last = self.clock.tick // S * S                           # 흙은 마지막 1초 경계까지 돌았다
+            self.plants.wet_tick(); soil.step((b - last) * DT); self.core.skip_ticks(b - self.clock.tick); self.clock.tick = b
+            self._hour_tick(b)
+        self.ledger.check_closed(); self.water.check(); self.air.check()
 
     def _water_tick(self, tick):
         import time
@@ -123,11 +164,12 @@ class World:
         return k
 
     # ---- 물체 ----
-    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None, water=0.0, grain=None):
+    def add_object(self, material, kind, size, pos, q=(1, 0, 0, 0), sleep_allowed=True, active=True, static=False, fund_from=None, water=0.0, grain=None, mass=None):
         """kind: 'hull'(점 구름), 'box'(반치수), 'capsule'(반길이, 반지름; 축 = 로컬 z). 질량·관성은 정확한 형상에서(A1).
         static: 움직이지 않는 물체(받침돌, 작업대). fund_from: 질량을 이 장부 계정에서 옮겨 온다(조각). 없으면 세계를 만들 때의 처음 재고다.
         water: 물체가 머금은 물(kg, 처음 재고. T02 증발은 이 계정에서 공기 증기로).
-        grain: 결 방향(몸체 좌표 단위 벡터). 결이 있는 재료(물성 split_energy)에서 주지 않으면 형상의 가장 긴 주축(캡슐은 축)."""
+        grain: 결 방향(몸체 좌표 단위 벡터). 결이 있는 재료(물성 split_energy)에서 주지 않으면 형상의 가장 긴 주축(캡슐은 축).
+        mass: 정적 물체의 장부 질량을 형상 × 밀도 대신 이 값으로(식물 줄기: 질량은 식물이 정한다)."""
         mat = materials.get(material); rho = mat['density']; obj = len(self.objects)
         if kind == 'hull':
             hm = hull_mesh(size); V, F = hm.vertices, hm.faces; m, com, I = mesh_mass_props(V, F, rho)
@@ -163,6 +205,9 @@ class World:
                 if 'V' in g: Vc = g['V'] - g['V'].mean(0); grain = np.linalg.eigh(Vc.T @ Vc)[1][:, -1]
                 else: grain = [0.0, 0.0, 1.0]
             gv = np.asarray(grain, float); self.objects[obj]['grain'] = gv / np.linalg.norm(gv)
+        if mass is not None:
+            if not static: raise ValueError('mass override is for static objects only')
+            m = float(mass)
         if fund_from is None: self.ledger.open(('object', obj), float(m))
         else: self.ledger.open(('object', obj)); self.ledger.transfer(fund_from, ('object', obj), float(m))
         if water: self.ledger.open(('water', obj), float(water))
@@ -365,7 +410,29 @@ class World:
 
     def add_agent(self, x, y, yaw):
         k, ids = ka.add_agent(self.core, x, y, yaw, terrain.height_at(self.H, x, y))
-        self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
+        self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
+
+    def remove_agent(self):
+        """마지막 개체가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다."""
+        a = self.agents.pop(); self.core.remove_last_agent()
+        for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
+        self.gaze = self.gaze[:-1]; self.posture = self.posture[:-1]; self.torso_shape.pop()
+        self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
+        self.squatting = any(s is not None for s in self.torso_shape)
+
+    def _apply_posture(self):
+        """자세 명령(M9): 코어가 몸통을 스텝마다 낮추거나 올리고, 여기서는 이 제어 틱이 끝날 때의 깊이로 몸통 캡슐을 맞춘다
+        (내려갈 때는 먼저 줄이고 올라갈 때는 늦게 늘려 맨 아래가 땅에 닿지 않는다). 쪼그린 동안 걷는 속도 상한은 0.3 m/s."""
+        q = bs.SQUAT; dmax = q['rate'] * PERIODS['control'] * DT
+        for k, a in enumerate(self.agents):
+            goal = q['depth'] if self.posture[k] else 0.0; d = self.core.squat_depth(k)
+            if goal == d and self.torso_shape[k] is None and not self.posture[k]: continue
+            self.core.set_squat(k, goal); self.core.set_vmax(k, q['walk'] if goal or d else bs.WALK)
+            p = bs.torso_capsule(d + float(np.clip(goal - d, -dmax, dmax)))
+            if p != (self.torso_shape[k] or bs.torso_capsule(0.0)):
+                self.core.reshape(a['torso'], ka.CAPSULE, np.asarray(p, np.float32)); self.changed.add(a['torso'])
+                self.torso_shape[k] = None if len(p) == 2 else p
+        self.squatting = any(s is not None for s in self.torso_shape) or any(self.core.squat_depth(k) for k in range(len(self.agents)))
 
     def poke(self, body, J, point, tick=None):
         """힘 기반 조작(I03): 다음 제어 틱 시작에 충격량을 건다. 상한은 호출한 쪽(관찰자)이 건다."""
@@ -375,6 +442,7 @@ class World:
     def control_tick(self, commands=None):
         """한 제어 틱(5 스텝). 시각 경계(16틱)에서 나눠 돌려 프레임 시각이 정확하다."""
         if commands is not None: self.core.set_commands(np.asarray(commands, np.float32))
+        if self.squatting or self.posture.any(): self._apply_posture()
         due = [p for p in self.pending if p[0] <= self.clock.tick]; self.pending = [p for p in self.pending if p[0] > self.clock.tick]
         for _, b, J, P in due:
             self.core.add_impulse(b, J, P); self.inputs.append((self.clock.tick, b, J, P))
@@ -429,25 +497,26 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), acoustics=self.acoustics.state(), water=self.water.state())
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), climate=self.climate)
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
     def restore(cls, blob, threads=8):
         d = pickle.loads(blob); py = d['py']
         if py['version'] != SNAPSHOT_VERSION: raise ValueError('snapshot version mismatch')
-        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], _core_world=_core.World.restore(d['core'], threads))
+        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], climate=py['climate'], _core_world=_core.World.restore(d['core'], threads))
         w.clock.tick = py['tick']; w.ledger.load(py['ledger']); w.geom.parts = py['geom']; w.objects = py['objects']; w.agents = py['agents']
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
         w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N))[0]
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.posture = py['posture'].copy(); w.torso_shape = list(py['torso_shape']); w.squatting = any(s is not None for s in w.torso_shape) or any(w.core.squat_depth(k) for k in range(len(w.agents))); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
+        w.plants.load(py['plants'])
         return w
 
     def state_hash(self):

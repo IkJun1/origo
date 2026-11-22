@@ -72,3 +72,33 @@ def test_speed_limit_function():
 def test_scripted_swing_keeps_grip(small_world):
     run(small_world, 400)
     assert all(small_world.core.gripped(k, 1) >= 0 for k in range(2))
+
+
+def test_m9_squat_reaches_ground_and_restores():
+    """M9 쪼그리기(A69): 자세 명령으로 몸통이 0.75 m 내려가 손바닥이 땅의 돌(높이 4 cm)에 닿아 쥐고, 일어서면 몸통 캡슐이 처음 꼴로 돌아온다.
+    쪼그린 동안 몸통 맨 아래가 땅 밑으로 가지 않는다. 쪼그린 채 저장 → 복원 → 계속이 비트 동일하다. 계약: 자세 2는 거부한다."""
+    from wsim.i_interface.puppet import Puppet, run
+    from wsim.i_interface import contract as C
+    w = World(seed=0, threads=2); k = w.add_agent(0, 0, 0); p = Puppet(w, k)
+    stone = w.add_object('granite', 'box', [0.03, 0.03, 0.02], [0.30, -0.22, 0.0205])
+    for _ in range(50): w.control_tick(np.stack([p.apply()]))
+    low = []
+    def script():
+        yield from p.squat(True)
+        low.append(p.torso()[0][2])
+        V = w.core.triangles(w.agents[k]['torso']).reshape(-1, 3); low.append(V[:, 2].min() + p.torso()[0][2])
+        yield from p.goto(1, [0.30, -0.22, 0.25], T=1.0); _, q, _ = p.hand_pose(1)
+        for i in range(80): p.set_hand(1, [0.30, -0.22, 0.09 - 0.03 * min(1, i / 40)], q_world=q); p.grip(1); yield
+        low.append(p.held(1))
+    run(w, [p], script())
+    assert abs(low[0] - (bs.TORSO['z'] - bs.SQUAT['depth'])) < 1e-3 and low[1] >= 0.0 and low[2] == w.objects[stone]['body']
+    blob = w.save(); run(w, [p], p.wait(0.5)); a = w.state_hash()
+    w2 = World.restore(blob, 2); p2 = Puppet(w2, k); p2.row = p.row.copy(); p2.posture = 1
+    run(w2, [p2], p2.wait(0.5)); assert w2.state_hash() == a
+    def up():
+        x, q, _ = p.hand_pose(1); yield from p.goto(1, x + [0, 0, 0.2], q=q, T=0.5)
+        yield from p.squat(False)
+    run(w, [p], up())
+    assert abs(p.torso()[0][2] - bs.TORSO['z']) < 1e-3 and w.torso_shape[k] is None and np.array_equal(w.core.spec(w.agents[k]['torso'])['p'], np.float32([bs.TORSO['half_len'], bs.TORSO['radius']]))
+    assert p.held(1) == w.objects[stone]['body']
+    b = C.pack_cmd(C.zero_row(), (0, 0), 7, posture=2); assert C.unpack_cmds(np.frombuffer(b, C.CMD).copy(), 7)[4][0] == 'range'

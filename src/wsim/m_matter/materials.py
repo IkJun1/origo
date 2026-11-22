@@ -28,9 +28,9 @@ MATERIALS = {
                         '불꽃 확산 4 mm/s. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
     'soil': dict(density=1500.0, friction=0.6, restitution=0.0, rolling=0.05, color=(0.40, 0.33, 0.25),
                  youngs=5e7, poisson=0.3,
-                 porosity=0.43, field_capacity=0.27, wilting=0.12, Ks=3.7e-6, bucket_depth=0.5,
+                 porosity=0.43, field_capacity=0.27, wilting=0.12, Ks=3.7e-6, bucket_depth=0.5, nitrogen=0.005,
                  source='지면. 무른 땅의 구름 저항이 단단한 면보다 크다는 어림. 다진 흙 Y 10~100 MPa(미검증). '
-                        '수문: 양토(Rawls 1982: 공극률 0.43, 포장 용수량 0.27, 위조점 0.12, 포화 투수 3.7e-6 m/s = 13 mm/h), 뿌리층 0.5 m(어림)'),
+                        '수문: 양토(Rawls 1982: 공극률 0.43, 포장 용수량 0.27, 위조점 0.12, 포화 투수 3.7e-6 m/s = 13 mm/h), 뿌리층 0.5 m(어림). 식물이 쓸 수 있는 질소 5 g/m²(50 kg/ha, 어림·미검증)'),
     'ochre': dict(density=2500.0, friction=0.6, restitution=0.1, rolling=0.03, color=(0.70, 0.25, 0.12),
                   youngs=1e9, poisson=0.3, pigment=(0.70, 0.25, 0.12), pigment_wear=4e-9,
                   source='황토(산화철 점토) 덩이 어림(미검증). 안료(M02 확장, EXP10): 닳음률 4 mm³/J(분필로 칠판에 10 N·10 cm 그으면 약 5 mg이 묻는 어림)'),
@@ -57,6 +57,16 @@ MATERIALS = {
                   blunt_lethal=4.0, vital_frac=0.35,
                   source='동물 몸·사체(털가죽 + 살, 한 재료로, G03 EXP07). 연조직 Y 1 MPa 어림. 가죽 절삭 강도 약 2 MPa, 살을 자르는 에너지 '
                          '약 1.5 kJ/m²를 홈 너비 3 mm로 나눈 5e5 J/m³(어림·미검증). 둔기 치사 에너지 4 J/kg, 급소 깊이 = 몸 두께의 0.35(어림·미검증)'),
+    'seed': dict(density=1200.0, friction=0.5, restitution=0.2, rolling=0.05, color=(0.62, 0.50, 0.30), youngs=5e8, poisson=0.3,
+                 plant=dict(T_base=8.0, T_opt=25.0, T_max=38.0, beta_germ=0.4, beta_dry=0.15, imbibe=1.0, tt_germ=40.0, tt_emerge=60.0, tt_flower=600.0, tt_mature=1100.0,
+                            rue=1.3e-3, wue=4e-3, sla=25.0, f_leaf=0.5, k_ext=0.6, a_max=0.15, a_shoot=0.75, a_fruit=0.7, wf_shoot=4.0, n_frac=0.03,
+                            h_max=0.55, shoot_h=0.02, stem_w=0.008, stem_material='plant_stem', seed_half=(0.005, 0.007, 0.010), detach_F=4.0, max_seeds=36),
+                 source='콩 꼴 한해살이 씨앗(지름 약 1.4 × 2 cm, 1.8 g)과 그 식물(G02 단순화, A71). 온도: 기준 8 °C, 최적 25 °C, 상한 38 °C. '
+                        '씨앗은 제 질량만큼 물을 먹어야 튼다(콩 어림). 고인 물이나 젖은 흙(β ≥ 0.4)에서 먹고 흙이 마르면(β < 0.15) 날아간다. 수열 시간: 싹 틈 40 °C·일, 돋음 60, 꽃 600, 여묾 1100 °C·일(봄에 심으면 약 100일). '
+                        '빛 이용 효율 1.3 g 마른 물질/MJ PAR, 증산 효율 4 g/kg 물, 비엽면적 25 m²/kg(마른 줄기잎의 잎 몫 0.5), 소광 계수 0.6, 한 포기 몫 0.15 m², '
+                        '줄기잎 배분 0.75(꽃 뒤 열매 0.7), 조직 물 4 kg/kg, 질소 3%, 꼭지 끊는 힘 4 N. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
+    'plant_stem': dict(density=700.0, friction=0.6, restitution=0.1, rolling=0.05, color=(0.30, 0.50, 0.20), youngs=1e8, poisson=0.3,
+                       source='풀 줄기(정적 몸, 질량은 식물 장부). 색은 잎을 대신한다(시각 프록시, 잎은 그리지 않음)'),
 }
 SKIN = MATERIALS['skin']['color']
 

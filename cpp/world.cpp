@@ -36,7 +36,10 @@ RefConst<Shape> World::make_shape(const BodySpec &s) const {
 	case SPHERE: r = SphereShapeSettings(p[0]).Create(); break;
 	case CAPSULE: {   // Jolt 캡슐 축은 Y. 몸체 좌표의 z축으로 돌려 둔다
 		RefConst<Shape> cap = CapsuleShapeSettings(p[0], p[1]).Create().Get();
-		r = RotatedTranslatedShapeSettings(Vec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), cap).Create(); break; }
+		float dz = p.size() > 2 ? p[2] : 0.0f;   // 쪼그린 몸통(M9): 캡슐을 위로 옮기고 질량 중심은 원점에 둔다(구속 점이 그대로)
+		r = RotatedTranslatedShapeSettings(Vec3(0, 0, dz), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), cap).Create();
+		if (dz != 0.0f) r = OffsetCenterOfMassShapeSettings(Vec3(0, 0, -dz), r.Get()).Create();
+		break; }
 	case HULL: {
 		Array<Vec3> pts; for (size_t i = 1; i + 2 < p.size(); i += 3) pts.push_back(Vec3(p[i], p[i + 1], p[i + 2]));
 		r = ConvexHullShapeSettings(pts, p[0]).Create(); break; }
@@ -100,6 +103,13 @@ void World::set_shape(uint32 id, const std::vector<float> &hull, float mass, con
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = inertia[r * 3 + c];
 	lk.GetBody().GetMotionProperties()->SetMassProperties(dofs(bodies.at(id)), mp);
 	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});   // 작아진 형상 위의 잠든 몸체(J-6)
+}
+
+void World::reshape(uint32 id, int kind, const std::vector<float> &p) {
+	BodySpec &s = bodies.at(id); s.kind = kind; s.p = p; ++s.rev;
+	BodyID b(id); AABox before = bi().GetTransformedShape(b).GetWorldSpaceBounds();
+	bi().SetShape(b, make_shape(s), false, s.motion == int(EMotionType::Static) ? EActivation::DontActivate : EActivation::Activate);
+	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});
 }
 
 std::vector<float> World::triangles(uint32 id) const {
@@ -181,6 +191,25 @@ int World::add_agent(const Agent &a) {
 	for (int i = 0; i < 7; ++i) { parts[ids[i]] = {k, i}; agent_ix[BodyID(ids[i]).GetIndex()] = k; part_ix[BodyID(ids[i]).GetIndex()] = i; }
 	touch.assign(agents.size() * 96 * 3, 0.0f);
 	return k;
+}
+
+// 개체가 세계를 떠난다(P06 빨리감기 전): 마지막 개체만. 쥔 것을 놓고 그 몸에 걸린 구속과 몸체를 지운다
+// shortcut: 마지막 개체만 뺄 수 있다(개체 번호가 충돌 무리·감각 배열 순서라서). 가운데 개체를 빼야 하면 번호 다시 매기기를 넣는다
+void World::remove_last_agent() {
+	if (agents.empty()) throw std::invalid_argument("no agent");
+	int k = int(agents.size()) - 1; Agent a = agents.back();
+	for (int h = 0; h < 2; ++h) if (agents[k].grip[h] >= 0) release(k, h, 0);
+	uint32 ids[7] = {a.torso, a.upper[0], a.upper[1], a.fore[0], a.fore[1], a.hand[0], a.hand[1]};
+	for (size_t i = 0; i < cons.size(); ++i) if (cons[i].alive) for (uint32 id : ids) if (cons[i].a == id || cons[i].b == id) { remove_constraint(int(i)); break; }
+	agents.pop_back();
+	for (uint32 id : ids) { parts.erase(id); remove_body(id); }
+	touch.assign(agents.size() * 96 * 3, 0.0f);
+}
+
+// 쪼그리기(M9): 몸통 구속의 z 이동을 −depth에 고정한다(서기 0)
+void World::apply_squat(Agent &a) {
+	auto *base = static_cast<SixDOFConstraint *>(cons[a.base].c.GetPtr());
+	base->SetTranslationLimits(Vec3(-FLT_MAX, -FLT_MAX, -a.depth), Vec3(FLT_MAX, FLT_MAX, -a.depth));
 }
 
 // 쥐기(3.5절): 직전 스텝에 손과 충격량이 있었거나 손바닥 면에서 5 mm 안인 동적 물체 중 손바닥 중심에 가장 가까운 것
