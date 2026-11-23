@@ -134,6 +134,7 @@ legacy 코드를 재사용할지는 2단계 측정 결과를 보고 정한다. �
   - 만들기: `~/.local/bin/micromamba create -y -f environment.yml`
   - C++ 코어 빌드(Jolt v5.6.0 tarball을 SHA-256으로 고정해 받고 `stage2/jolt/patches/contact_impulses.patch`를 적용한다. 결과 `src/wsim/_core*.so`, 둘 다 git 밖):
     `PATH=~/micromamba/envs/ws-a/bin:$PATH cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$HOME/micromamba/envs/ws-a/bin/python && PATH=~/micromamba/envs/ws-a/bin:$PATH cmake --build build -j 18`
+  - 실험 장면을 브라우저로 보기: `~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01 --web 8000 --sim 600`(실험 01·02·03·04·05·07·09·10·11) 뒤 http://127.0.0.1:8000/ . 다른 컴퓨터에서는 SSH 터널(`ssh -L 8000:127.0.0.1:8000 이 PC`)로 연다. 키는 페이지 아래에 적혀 있다
   - 시험: `~/micromamba/envs/ws-a/bin/python -m pytest -q`(패키지 설치 없이 `pyproject.toml`의 `pythonpath`로 찾는다). P08 속도 시험만: `~/micromamba/envs/ws-a/bin/python bench/p03.py`(결과는 `bench/history.jsonl`에 덧붙고 git 밖이다)
   - 커밋 전에 P08을 돌린다(아래 커밋 관례). git 훅으로 강제하지는 않는다(같은 폴더를 쓰는 다른 세션의 커밋을 막지 않으려고).
 - GitHub Actions는 계정 사용 한도 때문에 쓰지 않는다. 검증은 로컬(필요하면 Docker)에서 한다.

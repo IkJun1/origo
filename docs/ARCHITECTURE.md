@@ -617,7 +617,7 @@ legacy/              동결
 | 마찰 일 누적 → 열 | 실제 구현(쌍별 요약을 열 모듈이 받는다) | `cpp/hooks.cpp`, `t_thermal/heat.py` | `test_exp03_fire`(T03) |
 | 스크립트 제어기(L1 걷기, L2 휘두르기) | 실제 구현 | `i_interface/scripted.py` | P08, `test_k04_grip_i05_body` |
 | 렌더 프로세스(개체 카메라, 타일 묶기, E 검사) | 실제 구현(카메라 묶음 렌더 A78) | `o_optics/` | `test_o01_render`, P08 |
-| 관찰자(SAPIEN 뷰어 또는 화면 밖 카메라) | 실제 구현. Xvfb에서만 띄워 봤다(사람이 실제 화면으로 보지 않았다) | `i_interface/observer.py` | `test_i03_observer` |
+| 관찰자(SAPIEN 뷰어 또는 화면 밖 카메라) | 실제 구현. 창 모드는 Xvfb에서만 띄워 봤다. 화면 밖 모드는 `--web`으로 브라우저에 MJPEG로 보낸다(키 입력도 같은 명령 길) | `i_interface/observer.py` | `test_i03_observer` |
 | B/C 계약 v0(별도 프로세스, 잠금 걸음, 정답 차단, 비정상 입력 거부) | 실제 구현. 촉각 온도·공기 온도·산소·연기·청각은 실제 값(A46, 3.4절), 감기는 쓴다(3.7절). 냄새·맛은 0, 섭취는 받기만 한다(미구현) | `i_interface/contract.py`, `b_mock.py`, `w_world/runner.py` | `test_i02_contract` |
 | 소리(발성·충돌음 합성, 지연·감쇠·가림, 두 귀) | 축약(3.4절, A49~A51) | `a_acoustics/acoustics.py`, `sound.py` | `test_exp09_sound`, P08 |
 | 열(1D 판·증발·마찰 자리) | 직접(A40) | `t_thermal/heat.py` | `test_exp03_fire` |
