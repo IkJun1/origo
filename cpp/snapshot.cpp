@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 7;
+static const uint32 FORMAT = 8;
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;

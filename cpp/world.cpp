@@ -211,7 +211,7 @@ void World::remove_last_agent() {
 // 지형 추종(A77): 몸통 높이 = 지금 발밑 땅 높이 + 0.9 m − depth(만들 때 땅 높이에 대한 z 이동으로 건다)
 void World::apply_squat(Agent &a) {
 	float z = -a.depth;
-	if (a.follow) { const Body *t = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(a.torso)); RVec3 c = t->GetCenterOfMassPosition(); float h = hf_height(c.GetX(), c.GetY()); if (h > -FLT_MAX) z += h - a.ground0; }
+	if (a.follow) { const Body *t = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(a.torso)); RVec3 c = t->GetCenterOfMassPosition(); float h = hf_height(c.GetX(), c.GetY()); if (h > -FLT_MAX) a.zterr = h - a.ground0; z += a.zterr; }   // 높이장 밖(창 끝 너머)은 마지막 땅 높이
 	if (z == a.zoff) return;
 	a.zoff = z; auto *base = static_cast<SixDOFConstraint *>(cons[a.base].c.GetPtr());
 	base->SetTranslationLimits(Vec3(-FLT_MAX, -FLT_MAX, z), Vec3(FLT_MAX, FLT_MAX, z));

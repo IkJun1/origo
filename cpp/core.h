@@ -63,7 +63,7 @@ struct Agent {
 	uint32 torso, upper[2], fore[2], hand[2]; int base = -1; int grip[2] = {-1, -1};
 	float shoulder[2][3];                                   // 어깨 점(몸통 몸체 좌표)
 	float vmax = 1.4f; float depth = 0, squat = 0;          // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
-	float ground0 = 0, zoff = 0; bool follow = false;        // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth)
+	float ground0 = 0, zoff = 0, zterr = 0; bool follow = false;   // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth), 마지막 땅 차이(높이장 밖이면 그대로 쓴다)
 	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
 };
 struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손

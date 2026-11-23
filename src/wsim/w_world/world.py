@@ -429,8 +429,15 @@ class World:
         앞 청크: 흙·질소·고인 물을 집계로(A74), 공기 격자의 기체는 바깥 계정으로, 새 창 밖의 물체는 몸체를 지우고 기록으로 얼린다.
         새 청크: 지형 높이장·흙·물·공기 격자를 그 청크에 만들고(A75) 집계 값으로 채운다. 얼려 둔 물체 가운데 새 창 안의 것을 되살린다.
         shortcut: 개체가 걸어서 청크 경계를 넘는 동안의 옮기기(몸통 높이의 지형 추종, 창 여럿)는 아직 없다. 렌더 프로세스는 전체 장면을 다시 받아야 한다."""
-        if self.agents: raise RuntimeError('move_detail: agents present')
-        if [b for b in self.core.active_ids() if b in self.body_obj]: raise RuntimeError('move_detail: bodies are awake')
+        new_o = np.array([128.0 * chunk[0], 128.0 * chunk[1]]); hf = terrain.HALF
+        for a in self.agents:                                                # 개체가 있으면 모두 새 창 안이어야 한다(걸어서 넘기, A79)
+            x = self.core.poses64(np.array([a['torso']], np.uint32))[0]
+            if np.abs(x[:2] - new_o).max() >= hf: raise RuntimeError('move_detail: an agent is outside the new window')
+        held = {int(self.core.gripped(k, h)) for k in range(len(self.agents)) for h in (0, 1)}
+        for b in self.core.active_ids():
+            if b in self.body_obj or b in held:
+                x = self.core.poses64(np.array([b], np.uint32))[0]
+                if np.abs(x[:2] - new_o).max() >= hf: raise RuntimeError('move_detail: an awake body is outside the new window')
         if self.clock.tick % PERIODS['control']: raise RuntimeError('move_detail only at control tick boundary')
         from .chunks import HALF as CH
         from ..f_fluids.air import Air
@@ -447,7 +454,7 @@ class World:
             r = self.objects[o]
             if r['body'] is None: continue
             X = self.core.poses64(np.array([r['body']], np.uint32))[0]
-            if inside(X): continue
+            if inside(X) or self.core.is_active(r['body']): continue
             self.frozen[o] = dict(pose=X[:7].copy(), spec=self.core.spec(r['body'])); b = r['body']
             self.core.remove_body(b); self.body_obj.pop(b, None); self.slot_obj[b & 0x7FFFFF] = -1; r['body'] = None; self.removed.add(int(b & 0x7FFFFF))
         self.core.remove_body(self.terrain_body)
@@ -472,6 +479,21 @@ class World:
                                    sp['mass'], np.asarray(sp['inertia'], np.float32), sp['allow_sleep'], sp['linear_cast'], o, False)
             self.core.set_rev(b, sp['rev']); self.objects[o]['body'] = b; self.body_obj[b] = o; self._index(o); self.changed.add(b)
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check()
+        self.__dict__.pop('_torso_ids', None); self.scene_reset = True              # 렌더·관찰자는 전체 장면을 다시 받는다
+
+    def follow_agents(self, margin=0.25):
+        """창이 개체를 따라간다(A79): 모든 개체가 같은 다른 청크에 margin 넘게 들어가면 그 청크로 옮긴다. 옮겼으면 True.
+        shortcut: 창 하나(128 m)라 개체가 경계를 넘은 뒤 margin(0.25 m) 동안은 앞 창의 땅 끝 너머에 있다(몸통은 마지막 땅 높이로 구속돼 떨어지지 않는다)."""
+        if not self.agents: return False
+        C = self.core.poses64(np.array([a['torso'] for a in self.agents], np.uint32))[:, :2]
+        ij = np.floor((C + 64.0) / 128.0).astype(int)
+        if not (ij == ij[0]).all() or tuple(ij[0]) == self.detail_chunk: return False
+        ctr = ij[0] * 128.0
+        if (64.0 - np.abs(C - ctr).max(1) < margin).any(): return False             # 경계에서 margin 안쪽은 기다린다(흔들림 막기)
+        try:
+            self.move_detail(tuple(int(v) for v in ij[0])); return True
+        except RuntimeError:
+            return False
 
     def remove_agent(self):
         """마지막 개체가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다."""
@@ -543,6 +565,7 @@ class World:
         self.core.clear_push()                                           # 시험 하중(push)은 이 제어 틱 동안만
         if self.animals.a: self.animals.step(PERIODS['control'] * DT)   # 다음 제어 틱의 걷는 힘(push)을 건다
         if self.bindings: self._watch_bindings()
+        if self.agents and self.clock.tick % 50 == 0: self.follow_agents()        # 창이 개체를 따라간다(A79, 0.1초마다)
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
     def check_state(self, arrays=()):

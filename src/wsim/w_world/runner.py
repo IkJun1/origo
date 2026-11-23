@@ -86,6 +86,10 @@ class Runner:
     def mesh_changed(self):
         """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸, 바뀐 색(탄 정도)을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저)."""
         w = self.w; conns = [c for c in (self.rconn if self.render else None, self.oconn) if c is not None]
+        if getattr(w, 'scene_reset', False):                     # 창을 옮겼다(A79): 전체 장면
+            w.scene_reset = False; pkg = self.package()
+            for c in conns: c.send(('reset', pkg))
+            return
         msgs = []
         if conns:
             from ..m_matter import materials
