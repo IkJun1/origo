@@ -150,7 +150,7 @@ class Chunks:
         고인 물은 칸 바닥 높이와 무관하게 청크 평균 깊이가 된다(집계 칸 하나). 격자는 0이 된다."""
         j, i = ij or self.home; soil = w.water.soil; s = w.water.surf
         if not self.detail[j, i]: raise RuntimeError('chunk is already aggregate')
-        if w.plants.p: raise RuntimeError('to_aggregate: plants in the detail chunk')
+        if any(w.in_window((r['x'], r['y'])) for r in w.plants.p.values()): raise RuntimeError('to_aggregate: plants in the detail chunk')
         if w.water.springs or w.water.containers.c: raise RuntimeError('to_aggregate: springs or containers in the detail chunk')   # 멈춘 격자에 물이 들어온다
         L = w.ledger; area = s.h.size * s.cell ** 2
         if abs(area - self.A) > 1e-9: raise RuntimeError('detail grid does not cover one chunk')

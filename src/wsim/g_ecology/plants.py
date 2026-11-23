@@ -65,6 +65,7 @@ class Plants:
         if not self.seed_objects() or self.w.water.surf.box is None: return
         s = self.w.water.surf
         for o, c in self._seeds_on_soil():
+            if not self.w.in_window(c): continue                                  # 보관 청크의 씨앗은 한 시간 흙에서만 먹는다
             j, i = s.ij(c[0], c[1]); kg = s.h[j, i] * s.cell ** 2 * 1000.0
             if kg > 0:
                 got = self.soak(o, kg, s.ACCOUNT)
@@ -82,20 +83,32 @@ class Plants:
         w = self.w; out = []
         for o in self.seed_objects():
             r = w.objects[o]
-            if r['body'] is None or r.get('static'): continue
-            if w.core.is_active(r['body']) or any(int(w.core.gripped(k, h)) == r['body'] for k in range(len(w.agents)) for h in (0, 1)): continue
+            if r.get('static') or (r['body'] is None and o not in w.frozen): continue
+            if r['body'] is not None and (w.core.is_active(r['body']) or any(int(w.core.gripped(k, h)) == r['body'] for k in range(len(w.agents)) for h in (0, 1))): continue
             V, _ = w.mesh_world(o); lo = V[np.argmin(V[:, 2])]
             from ..w_world import terrain
-            if lo[2] - w.ground(lo[0], lo[1]) < 0.003: out.append((o, V.mean(0)))   # 지형에 닿았다(흙 위)
+            g = self._ground(lo[0], lo[1])
+            if g is not None and lo[2] - g < 0.003: out.append((o, V.mean(0)))   # 지형에 닿았다(흙 위)
         return out
 
+    def _ground(self, x, y):
+        """(x, y)의 지형 높이: 상세 창이면 그 높이장, 보관 청크면 그때의 높이장(A83), 아니면 None."""
+        w = self.w
+        if w.in_window((x, y)): return w.ground(x, y)
+        from ..w_world import terrain
+        for d in w.dormant.values():
+            if w.in_window((x, y), d['origin']): return terrain.height_at(d['H'], x - d['origin'][0], y - d['origin'][1])
+        return None
+
     def _germinate(self, wx):
-        w = self.w; soil = w.water.soil; on = self._seeds_on_soil(); live = {o for o, _ in on}
+        w = self.w; on = self._seeds_on_soil(); live = {o for o, _ in on}
         for o in list(self.germ):
             if o not in live: del self.germ[o]                               # 들리거나 굴러간 씨앗은 처음부터
         for o, c in on:
             sp = materials.get(w.objects[o]['material'])['plant']; acc = ('water', o)
-            j, i = soil.surf.ij(c[0], c[1]); beta = (soil.S[j, i] / soil.depth - soil.wp) / (soil.fc - soil.wp)
+            wat = w.soil_at(c[0], c[1])
+            if wat is None: continue
+            soil = wat.soil; j, i = soil.surf.ij(c[0], c[1]); beta = (soil.S[j, i] / soil.depth - soil.wp) / (soil.fc - soil.wp)
             if beta >= sp['beta_germ']:                                       # 젖은 흙에서 먹는다(흙 버킷에서)
                 room = sp['imbibe'] * w.ledger[('object', o)] - (w.ledger[acc] if acc in w.ledger.index else 0.0)
                 got = soil.take(c[0], c[1], max(room, 0.0), self._open(acc)) if room > 0 else 0.0
@@ -117,7 +130,7 @@ class Plants:
         sp_name = w.objects[o]['material']
         if ('water', o) in w.ledger.index: w.ledger.transfer(('water', o), below, w.ledger[('water', o)])
         w.remove_object(o, below)
-        self.p[pid] = dict(species=sp_name, x=float(c[0]), y=float(c[1]), z0=w.ground(c[0], c[1]), stage='seedling', tt=0.0,
+        self.p[pid] = dict(species=sp_name, x=float(c[0]), y=float(c[1]), z0=self._ground(c[0], c[1]), stage='seedling', tt=0.0,
                            stem=None, h=0.0, seeds=[], binds=[], gain=0.0, light=0.0, water_need=0.0, water_got=0.0)
 
     def shoot(self, r): return 0.0 if r['stem'] is None else self.w.ledger[('object', r['stem'])]
@@ -136,7 +149,9 @@ class Plants:
             if r['tt'] < sp['tt_emerge']: return
             self._emerge(pid); r['stage'] = 'veg'
         if r['stage'] == 'veg' and r['tt'] >= sp['tt_flower']: r['stage'] = 'repro'
-        if r['tt'] >= sp['tt_mature']: self._ripen(pid); r['stage'] = 'mature'; return
+        if r['tt'] >= sp['tt_mature']:
+            if r['stem'] is not None and w.objects[r['stem']]['body'] is None: return   # 줄기가 얼어 있다(보관 청크): 상세가 되면 여문다(A83)
+            self._ripen(pid); r['stage'] = 'mature'; return
         # 빛: 줄기 끝에서 해 쪽 광선
         s = wx['sun']; top = np.array([r['x'], r['y'], r['z0'] + r['h'] + 0.01])
         direct = 0.0
@@ -148,7 +163,9 @@ class Plants:
         pot = sp['rue'] * par * sp['a_max'] * f_int * H / 1e6 * beta_T(T, sp)      # kg 마른 물질(CH2O) / 시간
         r['light'] += par * H
         if pot <= 0: return
-        soil = w.water.soil; j, i = soil.surf.ij(r['x'], r['y'])
+        wat = w.soil_at(r['x'], r['y'])
+        if wat is None: return
+        soil = wat.soil; j, i = soil.surf.ij(r['x'], r['y'])
         nN = sp['n_frac']; pot = min(pot, soil.N[j, i] / nN) if nN > 0 else pot      # 질소가 모자라면 그만큼
         a_s = sp['a_shoot'] if r['stage'] == 'veg' else (1 - sp['a_fruit']) * sp['a_shoot']
         a_f = 0.0 if r['stage'] == 'veg' else sp['a_fruit']
@@ -172,7 +189,9 @@ class Plants:
         return ids
 
     def _transpire(self, r, kg, src):
-        w = self.w; air = w.air; acc = air.account('vapor'); w.ledger.transfer(src, acc, kg)
+        w = self.w; air = w.air
+        if not w.in_window((r['x'], r['y'])): w.ledger.transfer(src, ('external', 'atmosphere'), kg); return   # 창 밖(보관 청크): 바깥 대기로
+        acc = air.account('vapor'); w.ledger.transfer(src, acc, kg)
         p = np.array([r['x'], r['y'], r['z0'] + max(r['h'], 0.05)])
         ix = np.clip(np.floor((p - air.o) / air.cell).astype(int), 0, np.array(air.shape) - 1); air.f['vapor'][tuple(ix)] += kg
 
@@ -185,12 +204,14 @@ class Plants:
         h = self.height(sp, m0)
         o = w.add_object(sp['stem_material'], 'hull', stem_points(sp['stem_w'], h), [r['x'], r['y'], r['z0']], static=True, fund_from=('plant', pid, 'below'), mass=m0)
         w.ledger.open(('water', o)); r['stem'] = o; r['h'] = h
+        if not w.in_window((r['x'], r['y'])): w.freeze_object(o)          # 보관 청크에서 돋았다: 줄기는 얼린 기록으로(A83)
 
     def _resize(self, pid):
         """줄기 높이가 5 mm 넘게 바뀌면 형상을 바꾼다(revision +1, 질량은 장부가 따로 든다)."""
         w = self.w; r = self.p[pid]; sp = self.species(r); h = self.height(sp, self.shoot(r))
         if h - r['h'] < 0.005: return
         o = r['stem']; b = w.objects[o]['body']; P = stem_points(sp['stem_w'], h)
+        if b is None: return                                                     # 얼린 줄기: 형상은 되살릴 때(높이는 기록에 남는다)
         from ..m_matter.geometry import hull_mesh
         hm = hull_mesh(P); g = w.geom.get(o); g.update(V=np.asarray(hm.vertices, float), F=np.asarray(hm.faces, np.int64), rev=g['rev'] + 1); g.pop('E', None)
         w.core.set_shape(b, np.concatenate([[w.hull_radius], np.asarray(hm.vertices, np.float32).ravel()]).astype(np.float32), 0.0, np.zeros(9, np.float32))
@@ -214,6 +235,13 @@ class Plants:
             self.nbind += 1; g = 2_000_000 + self.nbind
             h_ = w.core.bind(w.objects[o]['body'], sb, pos, sp['detach_F'], sp['detach_F'] * 0.01, g)
             r['seeds'].append(o); r['binds'].append(h_)
+
+    def thawed(self):
+        """상세 창이 보관 청크로 돌아와 줄기가 되살아났다(A83): 기다리던 여묾을 지금 한다(한 시간 과정을 그때 했어야 할 몫)."""
+        for pid in sorted(self.p):
+            r = self.p[pid]; sp = self.species(r)
+            if r['stage'] != 'mature' and r['tt'] >= sp['tt_mature'] and r['stem'] is not None and self.w.objects[r['stem']]['body'] is not None:
+                self._resize(pid); self._ripen(pid); r['stage'] = 'mature'
 
     def attached(self, pid):
         """아직 꼭지에 달린 씨앗."""

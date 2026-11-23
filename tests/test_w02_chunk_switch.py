@@ -38,5 +38,5 @@ def test_refuses_with_plants_and_is_deterministic():
     a, b = World(seed=2, threads=2), World(seed=2, threads=2)
     for w in (a, b): w.chunks.to_aggregate(w); w.fast_forward(48); w.chunks.to_detail(w)
     assert a.water.soil.S.tobytes() == b.water.soil.S.tobytes() and a.state_hash() == b.state_hash()
-    w = World(seed=0, threads=2); w.plants.p[0] = dict()
+    w = World(seed=0, threads=2); w.plants.p[0] = dict(x=0.0, y=0.0)
     with pytest.raises(RuntimeError): w.chunks.to_aggregate(w)

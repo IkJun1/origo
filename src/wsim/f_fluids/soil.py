@@ -27,7 +27,7 @@ class Soil:
         if self.N_ACCOUNT not in led.index: led.open(self.N_ACCOUNT, float(self.N.sum()))
         if self.ACCOUNT not in led.index: led.open(self.ACCOUNT, self.mass())
         if self.GROUND not in led.index: led.open(self.GROUND, 0.0)
-        self.rain = 0.0; self.pet = PET; self.vapor_out = 0.0
+        self.rain = 0.0; self.pet = PET; self.vapor_out = 0.0; self.dormant = False   # dormant: 상세 창 밖에 보관한 청크(A83) — 증기는 바깥 대기로
 
     def mass(self): return float(self.S.sum()) * self.A * RHO
 
@@ -61,10 +61,12 @@ class Soil:
             self._to_air(ev + ew); self.vapor_out = self.kg(ev + ew)
 
     def _vapor(self):
+        if self.dormant: return ('external', 'atmosphere')
         air = self.w.air; return air.account('vapor')
 
     def _to_air(self, depth):
         """칸별 증발량을 그 칸 바닥 위 공기 칸에 더한다(장부 이체는 부른 쪽)."""
+        if self.dormant: return
         air = self.w.air; s = self.surf; ny, nx = depth.shape
         J, I = np.nonzero(depth > 0)
         if len(J) == 0: return

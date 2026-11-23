@@ -46,3 +46,40 @@ def test_exp06_restore_squatting_and_fast_forward():
         if not [b for b in w.core.active_ids() if b in w.body_obj]: break
     w.fast_forward(24 * 20); blob = w.save(); w.fast_forward(72); a = (w.state_hash(), repr(w.plants.p), w.water.soil.S.tobytes())
     w3 = World.restore(blob, 4); w3.fast_forward(72); assert (w3.state_hash(), repr(w3.plants.p), w3.water.soil.S.tobytes()) == a
+
+
+def test_exp06_walk_away_and_back():
+    """EXP06 + 청크 스트리밍(A83). 기준은 돌리기 전에 적었다:
+    - 심고 물 준 뒤 개체가 서쪽으로 70 m 걸어 청크 (−1, 0)에 가면 창이 따라가고, 밭 청크 (0, 0)은 1 m 흙 격자째 보관된다(집계 평균이 아니다).
+    - 개체가 떠나 있는 동안 빨리감기로 보관 청크의 식물이 싹 트고 자란다(보관 청크 흙에서 물을 먹는다). 장부·보관 배열이 닫힌다.
+    - 개체가 청크 (−1, 0)에 다시 들어와 밭으로 걸어오면 보관 격자가 그대로 되살아나고(흙 물 배열이 떠날 때와 빨리감기 뒤 값으로 이어짐),
+      얼었던 줄기가 되살아나 여물고(씨앗 실제 물체), 쪼그려 씨앗 하나를 딴다."""
+    from wsim.i_interface.puppet import Puppet
+    sc = exp06.build(); w = sc['world']; rec = {}
+    step(sc, exp06.sow(sc, rec)); step(sc, exp06.water_seed(sc, rec))
+    assert rec['seed_on_ground'] and rec['poured'] > 0.5
+    p = sc['puppet']
+    for x in (-35.0, -70.0): step(sc, p.walk_to(x, -0.05, np.pi, vmax=1.4, tol=0.05))   # walk_to는 30초까지라 두 번
+    assert w.detail_chunk == (-1, 0) and (32, 32) in w.dormant and w.objects[sc['seed']]['body'] is None
+    S_left = w.dormant[(32, 32)]['water'].soil.S.copy()
+    w.remove_agent()
+    for _ in range(3000):
+        w.control_tick()
+        if not [b for b in w.core.active_ids() if b in w.body_obj]: break
+    for d in range(160):
+        w.fast_forward(24)
+        if w.plants.p and all(r['tt'] >= materials.get('seed')['plant']['tt_mature'] for r in w.plants.p.values()): break
+    pid = sorted(w.plants.p)[0]; r = w.plants.p[pid]
+    assert r['stem'] is not None and w.objects[r['stem']]['body'] is None and r['stage'] == 'repro'   # 줄기가 얼어 있어 아직 여물지 않았다
+    S_now = w.dormant[(32, 32)]['water'].soil.S
+    assert not np.array_equal(S_now, S_left)                                     # 보관 흙이 빨리감기 동안 돌았다
+    w.ledger.check_closed(); w._check_dormant()
+    k = w.add_agent(-70.0, -0.05, 0.0); p = Puppet(w, k); sc['puppet'] = p; sc['k'] = k
+    x, y = r['x'] - 0.30, r['y'] + 0.22
+    step(sc, p.walk_to(-35.0, y, 0.0, vmax=1.4, tol=0.05)); step(sc, p.walk_to(x, y, 0.0, vmax=1.4, tol=0.02))
+    assert w.detail_chunk == (0, 0) and not w.dormant and w.objects[r['stem']]['body'] is not None
+    assert r['stage'] == 'mature' and r['seeds'], r['stage']                   # 줄기가 되살아날 때 기다리던 여묾을 한다
+    step(sc, p.wait(1.0))
+    sc['pid'] = pid; step(sc, exp06.harvest(sc, rec))
+    o = rec['held_obj']; assert rec['seed_gripped'] and w.objects[o]['material'] == 'seed' and w.objects[o]['body'] is not None
+    w.ledger.check_closed(); w.water.check(); w.chunks.check()

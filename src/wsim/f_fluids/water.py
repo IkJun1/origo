@@ -98,9 +98,9 @@ class Water:
     WET = 1e-3                     # 몸체 아래 수심이 이보다 얕으면 부력 평면을 주지 않는다(m)
     WAKE = 5e-3
 
-    def __init__(self, world):
-        self.w = world; H = np.asarray(world.H, float)
-        self.surf = SurfaceWater(world.ledger, H[1::2, 1::2], 1.0, tuple(np.asarray(world.origin) - 64.0))
+    def __init__(self, world, H=None, origin=None):
+        self.w = world; H = np.asarray(world.H if H is None else H, float); origin = world.origin if origin is None else origin
+        self.surf = SurfaceWater(world.ledger, H[1::2, 1::2], 1.0, tuple(np.asarray(origin) - 64.0))
         self.springs = []          # (x, y, kg/s): 바깥 계정에서 들어온다
         self.fluid = (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32))
         self.h_prev = self.surf.h.copy(); self._shown = np.zeros_like(self.surf.h); self._shown_box = None
