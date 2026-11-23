@@ -150,7 +150,7 @@ struct PyWorld {
 		Params &p = w->prm;
 		for (auto kv : d) { std::string k = py::str(kv.first); float v = kv.second.cast<float>();
 			if (k == "K") p.K = v; else if (k == "D") p.D = v; else if (k == "Fmax") p.Fmax = v; else if (k == "Pmax") p.Pmax = v; else if (k == "Kr") p.Kr = v; else if (k == "Tmax") p.Tmax = v;
-			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v;
+			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
 			else if (k == "palm_z") p.palm[2] = v; else throw std::invalid_argument("unknown param " + k); }
 	}
 };
@@ -185,6 +185,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("add_agent", &PyWorld::add_agent).def("set_commands", &PyWorld::set_commands)
 		.def("set_vmax", [](PyWorld &s, int k, float v) { s.w->agents.at(k).vmax = v; })
 		.def("set_squat", [](PyWorld &s, int k, float d) { s.w->agents.at(k).squat = d; })   // 몸통을 낮출 목표 깊이(m, 0 = 서기). 코어가 squat_rate로 움직인다
+		.def("speed_cap", [](PyWorld &s, int k) { auto &a = s.w->agents.at(k); return std::min(a.vmax, a.vlim); })   // 지금 이동 속도 상한(자세·비탈·짐)
 		.def("squat_depth", [](PyWorld &s, int k) { return s.w->agents.at(k).depth; })
 		.def("remove_last_agent", [](PyWorld &s) { s.w->remove_last_agent(); })
 		.def("reshape", [](PyWorld &s, uint32 id, int kind, F32 p) { s.w->reshape(id, kind, vecf(p)); })

@@ -25,6 +25,7 @@ World::World(float dt_, int threads_, uint max_bodies_) : dt(dt_), threads(threa
 	s.mBodyPairCacheMaxDeltaPositionSq = 0.0f; s.mBodyPairCacheCosMaxDeltaRotationDiv2 = 1.0f;
 	ps->SetPhysicsSettings(s);
 	v_pre.resize(max_bodies); w_pre.resize(max_bodies); fwork.assign(max_bodies, 0.0);
+	supported_ix.assign(max_bodies, 0); squeeze_listener.supported = &supported_ix; squeeze_listener.mode = &prm.squeeze_mode; ps->SetContactListener(&squeeze_listener);
 	motion_ix.assign(max_bodies, 0); rolling_ix.assign(max_bodies, 0.0f); agent_ix.assign(max_bodies, -1); part_ix.assign(max_bodies, -1); temp_ix.assign(max_bodies, 293.15f);
 }
 
@@ -78,6 +79,7 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	b.mCollisionGroup = make_group(s);
 	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
 	set_mass(s, b); b.mAllowedDOFs = dofs(s);
+	if (s.kind == COMPOUND) b.mUseManifoldReduction = false;   // 부품 여럿(그릇)의 접촉을 합치면 바닥판 접점이 빠져 3.6~8 mm 가라앉았다(A81)
 	Body *body = with_id ? bi().CreateBodyWithID(BodyID(s.id), b) : bi().CreateBody(b);
 	if (!body) throw std::runtime_error("body limit reached");
 	s.id = body->GetID().GetIndexAndSequenceNumber();

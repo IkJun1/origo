@@ -146,6 +146,7 @@ class World:
             if self.chunks.detail_here(): self.plants.wet_tick(); soil.step((b - last) * DT)   # 집계로 넘긴 청크의 상세 격자는 멈춘다(A74)
             self.core.skip_ticks(b - self.clock.tick); self.clock.tick = b
             self._hour_tick(b)
+            if [x for x in self.core.active_ids() if x in self.body_obj]: self._settle_woken()   # 한 시간 과정이 깨운 몸체(싹 튼 씨앗 옆 그릇 등)는 상세 물리로 잠재운다
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check()
 
     def _water_tick(self, tick):
@@ -424,6 +425,14 @@ class World:
         """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at)."""
         return terrain.height_at(self.H, x - self.origin[0], y - self.origin[1])
 
+    def _settle_woken(self, max_s=30.0):
+        """빨리감기 중 한 시간 과정(씨앗이 싹 터 몸체가 사라짐, 줄기 형상 바뀜)이 이웃 몸체를 깨우면(J-6) 같은 시계로 상세 물리를 돌려 잠재운다.
+        받침이 사라졌으면 떨어지는 것도 물리다(그 자리에 얼리지 않는다). max_s 안에 잠들지 않으면 멈춘다."""
+        for _ in range(int(round(max_s / (PERIODS['control'] * DT)))):
+            self.control_tick()
+            if not [x for x in self.core.active_ids() if x in self.body_obj]: return
+        raise RuntimeError('fast_forward: woken bodies did not settle')
+
     def move_detail(self, chunk):
         """상세 창을 다른 청크로 옮긴다(청크 스트리밍, A76). 개체가 없고 물체가 모두 잠들었을 때만(빨리감기와 같은 조건).
         앞 청크: 흙·질소·고인 물을 집계로(A74), 공기 격자의 기체는 바깥 계정으로, 새 창 밖의 물체는 몸체를 지우고 기록으로 얼린다.
@@ -511,7 +520,7 @@ class World:
         for k, a in enumerate(self.agents):
             goal = q['depth'] if self.posture[k] else 0.0; d = self.core.squat_depth(k)
             if goal == d and self.torso_shape[k] is None and not self.posture[k]: continue
-            self.core.set_squat(k, goal); self.core.set_vmax(k, q['walk'] if goal or d else bs.WALK)
+            self.core.set_squat(k, goal); self.core.set_vmax(k, q['walk'] if goal or d else bs.RUN)
             p = bs.torso_capsule(d + float(np.clip(goal - d, -dmax, dmax)))
             if p != (self.torso_shape[k] or bs.torso_capsule(0.0)):
                 self.core.reshape(a['torso'], ka.CAPSULE, np.asarray(p, np.float32)); self.changed.add(a['torso'])

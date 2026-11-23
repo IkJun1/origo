@@ -25,7 +25,7 @@ void World::advance(int n) {
 		double t1 = now();
 		ps->Update(dt, 1, temp.get(), jobs.get());
 		double t2 = now();
-		++tick; if (tick % 5 == 0) ground_guard(act); hook();   // 제어 틱(5 스텝)마다: 땅 밑 몸체는 10 ms에 1 mm도 못 간다
+		++tick; if (tick % 5 == 0) ground_guard(act); hook(); squeeze_boost();   // 제어 틱(5 스텝)마다: 땅 밑 몸체는 10 ms에 1 mm도 못 간다
 		t_jolt += t2 - t1; t_hook += (t1 - t0) + (now() - t2);
 	}
 	for (auto &kv : pairs) if (kv.second.adv_steps) emit_pair(kv.second);
@@ -68,7 +68,14 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 		bool moving = ag.depth != ag.squat;
 		if (moving) { float dm = prm.squat_rate * dt; ag.depth += std::clamp(ag.squat - ag.depth, -dm, dm); }   // 다리 힘은 재지 않는다(위치 구동, 7.2절)
 		if (moving || tick % 5 == 0) apply_squat(ag);   // 쪼그림은 스텝마다, 지형 추종은 제어 틱마다(10 ms에 1.4 cm 걷는다)
-		Vec3 vc = qt * Vec3(ag.cmd.v[0], ag.cmd.v[1], 0); float sp = vc.Length(); if (sp > ag.vmax) vc *= ag.vmax / sp;
+		Vec3 vc = qt * Vec3(ag.cmd.v[0], ag.cmd.v[1], 0); float sp = vc.Length();
+		if (tick % 5 == 0) {   // 비탈·짐 속도 상한(I05, A82): Tobler 꼴 exp(−3.5|tanθ + 0.05|)(최댓값으로 정규화) × max(0, 1 − 짐/40 kg). 비탈은 가려는 쪽 0.5 m 앞 땅 높이 차
+			float load = 0; for (int h = 0; h < 2; ++h) if (ag.grip[h] >= 0) { auto it = bodies.find(cons[ag.grip[h]].b); if (it != bodies.end()) load += it->second.mass; }
+			float tn = 0; RVec3 c = T.GetTranslation();
+			if (hf_n && sp > 1e-6f) { Vec3 d = vc / sp; float h0 = hf_height(c.GetX(), c.GetY()), h1 = hf_height(c.GetX() + 0.5 * d.GetX(), c.GetY() + 0.5 * d.GetY()); if (h0 > -FLT_MAX && h1 > -FLT_MAX) tn = (h1 - h0) / 0.5f; }
+			ag.vlim = prm.run * std::min(1.0f, std::exp(-3.5f * std::fabs(tn + 0.05f)) / std::exp(-3.5f * 0.05f)) * std::max(0.0f, 1.0f - load / prm.load_limit);
+		}
+		float vm = std::min(ag.vmax, ag.vlim); if (sp > vm) vc *= vm / sp;
 		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, ag.cmd.v[2]));
 		for (int h = 0; h < 2; ++h) {
 			Body *hand = L.TryGetBody(BodyID(ag.hand[h])), *fore = L.TryGetBody(BodyID(ag.fore[h])), *upper = L.TryGetBody(BodyID(ag.upper[h]));
@@ -254,4 +261,34 @@ void World::ground_guard(const BodyIDVector &act) {
 		Vec3 v = b->GetLinearVelocity(); if (v.GetZ() < 0) b->SetLinearVelocity(Vec3(v.GetX(), v.GetY(), 0));
 		++ground_rescues;
 	}
+}
+
+// 끼임 반복(A81, K03 D 정지 관통): light_mass보다 가벼운 동적 몸체가 이 스텝에 정적 몸체(땅·돌판)와 30배 넘게 무거운 동적 몸체 둘 다에 닿아 있으면
+// 그 몸체(와 그 섬)의 속도·위치 반복을 60/30으로, 아니면 기본으로 되돌린다. 모든 가벼운 몸체에 늘리면 EXP03·EXP11의 결과가 바뀌었다(낀 경우만 고친다)
+void World::squeeze_boost() {
+	if (prm.light_mass <= 0 || !prm.squeeze_mode) return;
+	const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
+	std::map<uint32, std::pair<bool, float>> st;   // 가벼운 몸체 → (정적과 닿음, 닿은 동적 상대 가운데 가장 무거운 질량)
+	for (auto &c : li) {
+		float jn = 0; for (uint i = 0; i < c.mNumPoints; ++i) jn += c.mNonPenetrationLambda[i];
+		if (!(jn > 0)) continue;
+		const Body *a = L.TryGetBody(c.mBodyA), *b = L.TryGetBody(c.mBodyB); if (!a || !b) continue;
+		for (int k = 0; k < 2; ++k) {
+			const Body *x = k ? b : a, *y = k ? a : b; if (!x->IsDynamic()) continue;
+			float mx = 1.0f / x->GetMotionProperties()->GetInverseMass(); if (mx >= prm.light_mass) continue;
+			auto &e = st[x->GetID().GetIndexAndSequenceNumber()];
+			if (y->IsStatic()) e.first = true;
+			else if (y->IsDynamic()) e.second = std::max(e.second, 1.0f / y->GetMotionProperties()->GetInverseMass());
+		}
+	}
+	std::fill(supported_ix.begin(), supported_ix.end(), 0);
+	for (auto &kv : st) if (kv.second.first) supported_ix[BodyID(kv.first).GetIndex()] = 1;
+	if (!(prm.squeeze_mode & 1)) return;
+	std::vector<uint32> now_;
+	for (auto &kv : st) { const Body *x = L.TryGetBody(BodyID(kv.first)); if (kv.second.first && kv.second.second >= 30.0f / x->GetMotionProperties()->GetInverseMass()) now_.push_back(kv.first); }
+	std::sort(now_.begin(), now_.end());
+	if (now_ == squeezed) return;
+	for (uint32 id : squeezed) if (!std::binary_search(now_.begin(), now_.end(), id)) { Body *x = L.TryGetBody(BodyID(id)); if (x && x->IsDynamic()) { x->GetMotionProperties()->SetNumVelocityStepsOverride(0); x->GetMotionProperties()->SetNumPositionStepsOverride(0); } }
+	for (uint32 id : now_) { Body *x = L.TryGetBody(BodyID(id)); x->GetMotionProperties()->SetNumVelocityStepsOverride(60); x->GetMotionProperties()->SetNumPositionStepsOverride(30); }
+	squeezed = now_;
 }

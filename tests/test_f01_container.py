@@ -2,7 +2,8 @@
 - 수위: 네모 그릇(속 28 × 28 × 14 cm)에 5 L를 부으면 수면 높이 = 5 L / 속 바닥 넓이 ±10%, 그릇 몸체 질량 = 그릇 + 물 ±1%.
 - 기울이면 쏟아진다: 20° 쐐기 위 그릇에 8 L를 부으면 남는 물 = 기운 그릇의 들이(a²(H − a tanθ / 2)) ±10%. 넘친 물은 아래 그릇이 받고
   (붓기), 받는 그릇이 없으면 지표수로 간다. 장부 닫힘.
-- 구멍으로 샌다: 바닥 구멍 4 cm²로 물이 다 빠지는 시간 = (A_속 / (C_d A_구멍)) √(2 h₀ / g) ±10%(Torricelli).
+- 구멍으로 샌다: 바닥 구멍 4 cm²로 물이 1%까지 빠지는 시간 = (A_속 / (C_d A_구멍)) (√(2 h₀ / g) − √(2 · 0.01 h₀ / g)) ±10%(Torricelli).
+  (처음에는 '다 빠지는 시간'이었다. 그릇이 지형에 8 mm 가라앉아 평평했던 동안만 맞았다. A81로 바로 선 그릇은 D 허용 안에서 0.1° 기울어 가운데 구멍 밑에 4.9 mL가 남는다.)
 - 잠긴 부피만큼 수위가 오른다: 화강암 6 cm 정육면체를 넣으면 수위가 V / A_속 ±10% 오른다. 나무 토막은 그릇 물에 뜬다(잠긴 깊이 = 두께 × 밀도비 ±15%).
 - 잠기면 찬다: 웅덩이 바닥에 가라앉은 화강암 그릇이 입구 높이까지 찬다(들이 ±10%).
 - 저장 → 복원 → 계속 실행이 비트 동일."""
@@ -70,8 +71,9 @@ def test_container_tilt_spills_into_bowl_below_or_ground():
 def test_container_hole_drains_like_torricelli():
     A_h = 4e-4; w = World(seed=0, threads=2); o = bowl(w, [0, 0, 0.01], holes=[([0.0, 0.0, T], A_h)])
     run(w, 0.3); fill(w, o, 5.0); w.water.containers.step(0.0); h0 = level(w, o); t = 0.0
-    while w.water.containers.volume(o) > 1e-6 and t < 200: run(w, 0.04); t += 0.04
-    ana = A_IN ** 2 / (CD * A_h) * np.sqrt(2 * h0 / 9.81)
+    v0 = w.water.containers.volume(o)
+    while w.water.containers.volume(o) > 0.01 * v0 and t < 200: run(w, 0.04); t += 0.04   # 1%까지(A81: D 정지 관통 1 mm 안의 기울기가 가운데 구멍 밑에 물을 남길 수 있다, 이 그릇은 최대 약 32 mL)
+    ana = A_IN ** 2 / (CD * A_h) * (np.sqrt(2 * h0 / 9.81) - np.sqrt(2 * 0.01 * h0 / 9.81))   # Torricelli: 수위 h0 → 0.01 h0까지
     assert abs(t / ana - 1) <= 0.10, (t, ana)
     closed(w)
 

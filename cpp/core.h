@@ -25,6 +25,7 @@
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/ContactConstraintManager.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <array>
 #include <deque>
@@ -62,7 +63,8 @@ struct Command {   // 제어 틱마다 바뀌는 구동기 명령(몸통 기준 
 struct Agent {
 	uint32 torso, upper[2], fore[2], hand[2]; int base = -1; int grip[2] = {-1, -1};
 	float shoulder[2][3];                                   // 어깨 점(몸통 몸체 좌표)
-	float vmax = 1.4f; float depth = 0, squat = 0;          // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
+	float vmax = 5.0f, vlim = 5.0f; float depth = 0, squat = 0;   // vmax: 자세 상한(B 쪽 몸, 서기 = 달리기 5 m/s, 쪼그림 0.3), vlim: 비탈·짐 상한(I05, A82)
+	         // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
 	float ground0 = 0, zoff = 0, zterr = 0; bool follow = false;   // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth), 마지막 땅 차이(높이장 밖이면 그대로 쓴다)
 	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
 };
@@ -74,7 +76,8 @@ struct PairState {     // 접촉 사건 누적(3.1절)
 	double adv_jn = 0, adv_work = 0, adv_slip = 0, adv_p[3] = {0, 0, 0}, adv_n[3] = {0, 0, 0}, adv_S[6] = {}; int adv_steps = 0;   // adv_S: Σ v_t v_tᵀ dt(미끄럼 축)   // 이번 advance 요약(절단·열 입력)
 };
 struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
-	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f;
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f;
+	int squeeze_mode = 3;   // squeeze_mode: 1 = 낀 몸체 반복 60/30, 2 = 땅에 받친 가벼운 몸체 쪽 질량비 10 상한(충격 전파), 3 = 둘 다   // light_mass: 이보다 가벼운 동적 몸체의 섬은 반복 60/30(A81)
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };
 
@@ -86,7 +89,23 @@ struct AgentGroupFilter : public GroupFilter {
 		if ((sa >> 2) != 0 && (sa >> 2) == (sb >> 2)) return false;
 		return a.GetGroupID() == CollisionGroup::cInvalidGroup || b.GetGroupID() == CollisionGroup::cInvalidGroup || a.GetGroupID() != b.GetGroupID() || ((sa & 3) != 0 && (sb & 3) != 0); }
 };
+// 충격 전파(A81): 지난 스텝에 정적 몸체(땅)에 닿은 가벼운 몸체는 땅에 받쳐 있다고 보고, 그것과 무거운 동적 몸체의 접촉에서만
+// 무거운 쪽 역질량을 키워 실효 질량비를 10으로 둔다(Guendelman 2003의 충격 전파와 같은 생각). 땅에 닿지 않은 접촉(도구·조각·묶인 끈)은 그대로다
+struct SqueezeListener : public ContactListener {
+	const std::vector<uint8> *supported = nullptr; const int *mode = nullptr;
+	void limit(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &cs) const {
+		if (!(*mode & 2) || !a.IsDynamic() || !b.IsDynamic()) return;
+		bool sa = (*supported)[a.GetID().GetIndex()], sb = (*supported)[b.GetID().GetIndex()]; if (!sa && !sb) return;
+		float ia = a.GetMotionProperties()->GetInverseMass(), ib = b.GetMotionProperties()->GetInverseMass(); if (ia <= 0 || ib <= 0) return;
+		float nz = m.mWorldSpaceNormal.GetZ();                    // a → b 법선. 누르는 것은 위에 있는 무거운 몸체뿐(옆에 닿은 것은 끼임이 아니다)
+		if (sa && ia > 10 * ib && nz > 0.5f) { float k = ia / (10 * ib); cs.mInvMassScale2 = k; cs.mInvInertiaScale2 = k; }        // a가 가볍고 받쳐 있고 b(무거움)가 위에서 누른다
+		else if (sb && ib > 10 * ia && nz < -0.5f) { float k = ib / (10 * ia); cs.mInvMassScale1 = k; cs.mInvInertiaScale1 = k; }
+	}
+	void OnContactAdded(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &cs) override { limit(a, b, m, cs); }
+	void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &cs) override { limit(a, b, m, cs); }
+};
 struct World {
+	SqueezeListener squeeze_listener; std::vector<uint8> supported_ix;   // 인덱스별: 지난 스텝 정적 몸체에 닿은 가벼운 동적 몸체
 	Ref<AgentGroupFilter> group_filter;   // init_jolt 뒤에 만든다(Jolt 할당자)
 	void set_group(uint32 id, int g, int sub = 0);
 	CollisionGroup make_group(const BodySpec &s) const;
@@ -120,7 +139,9 @@ struct World {
 	std::vector<uint32> fluid_ids; std::vector<std::array<float, 12>> fluid;   // 물에 닿은 몸체: 수면 점 3, 법선 3, 물 속도 3, 밀도, 선형·회전 항력 계수(물 모듈이 40 ms마다 넣는다)
 	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
 	int hf_n = 0; float hf_cell = 0; double hf_ox = 0, hf_oy = 0; std::vector<float> hf_h;   // hf_ox, hf_oy: 높이장 몸체 위치(상세 창 가운데)   // 지형 높이 표본(행 = y). 땅 밑 지킴이 읽는다
-	int64_t ground_rescues = 0;                              // 땅 밑으로 간 몸체를 밀어 올린 횟수(진단)
+	int64_t ground_rescues = 0;
+	std::vector<uint32> squeezed;                            // 끼임 반복(A81): 지금 반복을 늘린 가벼운 몸체(저장한다)
+	void squeeze_boost();                              // 땅 밑으로 간 몸체를 밀어 올린 횟수(진단)
 	float hf_height(double x, double y) const;
 	void ground_guard(const BodyIDVector &act);
 	int steps_in_advance = 0; double t_jolt = 0, t_hook = 0, t_read = 0;
