@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <algorithm>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
@@ -165,7 +166,8 @@ struct World {
 	// 개체
 	int add_agent(const Agent &a);
 	void remove_last_agent();
-	void reshape(uint32 id, int kind, const std::vector<float> &p);   // 형상만 바꾼다(질량·관성 그대로, revision + 1)
+	void reshape(uint32 id, int kind, const std::vector<float> &p);
+	void set_terrain(uint32 id, int j0, int i0, int ny, int nx, const float *v);   // 형상만 바꾼다(질량·관성 그대로, revision + 1)
 	void apply_squat(Agent &a);
 	void grip(int agent, int hand);
 	void release(int agent, int hand, int reason);

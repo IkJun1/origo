@@ -4,14 +4,14 @@
 - 날씨: 계절·하루 주기 + 시드로 정한 매끄러운 잡음(값 잡음, 정수 시각 칸마다 splitmix64 해시). 기온·습도·바람·구름·비(눈).
   비는 장마 철에 잦다. 기온이 0 °C 밑이면 눈으로 표시한다.
 - 잠재 증발량: Priestley–Taylor(α 1.26, 순복사 = 0.6 × 수평면 일사, 밤 0).
-shortcut: 눈은 쌓이지 않고 비처럼 흙에 든다(적설 모형 없음). 번개는 없다. 바람은 공기 격자를 밀지 않는다. 기온은 공기 격자 바깥 값에 넣지 않는다(식물·증발만 읽는다)."""
+shortcut: 눈은 쌓이지 않고 비처럼 흙에 든다(적설 모형 없음). 번개는 집계 청크의 불만 붙인다(A87, 상세 물체에는 아직 떨어지지 않는다). 바람은 공기 격자를 밀지 않는다. 기온은 공기 격자 바깥 값에 넣지 않는다(식물·증발만 읽는다)."""
 import numpy as np
 
 LAT, LON = 37.5, 127.0                       # 온대 몬순(어림). 세계 +x = 동, +y = 북
 START = np.datetime64('2027-04-01T00:00')   # 틱 0 = 현지(UTC+9) 4월 1일 9시(UTC로 둔다). 짧은 실험 장면이 낮에 있다
 LOCAL0 = 9.0                                # 틱 0의 현지 시각(h)
-CLIMATE = dict(t_mean=12.5, t_amp=13.5, t_day=5.0, t_noise=3.0, rain_scale=1.0, wet_base=0.22, wet_monsoon=0.30, rain_wet=15e-3)
-# 연평균 기온 °C, 연교차의 절반, 하루 교차의 절반, 날씨 잡음 표준편차 K, 비 배율, 비 오는 날 비율(평시·장마 더함), 비 오는 날 평균 비 m/일 (서울 어림, 미검증)
+CLIMATE = dict(t_mean=12.5, t_amp=13.5, t_day=5.0, t_noise=3.0, rain_scale=1.0, wet_base=0.22, wet_monsoon=0.30, rain_wet=15e-3, flash=0.05)
+# 연평균 기온 °C, 연교차의 절반, 하루 교차의 절반, 날씨 잡음 표준편차 K, 비 배율, 비 오는 날 비율(평시·장마 더함), 비 오는 날 평균 비 m/일, 번개 세기 /km²/h (서울 어림, 미검증)
 H = 3600.0
 ADAPT, E_MIN, NIGHT = 1.24, 100.0, 0.02   # 렌더 노출(눈 순응 어림): 수평면 일사 E를 밝기 1.24로(지난 고정 조명의 수평면 값), E가 100 W/m²보다 어두우면 순응하지 않는다. 밤 바닥값
 
@@ -76,7 +76,8 @@ class Sky:
         rain = np.where(wet, c['rain_scale'] * c['rain_wet'] / 86400.0 * (1 + 2 * strength) / (1 + 2 * _E_STRENGTH) * burst, 0.0)
         rh = np.clip(0.62 + 0.3 * np.minimum(strength, 1) + 0.1 * wet - 0.15 * np.cos(2 * np.pi * (hr - 15.0) / 24.0) * (1 - cloud), 0.15, 1.0)
         wind = 2.5 * np.exp(0.45 * smooth(s, 5, t, 0.5 * 86400)); wdir = np.pi * smooth(s, 6, t, 2 * 86400)
-        return dict(T=T, rh=rh, wind=wind, wind_dir=wdir, cloud=cloud, rain=rain, snow=wet & (T < 273.15))
+        light = np.where(wet & (strength > 0.5), c['flash'] * np.clip((T - 288.15) / 10.0, 0, 1) * np.clip(strength - 0.5, 0, 2), 0.0)   # 번개 /km²/h: 센 비 + 따뜻함(대류, A87)
+        return dict(T=T, rh=rh, wind=wind, wind_dir=wdir, cloud=cloud, rain=rain, snow=wet & (T < 273.15), lightning=light)
 
     def pet(self, T, ghi):
         """Priestley–Taylor 잠재 증발량(m/s 물 깊이)."""

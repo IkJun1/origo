@@ -35,7 +35,7 @@ class Soil:
 
     def step(self, dt):
         """dt초. 순서: 비 → 지표수 침투 → 배수 → 증발. 이체는 칸 합으로 한 번씩(배열 모듈 보고)."""
-        led = self.w.ledger; s = self.surf; S = self.S
+        led = self.w.ledger; s = self.surf; S = self.S; s.reconcile()
         room = np.maximum(self.por * self.depth - S, 0.0); cap = np.minimum(self.Ks * dt, room)
         if self.rain > 0:                                            # 비: 흙이 먼저 받고 넘친 것은 지표수로
             r = self.rain * dt; into = np.minimum(r, cap); over = r - into
@@ -59,6 +59,7 @@ class Soil:
             S -= ev; led.transfer(self.ACCOUNT, self._vapor(), self.kg(ev))
             if ew.any(): s.h -= ew; led.transfer(s.ACCOUNT, self._vapor(), self.kg(ew)); s.reset_box()
             self._to_air(ev + ew); self.vapor_out = self.kg(ev + ew)
+        s.reconcile()
 
     def _vapor(self):
         if self.dormant: return ('external', 'atmosphere')

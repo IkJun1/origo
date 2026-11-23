@@ -51,6 +51,12 @@ class SurfaceWater:
         if got > 0: self.h[j, i] -= got / (RHO * self.cell ** 2); self.led.transfer(self.ACCOUNT, dst, got)
         return got
 
+    def reconcile(self):
+        """배열 합과 계정의 반올림 차(칸마다 더하고 빼는 순서가 달라 남는 1e-10 kg 꼴)를 반올림 계정과 맞춘다(A13)."""
+        L = self.led; d = L[self.ACCOUNT] - self.mass()
+        if d > 0: L.transfer(self.ACCOUNT, L.ROUNDING, min(d, L[self.ACCOUNT]))
+        elif d < 0: L.absorb_rounding(self.ACCOUNT, -d)
+
     def surface(self, x, y):
         """(수면 높이, 수심, 속도 u, v, 수면 기울기 ∂η/∂x, ∂η/∂y) — 칸 값(기울기는 이웃 칸 중앙 차분)."""
         j, i = self.ij(x, y); ny, nx = self.h.shape

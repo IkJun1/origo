@@ -139,7 +139,8 @@ class Animals:
 
     def _die(self, o, cause):
         st = self.a[o]; st['alive'] = False; st['cause'] = cause
-        self.w.core.set_upright(self.w.objects[o]['body'], False); self.log.append((self.w.clock.tick, o, 'death', cause))
+        self.w.core.set_upright(self.w.objects[o]['body'], False); self.w.core.set_allow_sleep(self.w.objects[o]['body'], True)   # 사체는 잠든다(빨리감기·부패, A85)
+        self.log.append((self.w.clock.tick, o, 'death', cause))
 
     def state(self): return {k: {kk: (vv.copy() if isinstance(vv, np.ndarray) else vv) for kk, vv in v.items()} for k, v in self.a.items()}
     def load(self, st): self.a = {k: {kk: (vv.copy() if isinstance(vv, np.ndarray) else vv) for kk, vv in v.items()} for k, v in (st or {}).items()}

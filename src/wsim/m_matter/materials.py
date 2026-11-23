@@ -8,16 +8,16 @@
 # impact_modes: 충돌음 모드 표 이름(PyImpact 측정 자료: stone, wood_hard). 없으면 그 물체는 울리지 않는다(흙)
 MATERIALS = {
     'granite': dict(density=2650.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.50, 0.47, 0.44),
-                    youngs=55e9, poisson=0.25, fracture_energy=38.0, k=2.8, c=790.0, emissivity=0.9, impact_modes='stone',
+                    youngs=55e9, poisson=0.25, fracture_energy=38.0, k=2.8, c=790.0, emissivity=0.9, impact_modes='stone', wear=1e-11, abrasive=1.0,
                     source='밀도·마찰: 일반 공학 표 어림(미검증). μ_r: 단단한 면 위 돌 구름 어림 0.01~0.05(미검증). '
                            'Y 50~70 GPa, K_Ic 1.2~1.6 MPa√m → G_c ≈ 38 J/m2(어림, 미검증)'),
     'flint': dict(density=2600.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.30, 0.28, 0.27),
-                  youngs=80e9, poisson=0.15, fracture_energy=24.0, k=3.0, c=750.0, emissivity=0.9, impact_modes='stone',
+                  youngs=80e9, poisson=0.15, fracture_energy=24.0, k=3.0, c=750.0, emissivity=0.9, impact_modes='stone', wear=5e-12, abrasive=1.0,
                   source='부싯돌(처트). Y 70~90 GPa, K_Ic 1.2~1.8 MPa√m → G_c ≈ 24 J/m2(어림, 미검증). 밀도 2.6 g/cm3'),
     'wood': dict(density=600.0, friction=0.5, restitution=0.3, rolling=0.03, color=(0.55, 0.40, 0.25),
                  youngs=10e9, poisson=0.35, cut_strength=7e6, cut_energy=2e7, impact_modes='wood_hard',
                  cut_strength_rip=3e6, cut_energy_rip=8e6, split_energy=300.0, fracture_energy=1.5e4, bend_strength=6e7, contact_modulus=1e9,
-                 k=0.12, c=1700.0, emissivity=0.9, ignition_T=600.0, char_ignition_T=650.0, char_onset_T=550.0, flame_spread=0.004,
+                 k=0.12, c=1700.0, emissivity=0.9, abrasive=0.1, ignition_T=600.0, char_ignition_T=650.0, char_onset_T=550.0, flame_spread=0.004,
                  burn_flux=0.012, char_flux=0.0025, char_yield=0.25, ash_frac=0.04, o2_vol=1.2, hc_vol=14e6, hc_char=30e6, smoke_yield=0.01,
                  source='건조 침엽수 어림(미검증). 절삭 강도: 결 직각 압축·전단 강도 4~10 MPa 어림. 절삭 에너지 20 J/cm3 어림(미검증). '
                         '결(S01 축약, 물체의 grain): 결을 품는 홈(켜기)은 절삭 강도·에너지가 결을 끊는 홈(자르기)의 약 0.4~0.5배(어림). '
@@ -28,9 +28,9 @@ MATERIALS = {
                         '불꽃 확산 4 mm/s. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
     'soil': dict(density=1500.0, friction=0.6, restitution=0.0, rolling=0.05, color=(0.40, 0.33, 0.25),
                  youngs=5e7, poisson=0.3,
-                 porosity=0.43, field_capacity=0.27, wilting=0.12, Ks=3.7e-6, bucket_depth=0.5, nitrogen=0.005,
+                 porosity=0.43, field_capacity=0.27, wilting=0.12, Ks=3.7e-6, bucket_depth=0.5, nitrogen=0.005, dig_strength=1e6, dig_energy=5e5,
                  source='지면. 무른 땅의 구름 저항이 단단한 면보다 크다는 어림. 다진 흙 Y 10~100 MPa(미검증). '
-                        '수문: 양토(Rawls 1982: 공극률 0.43, 포장 용수량 0.27, 위조점 0.12, 포화 투수 3.7e-6 m/s = 13 mm/h), 뿌리층 0.5 m(어림). 식물이 쓸 수 있는 질소 5 g/m²(50 kg/ha, 어림·미검증)'),
+                        '수문: 양토(Rawls 1982: 공극률 0.43, 포장 용수량 0.27, 위조점 0.12, 포화 투수 3.7e-6 m/s = 13 mm/h), 뿌리층 0.5 m(어림). 식물이 쓸 수 있는 질소 5 g/m²(50 kg/ha, 어림·미검증). 파기(A89): 날 압력 1 MPa(양토 관입 저항 0.5~2 MPa) 넘어야 파이고, 흙 1 m³에 마찰 일 0.5 MJ(손으로 파는 일 어림·미검증)'),
     'ochre': dict(density=2500.0, friction=0.6, restitution=0.1, rolling=0.03, color=(0.70, 0.25, 0.12),
                   youngs=1e9, poisson=0.3, pigment=(0.70, 0.25, 0.12), pigment_wear=4e-9,
                   source='황토(산화철 점토) 덩이 어림(미검증). 안료(M02 확장, EXP10): 닳음률 4 mm³/J(분필로 칠판에 10 N·10 cm 그으면 약 5 mg이 묻는 어림)'),
@@ -55,8 +55,14 @@ MATERIALS = {
     'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.52, 0.42, 0.32),
                   youngs=1e6, poisson=0.45, cut_strength=2e6, cut_energy=5e5, k=0.45, c=3500.0, emissivity=0.95,
                   blunt_lethal=4.0, vital_frac=0.35,
+                  cook=dict(T=330.0, A=2.8e12, Ea=1.0e5, cooked='cooked_flesh'), rot=dict(k20=5.8e-6, Q10=3.0, loss=0.6),
                   source='동물 몸·사체(털가죽 + 살, 한 재료로, G03 EXP07). 연조직 Y 1 MPa 어림. 가죽 절삭 강도 약 2 MPa, 살을 자르는 에너지 '
-                         '약 1.5 kJ/m²를 홈 너비 3 mm로 나눈 5e5 J/m³(어림·미검증). 둔기 치사 에너지 4 J/kg, 급소 깊이 = 몸 두께의 0.35(어림·미검증)'),
+                         '약 1.5 kJ/m²를 홈 너비 3 mm로 나눈 5e5 J/m³(어림·미검증). 둔기 치사 에너지 4 J/kg, 급소 깊이 = 몸 두께의 0.35(어림·미검증). '
+                         '익음(A85): 57 °C 위 Arrhenius(E_a 100 kJ/mol, 70 °C에서 10분에 다 익음 — 고기 단백질 변성 어림). 부패: 20 °C에서 하루 약 40%(2일 시간 상수), '
+                         'Q10 3(4 °C에서 약 6배 느림), 다 썩으면 처음 질량의 60%가 분해 기체·물로(어림·미검증)'),
+    'cooked_flesh': dict(density=1000.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.42, 0.26, 0.15),
+                         youngs=2e6, poisson=0.45, cut_strength=1.5e6, cut_energy=4e5, k=0.45, c=3300.0, emissivity=0.95, rot=dict(k20=2.9e-6, Q10=3.0, loss=0.6),
+                         source='익은 고기(C04, A85). 날것보다 단단하고 덜 썩는다(부패 속도 절반, 어림·미검증)'),
     'seed': dict(density=1200.0, friction=0.5, restitution=0.2, rolling=0.05, color=(0.62, 0.50, 0.30), youngs=5e8, poisson=0.3,
                  plant=dict(T_base=8.0, T_opt=25.0, T_max=38.0, beta_germ=0.4, beta_dry=0.15, imbibe=1.0, tt_germ=40.0, tt_emerge=60.0, tt_flower=600.0, tt_mature=1100.0,
                             rue=1.3e-3, wue=4e-3, sla=25.0, f_leaf=0.5, k_ext=0.6, a_max=0.15, a_shoot=0.75, a_fruit=0.7, wf_shoot=4.0, n_frac=0.03,
@@ -67,8 +73,33 @@ MATERIALS = {
                         '줄기잎 배분 0.75(꽃 뒤 열매 0.7), 조직 물 4 kg/kg, 질소 3%, 꼭지 끊는 힘 4 N. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
     'plant_stem': dict(density=700.0, friction=0.6, restitution=0.1, rolling=0.05, color=(0.30, 0.50, 0.20), youngs=1e8, poisson=0.3,
                        source='풀 줄기(정적 몸, 질량은 식물 장부). 색은 잎을 대신한다(시각 프록시, 잎은 그리지 않음)'),
+    'sandstone': dict(density=2300.0, friction=0.6, restitution=0.1, rolling=0.03, color=(0.72, 0.62, 0.48), youngs=15e9, poisson=0.2,
+                      fracture_energy=30.0, k=2.5, c=800.0, emissivity=0.9, impact_modes='stone', wear=2e-10, abrasive=10.0,
+                      source='사암(갈돌·숫돌, S04 마모 A88). 밀도 2.3 g/cm³, Y 10~20 GPa. 마모: 같은 마찰 일에 부싯돌을 화강암끼리보다 10배 깎고(모래알 연마) 자신은 '
+                             '화강암의 20배 닳는다. 부싯돌 날을 사암에 갈아 2시간(마찰 7.5 W)에 약 3 cm³ 덜어 내는 어림(미검증)'),
+    'ice': dict(density=917.0, friction=0.05, restitution=0.1, rolling=0.01, color=(0.82, 0.88, 0.94), youngs=9e9, poisson=0.33,
+                fracture_energy=1.0, k=2.2, c=2100.0, emissivity=0.97, melt=dict(T=273.15, L=3.34e5), impact_modes='stone',
+                source='얼음(M04, A86): 밀도 917 kg/m³, 녹는점 273.15 K, 잠열 334 kJ/kg, k 2.2 W/mK, c 2.1 kJ/kgK(물성 표준값). '
+                       '마찰 0.05(젖은 얼음 0.02~0.1), K_Ic 약 0.1 MPa√m → G_c 약 1 J/m²(어림)'),
+    'obsidian': dict(density=2400.0, friction=0.4, restitution=0.1, rolling=0.02, color=(0.08, 0.08, 0.10), youngs=70e9, poisson=0.17,
+                     fracture_energy=4.0, k=1.3, c=840.0, emissivity=0.9, impact_modes='stone', wear=8e-12, abrasive=1.0,
+                     source='흑요석(화산 유리, M01): 밀도 2.4 g/cm³, Y 약 70 GPa, K_Ic 약 0.7 MPa√m → G_c 약 4 J/m²(부싯돌보다 잘 깨지고 날이 더 예리하다). 어림·미검증'),
+    'basalt': dict(density=2900.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.25, 0.25, 0.25), youngs=70e9, poisson=0.25,
+                   fracture_energy=60.0, k=1.7, c=840.0, emissivity=0.9, impact_modes='stone', wear=6e-12, abrasive=2.0,
+                   source='현무암(망치돌·갈판, M01): 밀도 2.9 g/cm³, Y 60~80 GPa, K_Ic 약 2 MPa√m → G_c 약 60 J/m²(질겨 망치돌에 맞다). 어림·미검증'),
+    'bone': dict(density=1900.0, friction=0.4, restitution=0.3, rolling=0.03, color=(0.88, 0.85, 0.76), youngs=17e9, poisson=0.3,
+                 fracture_energy=1500.0, cut_strength=5e7, cut_energy=5e7, k=0.5, c=1300.0, emissivity=0.9, impact_modes='wood_hard', wear=5e-11, abrasive=0.5,
+                 source='뼈(피질골, M01): 밀도 1.9 g/cm³, Y 15~20 GPa, 파괴 인성 약 2~5 MPa√m(질기다, G_c 약 1.5 kJ/m²). 절삭 강도 50 MPa(돌날로 긁어 다듬는다). 어림·미검증'),
+    'hide': dict(density=1100.0, friction=0.7, restitution=0.0, rolling=0.05, color=(0.55, 0.40, 0.28), youngs=5e7, poisson=0.4,
+                 tensile_strength=2e7, cut_strength=3e6, cut_energy=8e5, k=0.2, c=2500.0, emissivity=0.95, rot=dict(k20=1.0e-6, Q10=3.0, loss=0.5),
+                 source='날가죽·가죽끈(S05 감기·M01): 인장 강도 10~30 MPa, 절삭 강도 약 3 MPa. 날가죽은 살보다 느리게 썩는다(어림·미검증)'),
 }
 SKIN = MATERIALS['skin']['color']
+MATERIALS['bark'] = dict(MATERIALS['wood'], density=450.0, color=(0.42, 0.33, 0.24), tensile_strength=1.5e7, youngs=2e9, cut_strength=3e6, cut_energy=6e6,
+                         source='나무껍질(속껍질 끈·불쏘시개, M01·S05): 밀도 0.45 g/cm³, 인장 강도 약 15 MPa(속껍질 섬유). 연소 값은 나무를 따른다(어림·미검증)')
+MATERIALS['grass'] = dict(MATERIALS['wood'], density=150.0, color=(0.70, 0.65, 0.40), youngs=5e8, cut_strength=1e6, cut_energy=1e6, tensile_strength=8e6,
+                          ignition_T=570.0, flame_spread=0.02, abrasive=0.1,
+                          source='마른 풀(불쏘시개·깔개·꼰 끈, M01): 다발 밀도 0.15 g/cm³, 불이 빨리 번진다(나무의 5배), 발화 약 570 K. 나머지 연소 값은 나무를 따른다(어림·미검증)')
 
 
 def get(name):

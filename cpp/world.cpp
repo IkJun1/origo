@@ -55,6 +55,7 @@ RefConst<Shape> World::make_shape(const BodySpec &s) const {
 		int n = int(p[0]); float cell = p[1]; std::vector<float> h(size_t(n) * n);
 		for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) h[size_t(j) * n + i] = p[2 + size_t(n - 1 - j) * n + i];
 		HeightFieldShapeSettings ss(h.data(), Vec3(-0.5f * cell * (n - 1), 0, -0.5f * cell * (n - 1)), Vec3(cell, 1, cell), n);
+		if (p.size() >= 4 + size_t(n) * n) { ss.mMinHeightValue = p[2 + size_t(n) * n]; ss.mMaxHeightValue = p[3 + size_t(n) * n]; }   // 고친 지형만 범위를 몸체 표에 둔다(복원해도 같은 양자화, A89). 고치지 않은 지형은 Jolt 기본(지난 실험과 비트 같음)   // 높이 범위(만들 때 정해 몸체 표에 둔다: 복원해도 같은 양자화, A89)
 		ss.mBlockSize = 4; r = ss.Create(); break; }
 	default: throw std::invalid_argument("unknown shape kind");
 	}
@@ -71,7 +72,11 @@ void World::set_mass(BodySpec &s, BodyCreationSettings &b) const {
 }
 
 uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
-	HF hf_new; bool is_hf = s.kind == HEIGHTFIELD; if (is_hf) { hf_new.n = int(s.p[0]); hf_new.cell = s.p[1]; hf_new.ox = s.pos[0]; hf_new.oy = s.pos[1]; hf_new.h.assign(s.p.begin() + 2, s.p.end()); }
+	HF hf_new; bool is_hf = s.kind == HEIGHTFIELD;
+	if (is_hf) {
+		size_t nn = size_t(s.p[0]) * size_t(s.p[0]);
+		hf_new.n = int(s.p[0]); hf_new.cell = s.p[1]; hf_new.ox = s.pos[0]; hf_new.oy = s.pos[1]; hf_new.h.assign(s.p.begin() + 2, s.p.begin() + 2 + nn);
+	}
 	if (s.kind == HEIGHTFIELD) { s.motion = int(EMotionType::Static); s.layer = L::STATIC; s.rot[0] = std::cos(0.25f * JPH_PI); s.rot[1] = std::sin(0.25f * JPH_PI); s.rot[2] = s.rot[3] = 0; }
 	Quat q(s.rot[1], s.rot[2], s.rot[3], s.rot[0]); if (!q.IsNormalized()) q = q.Normalized();   // 이미 단위면 그대로(되살린 몸체의 비트 유지)
 	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), q, EMotionType(s.motion), ObjectLayer(s.layer));
@@ -115,6 +120,25 @@ void World::reshape(uint32 id, int kind, const std::vector<float> &p) {
 	BodyID b(id); AABox before = bi().GetTransformedShape(b).GetWorldSpaceBounds();
 	bi().SetShape(b, make_shape(s), false, s.motion == int(EMotionType::Static) ? EActivation::DontActivate : EActivation::Activate);
 	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});
+}
+
+// 지형 높이 바꾸기(파기, A89): Python 쪽 배열(행 = y)의 (j0, i0)부터 ny × nx 표본을 새 높이로. Jolt 표본은 행이 뒤집혀 있고 4칸 블록 단위로만 고친다.
+// 몸체 표(복원용)와 높이 표(땅 밑 지킴·지형 추종)도 같은 값으로 바꾸고, 그 둘레의 잠든 몸체를 깨운다
+void World::set_terrain(uint32 id, int j0, int i0, int ny, int nx, const float *v) {
+	// 높이장을 몸체 표의 요청 높이에서 다시 만든다(Jolt SetHeights는 이웃 블록을 다시 압축해 새로 만든 형상과 비트가 달라 복원이 어긋났다).
+	// 처음 고칠 때 지금 높이 범위를 몸체 표에 적고(그대로 양자화), 범위를 넘으면 ±2 m 여유로 넓힌다
+	BodySpec &s = bodies.at(id); if (s.kind != HEIGHTFIELD) throw std::invalid_argument("set_terrain: not a heightfield");
+	int n = int(s.p[0]); if (j0 < 0 || i0 < 0 || j0 + ny > n || i0 + nx > n) throw std::invalid_argument("set_terrain: out of range");
+	size_t nn = size_t(n) * n;
+	if (s.p.size() < 4 + nn) { auto *hf0 = static_cast<const HeightFieldShape *>(bi().GetShape(BodyID(id)).GetPtr()); float lo = hf0->GetMinHeightValue(), hi = hf0->GetMaxHeightValue(); s.p.resize(2 + nn); s.p.push_back(lo); s.p.push_back(hi); }
+	for (int jj = 0; jj < ny; ++jj) for (int ii = 0; ii < nx; ++ii) s.p[2 + size_t(j0 + jj) * n + (i0 + ii)] = v[size_t(jj) * nx + ii];
+	auto mm = std::minmax_element(s.p.begin() + 2, s.p.begin() + 2 + nn);
+	if (*mm.first < s.p[2 + nn] || *mm.second > s.p[3 + nn]) { s.p[2 + nn] = *mm.first - 2.0f; s.p[3 + nn] = *mm.second + 2.0f; }
+	HF &f = hfs.at(id); f.h.assign(s.p.begin() + 2, s.p.begin() + 2 + nn); ++s.rev;
+	bi().SetShape(BodyID(id), make_shape(s), false, EActivation::DontActivate);
+	float o = -0.5f * f.cell * (n - 1);
+	AABox box(Vec3(float(f.ox + o + i0 * f.cell) - 0.5f, float(f.oy + o + j0 * f.cell) - 0.5f, -1000.0f), Vec3(float(f.ox + o + (i0 + nx) * f.cell) + 0.5f, float(f.oy + o + (j0 + ny) * f.cell) + 0.5f, 1000.0f));
+	bi().ActivateBodiesInAABox(box, {}, {});
 }
 
 std::vector<float> World::triangles(uint32 id) const {

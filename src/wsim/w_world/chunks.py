@@ -16,6 +16,10 @@ RHO = 1000.0; H = 3600.0
 VEG = dict(rue=1.0e-3, wue=3e-3, sla=15.0, f_leaf=0.4, k_ext=0.5, T_base=4.0, T_opt=22.0, T_max=38.0, n_frac=0.015, tau=365 * 86400.0, B0=0.3)
 # 야생 풀·관목 섞임(사전 지식 어림, 미검증): RUE 1.0 g/MJ PAR, 증산 효율 3 g/kg, 비엽면적 15 m²/kg(잎 몫 0.4), 소광 0.5, 온도 4/22/38 °C, 질소 1.5%, 썩는 시간 상수 1년(풀·관목 섞임), 처음 0.3 kg/m²
 FLOW = 0.5
+FIRE = dict(beta_dry=0.2, rh_dry=0.5, fuel_min=0.1, burn=0.8, spread=0.1, rain_out=0.5e-3 / 3600, hold=72, soak=5e-3 / 3600)
+# 불 집계(A87): 불씨는 지나가는 앞머리다. 흙 수분 비율 β < 0.2, 상대 습도 < 0.5, 비 없음, 식생 ≥ 0.1 kg/m²(불 날씨)인 청크에 번개가 치면 붙고,
+# 번개는 식생 ≥ 0.1 kg/m²인 청크에 불씨를 남기고(최대 72시간 연기만 낸다, 센 비 5 mm/h면 꺼진다) 불 날씨가 오면 붙는다(잠복 불, holdover fire).
+# 붙은 청크는 그 한 시간에 식생의 80%를 태우고 꺼진다. 같은 시간 불 날씨인 이웃(8방향)마다 10%로 옮는다(한 시간 한 칸 128 m, 초지 불 번짐보다 느리다). 어림·미검증
 HERB = dict(cmax=0.05 / 86400, K=0.2, eff=0.3, resp=0.01 / 86400, mort=0.0005 / 86400, H0=0.002)
 # 초식 동물 집계(G04·W02, A80): 하루 최대 섭식 = 몸 질량의 5%(포화 상수 0.2 kg/m² 식생), 동화 30%(나머지는 똥: 질소는 흙, 나머지는 대기),
 # 호흡 하루 1%, 죽음 하루 0.05%(사체 부패는 바로 대기로, 속도 과정). 처음 0.002 kg/m²(20 kg/ha). 사전 지식 어림, 미검증
@@ -45,7 +49,7 @@ class Chunks:
         m = materials.get('soil'); self.w = world
         self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
         self.A = SIZE * SIZE; self.z = elevation(world.seed)
-        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen']); self.Hb = np.full((N, N), HERB['H0'])
+        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen']); self.Hb = np.full((N, N), HERB['H0']); self.burning = np.zeros((N, N), bool); self.smolder = np.zeros((N, N), np.int32); self.fires = 0; self.hour_n = 0
         ci, cj = world.detail_chunk; self.home = (cj + HALF, ci + HALF)              # 상세 창 청크(행 = y)
         self.detail = np.zeros((N, N), bool); self.detail[self.home] = True     # 상세 청크(집계 값을 쓰지 않는다)
         self._down()
@@ -126,6 +130,27 @@ class Chunks:
         loss = np.where(m, Hb * (1 - np.exp(-(h['resp'] + h['mort']) * dt)), 0.0)
         if loss.any(): L.transfer(self.HERBA, atm, float(loss.sum()) * A); Hb -= loss
         self.Hb = np.maximum(Hb, 0.0)
+        # 번개와 불(A87): 번개는 (시드, 시각, 청크) 해시로 정한다(방문 순서 무관)
+        f = FIRE; self.hour_n += 1; burn = self.burning & m
+        if wx.get('lightning', 0.0) > 0 or burn.any() or self.smolder.any():
+            from .sky import _u
+            ids = np.arange(N * N).reshape(N, N); key = self.hour_n * N * N + ids
+            dry = m & (beta < f['beta_dry']) & (B >= f['fuel_min']) & (wx['rain'] <= f['rain_out']) & (wx.get('rh', 0.0) < f['rh_dry'])
+            strike = _u(self.w.seed, 7, key) < wx.get('lightning', 0.0) * (SIZE * SIZE / 1e6)
+            sm = np.where(m & strike & (B >= f['fuel_min']), f['hold'], np.maximum(self.smolder - 1, 0))   # 불씨(잠복 불)
+            if wx['rain'] > f['soak']: sm[:] = 0
+            new = dry & (sm > 0) & ~burn; sm[new] = 0; self.smolder = sm.astype(np.int32); self.fires += int(new.sum())
+            nb = np.zeros((N, N), bool)
+            for dj in (-1, 0, 1):
+                for di in (-1, 0, 1):
+                    if di or dj: nb |= np.roll(np.roll(burn, dj, 0), di, 1) & ~_edge(dj, di)
+            spread = dry & nb & ~burn & (_u(self.w.seed, 8, key) < f['spread'])
+            burn = (new | spread) & m                                               # 지난 시간 탄 청크는 꺼졌다(앞머리)
+            fuel = np.where(burn, f['burn'] * B, 0.0)
+            if fuel.any():
+                nb_ = fuel * v['n_frac'] / (1 + v['n_frac']); L.transfer(self.VEGA, self.NIT, float(nb_.sum()) * A); L.transfer(self.VEGA, atm, float((fuel - nb_).sum()) * A)
+                B -= fuel; Nk += nb_
+        self.burning = burn
         # 증발(흙 β, 고인 물 PET)
         ev = np.where(m, np.minimum(wx['pet'] * dt * beta, S), 0.0); ew = np.where(m, np.minimum(wx['pet'] * dt, W), 0.0)
         if ev.any(): L.transfer(self.SOIL, atm, kgm(ev)); S -= ev
@@ -139,10 +164,11 @@ class Chunks:
         for a in (self.S, self.W, self.B, self.Nk, self.Hb):
             if not np.isfinite(a).all() or a.min() < 0: raise RuntimeError('chunk array NaN/negative')
 
-    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), Hb=self.Hb.copy(), detail=self.detail.copy())
+    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), Hb=self.Hb.copy(), detail=self.detail.copy(), burning=self.burning.copy(), smolder=self.smolder.copy(), fires=self.fires, hour_n=self.hour_n)
 
     def load(self, st):
         self.S, self.W, self.B, self.Nk, self.Hb, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'Hb', 'detail'))
+        self.burning = st['burning'].copy(); self.smolder = st['smolder'].copy(); self.fires = st['fires']; self.hour_n = st['hour_n']
 
     # ---- 상세 ↔ 집계 전환(청크 스트리밍의 장부 쪽, A74) ----
     def to_aggregate(self, w, ij=None, wat=None):
@@ -185,6 +211,16 @@ class Chunks:
             d = arr_kg - L[acc]
             if d > 0: L.absorb_rounding(acc, d)
             elif d < 0: L.transfer(acc, L.ROUNDING, -d)
+
+
+def _edge(dj, di):
+    """np.roll로 감겨 들어온 줄(세계 끝)을 가린다."""
+    e = np.zeros((N, N), bool)
+    if dj == 1: e[0, :] = True
+    if dj == -1: e[-1, :] = True
+    if di == 1: e[:, 0] = True
+    if di == -1: e[:, -1] = True
+    return e
 
 
 def _fill(z, vol):

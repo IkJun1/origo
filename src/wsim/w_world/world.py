@@ -66,7 +66,7 @@ class World:
         self.rng = np.random.default_rng(seed)
         self.inputs = []             # 외부 입력 기록(관찰자 찌르기): (틱, 몸체, 충격량, 점). 재생할 수 있다
         self.pending = []
-        self.slot_obj = np.full(SLOTS, -1, np.int64); self.slot_cut = np.zeros(SLOTS); self.slot_pig = np.zeros(SLOTS, bool)   # 몸체 칸별 물체·절삭 강도·안료(벡터 거르기용)
+        self.slot_obj = np.full(SLOTS, -1, np.int64); self.slot_cut = np.zeros(SLOTS); self.slot_pig = np.zeros(SLOTS, bool); self.slot_wear = np.zeros(SLOTS); self.slot_abr = np.ones(SLOTS)   # 몸체 칸별 물체·절삭 강도·안료(벡터 거르기용)
         self.changed = set(); self.removed = set()   # 렌더에 보낼 새·바뀐 몸체, 지운 칸
         self.split_hooks = []        # 함수(부모 물체, 새 물체): 조각이 온도 등을 이어받는다
         self.t_mod = {}              # 모듈별 벽시계 시간(P08 타이머)
@@ -79,6 +79,11 @@ class World:
         from ..g_ecology.animals import Animals
         from ..s_solids.clay import Clay
         self.marks = Marks(self); self.animals = Animals(self); self.clay = Clay(self)
+        from ..c_chem.food import Food
+        from ..t_thermal.phase import Phase
+        from ..s_solids.wear import Wear
+        from ..s_solids.dig import Dig
+        self.food = Food(self); self.phase = Phase(self); self.wear = Wear(self); self.dig = Dig(self)
         from ..t_thermal.heat import Heat
         from ..c_chem.fire import Fire
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
@@ -126,7 +131,7 @@ class World:
 
     def _hour_tick(self, tick):
         import time
-        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.plants.hourly(tick, wx); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
+        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.plants.hourly(tick, wx); self.food.hourly(wx); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
         self.t_mod['hour'] = self.t_mod.get('hour', 0.0) + time.perf_counter() - t0
 
     def fast_forward(self, hours):
@@ -160,12 +165,34 @@ class World:
         t0 = time.perf_counter(); dt = PERIODS['heat'] * DT
         fl = self.fire.step(dt, self.heat); self.heat.step(dt, fl, self.fire.spot_flux)
         if self.clay.p: self.clay.heat_tick(dt)
+        if self.food.st or self._has_food(): self.food.heat_tick(dt)
+        self.phase.track()
+        if self._has_melt(): self.phase.heat_tick()
         self.t_mod['heat_fire'] = self.t_mod.get('heat_fire', 0.0) + time.perf_counter() - t0
 
     def _air_tick(self, tick):
         import time
-        t0 = time.perf_counter(); self.air.step(PERIODS['air'] * DT)
+        t0 = time.perf_counter(); self.air.step(PERIODS['air'] * DT); self.phase.condense()
         self.t_mod['air'] = self.t_mod.get('air', 0.0) + time.perf_counter() - t0
+
+    def _has_food(self):
+        """익을 수 있는 재료의 물체가 열 상태를 가졌는가(새 물체가 생길 때만 다시 본다)."""
+        n = (len(self.objects), len(self.heat.bodies))
+        if getattr(self, '_food_n', None) != n:
+            self._food_n = n; self._food_any = any('cook' in materials.get(self.objects[o]['material']) or o in self.food.st for o in self.heat.bodies if o in self.objects)
+        return self._food_any
+
+    def _has_wear(self):
+        n = len(self.objects)
+        if getattr(self, '_wear_n', None) != n:
+            self._wear_n = n; self._wear_any = any('wear' in materials.get(r['material']) for r in self.objects.values() if r['body'] is not None)
+        return self._wear_any
+
+    def _has_melt(self):
+        n = len(self.heat.bodies)
+        if getattr(self, '_melt_n', None) != n:
+            self._melt_n = n; self._melt_any = any('melt' in materials.get(self.objects[o]['material']) for o in self.heat.bodies if o in self.objects)
+        return self._melt_any
 
     def ash_account(self):
         k = ('ash',)
@@ -228,6 +255,7 @@ class World:
         self.slot_obj[s] = obj                                   # 절단 모형은 메시가 있는 물체만 다룬다(캡슐·구는 후보에서 뺀다)
         self.slot_cut[s] = materials.get(o['material']).get('cut_strength', 0.0) if 'V' in self.geom.parts.get(obj, {}) else 0.0
         self.slot_pig[s] = 'pigment' in materials.get(o['material'])
+        m_ = materials.get(o['material']); self.slot_wear[s] = m_.get('wear', 0.0) if 'V' in self.geom.parts.get(obj, {}) else 0.0; self.slot_abr[s] = m_.get('abrasive', 1.0)
 
     @property
     def dt(self): return float(self.core.dt)
@@ -320,7 +348,7 @@ class World:
         self.ledger.transfer(('object', obj), to, self.ledger[('object', obj)])
         if b is None: self.frozen.pop(obj, None); return                  # 얼린 물체(보관 청크의 씨앗이 싹 틈)
         self.core.remove_body(b); self.body_obj.pop(b, None); s = b & 0x7FFFFF
-        self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; self.slot_pig[s] = False; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
+        self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; self.slot_pig[s] = False; self.slot_wear[s] = 0.0; self.slot_abr[s] = 1.0; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
 
     def wrap(self, k, h, pos_hand, turns, pull):
         """감기 결합(S05 축약, ARCHITECTURE 3.7절): 개체 k의 손 h가 쥔 끈(인장 강도가 있는 물체)을 손 기준 점 pos 둘레에 turns번 감아
@@ -433,6 +461,19 @@ class World:
     # ---- 곁 창(A84): 개체가 흩어지면 그 청크마다 지형 높이장과 몸체를 둔다. 필드(물 흐름·공기)는 첫 창에만, 흙·물 격자는 한 시간마다 ----
     def in_any_window(self, p):
         return self.in_window(p) or any(self.in_window(p, sd['origin']) for sd in self.side.values())
+
+    def edit_terrain(self, tb, j0, i0, blk):
+        """지형 표본 고치기(파기, A89): 코어 높이장(SetHeights)과 몸체 표, Python 높이 H·삼각형, 그 창의 물 바닥(지표수 칸 바닥)을 같이 바꾼다.
+        H·삼각형은 Jolt 삼각형에서 다시 읽는다(충돌·시각·수문이 같은 값, A2)."""
+        self.core.set_terrain(int(tb), int(j0), int(i0), np.asarray(blk, np.float32))
+        xs = np.linspace(-terrain.HALF, terrain.HALF, terrain.N)
+        if tb == self.terrain_body:
+            self.terrain_tris, self.H = terrain_truth(self.core, tb, xs, self.origin); wat = self.water; H = self.H
+        else:
+            c, sd = next((c, sd) for c, sd in self.side.items() if sd['body'] == tb)
+            sd['tris'], sd['H'] = terrain_truth(self.core, tb, xs, sd['origin']); wat = self.dormant[sd['home']]['water']; H = sd['H']; self.dormant[sd['home']]['H'] = H
+        wat.surf.z = np.asarray(H, float)[1::2, 1::2].copy()
+        self.scene_reset = True
 
     def all_terrain_tris(self):
         return np.concatenate([self.terrain_tris] + [sd['tris'] for c, sd in sorted(self.side.items())]) if self.side else self.terrain_tris
@@ -677,6 +718,8 @@ class World:
             if self.animals.a: self.animals.consume(I)
         if prs:
             P = np.concatenate(prs); self.cutting.consume(P, DT); self.marks.consume(P, DT)
+            if self._has_wear(): self.wear.consume(P, DT)
+            self.dig.consume(P, DT)
             if self.clay.p: self.clay.consume(P, DT)
             self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
@@ -704,7 +747,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -723,7 +766,7 @@ class World:
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
-        w.plants.load(py['plants'])
+        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig'))
         from .chunks import Chunks
         w.chunks = Chunks(w); w.chunks.load(py['chunks']); w.frozen = dict(py.get('frozen', {}))
         for ij, d in py.get('dormant', {}).items():                       # 보관 청크: 같은 계정 이름으로 물 모듈을 다시 만든다
