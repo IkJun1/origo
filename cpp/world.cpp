@@ -70,6 +70,7 @@ void World::set_mass(BodySpec &s, BodyCreationSettings &b) const {
 }
 
 uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
+	if (s.kind == HEIGHTFIELD) { hf_n = int(s.p[0]); hf_cell = s.p[1]; hf_h.assign(s.p.begin() + 2, s.p.end()); }
 	if (s.kind == HEIGHTFIELD) { s.motion = int(EMotionType::Static); s.layer = L::STATIC; s.rot[0] = std::cos(0.25f * JPH_PI); s.rot[1] = std::sin(0.25f * JPH_PI); s.rot[2] = s.rot[3] = 0; }
 	Quat q(s.rot[1], s.rot[2], s.rot[3], s.rot[0]); if (!q.IsNormalized()) q = q.Normalized();   // 이미 단위면 그대로(되살린 몸체의 비트 유지)
 	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), q, EMotionType(s.motion), ObjectLayer(s.layer));

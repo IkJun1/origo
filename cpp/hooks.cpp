@@ -25,7 +25,7 @@ void World::advance(int n) {
 		double t1 = now();
 		ps->Update(dt, 1, temp.get(), jobs.get());
 		double t2 = now();
-		++tick; hook();
+		++tick; if (tick % 5 == 0) ground_guard(act); hook();   // 제어 틱(5 스텝)마다: 땅 밑 몸체는 10 ms에 1 mm도 못 간다
 		t_jolt += t2 - t1; t_hook += (t1 - t0) + (now() - t2);
 	}
 	for (auto &kv : pairs) if (kv.second.adv_steps) emit_pair(kv.second);
@@ -228,5 +228,28 @@ void World::hook() {
 				ev_release.insert(ev_release.end(), {double(tick), -1.0, double(g), double(cons[j].b), 1.0});
 				bi().ActivateBody(BodyID(cons[j].a)); bi().ActivateBody(BodyID(cons[j].b)); remove_constraint(int(j)); }
 		}
+	}
+}
+
+// 땅 밑 지킴(D 기준 '통과 0'): 높이장은 겉면만 있어 질량 중심이 겉면 밑으로 간 몸체는 접촉을 잃고 끝없이 떨어진다.
+// 땅은 속이 찬 반공간이다: 스텝 뒤 질량 중심이 지형 밑인 동적 몸체를 맨 아래 점이 겉면에 오게 올리고 아래 속도를 없앤다(에너지는 늘지 않는다, 올린 위치 에너지만큼 미세하게 는다)
+float World::hf_height(double x, double y) const {
+	float o = -0.5f * hf_cell * (hf_n - 1); double u = (x - o) / hf_cell, v = (y - o) / hf_cell;
+	if (u < 0 || v < 0 || u > hf_n - 1 || v > hf_n - 1) return -FLT_MAX;
+	int i = std::min(int(u), hf_n - 2), j = std::min(int(v), hf_n - 2); float a = float(u - i), b = float(v - j);
+	auto H = [&](int jj, int ii) { return hf_h[size_t(jj) * hf_n + ii]; };
+	return (1 - a) * (1 - b) * H(j, i) + a * (1 - b) * H(j, i + 1) + (1 - a) * b * H(j + 1, i) + a * b * H(j + 1, i + 1);
+}
+
+void World::ground_guard(const BodyIDVector &act) {
+	if (hf_n == 0) return;
+	const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
+	for (BodyID id : act) {
+		Body *b = L.TryGetBody(id); if (!b || !b->IsDynamic() || agent_ix[id.GetIndex()] >= 0) continue;
+		RVec3 c = b->GetCenterOfMassPosition(); float h = hf_height(c.GetX(), c.GetY()); if (float(c.GetZ()) >= h) continue;
+		float dz = h - b->GetWorldSpaceBounds().mMin.GetZ();
+		bi().SetPosition(id, b->GetPosition() + RVec3(0, 0, dz), EActivation::DontActivate);
+		Vec3 v = b->GetLinearVelocity(); if (v.GetZ() < 0) b->SetLinearVelocity(Vec3(v.GetX(), v.GetY(), 0));
+		++ground_rescues;
 	}
 }

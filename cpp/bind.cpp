@@ -213,6 +213,8 @@ PYBIND11_MODULE(_core, m) {
 		.def("save", [](PyWorld &s) { return py::bytes(s.w->save()); })
 		.def_static("restore", [](py::bytes b, int threads) { return new PyWorld(World::restore(std::string(b), threads)); })
 		.def_property_readonly("tick", [](PyWorld &s) { return s.w->tick; })
+		.def("solver_steps", [](PyWorld &s, int v, int p) { PhysicsSettings ps = s.w->ps->GetPhysicsSettings(); ps.mNumVelocitySteps = v; ps.mNumPositionSteps = p; s.w->ps->SetPhysicsSettings(ps); })   // 실험용
+		.def_property_readonly("ground_rescues", [](PyWorld &s) { return s.w->ground_rescues; })
 		.def("skip_ticks", [](PyWorld &s, int64_t n) { if (n < 0) throw std::invalid_argument("skip_ticks: n >= 0"); s.w->tick += n; })   // 빨리감기(P06): 물리 없이 시계만
 		.def_property_readonly("dt", [](PyWorld &s) { return s.w->dt; })
 		.def_property_readonly("n_agents", [](PyWorld &s) { return s.w->agents.size(); });
