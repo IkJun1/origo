@@ -9,7 +9,6 @@
 import numpy as np
 from wsim.w_world.world import World
 from wsim.t_thermal.phase import e_sat, R_V, L_V
-from wsim.t_thermal.heat import grid
 
 
 def test_ice_melts_on_a_plateau():
@@ -19,7 +18,7 @@ def test_ice_melts_on_a_plateau():
     for i in range(360 * 100):                                                    # 6분(제어 틱 10 ms)
         w.control_tick()
         hb = w.heat.bodies.get(o)
-        if hb is not None and w.objects[o]["body"] is not None and i % 500 == 0: Ts.append(float(np.sum(grid(np.array([hb.L]))[0][0] / hb.L * hb.T)))
+        if hb is not None and w.objects[o]["body"] is not None and i % 500 == 0: Ts.append(hb.mean_T())
     m = w.ledger[('object', o)] if w.objects[o]['body'] is not None else 0.0
     assert m < m0 and abs(max(Ts) - 273.15) <= 0.01 and min(Ts) >= 273.15 - 0.01, (m, m0, max(Ts), min(Ts))
     assert w.geom.get(o)['rev'] > rev0

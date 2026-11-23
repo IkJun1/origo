@@ -100,7 +100,7 @@ class Clay:
             if w.objects[o]['body'] is None: continue
             hb = w.heat.bodies.get(o)
             if hb is not None:
-                T = float(np.mean(hb.T))
+                T = hb.mean_T()                                  # 열량 평균(단순 평균은 겉으로 치우쳐 소결이 약 5% 빨랐다)
                 if T > mat['sinter_T']: st['s'] = min(1.0, st['s'] + dt * mat['sinter_A'] * np.exp(-mat['sinter_Ea'] / (R_GAS * T)))
             if st['s'] > 0.05 and 'fired' in materials.get(w.objects[o]['material']):   # 구우면 바뀌는 재료(물성 fired)
                 w.objects[o]['material'] = mat['fired']; w._index(o); self.log.append((w.clock.tick, o, 'fired'))

@@ -32,8 +32,7 @@ class Food:
             if r is None or r['body'] is None: continue
             mat = materials.get(r['material']); ck = mat.get('cook') or (self.st.get(o) or {}).get('ck')   # 익은 재료로 바뀐 뒤에도 처음 재료의 익음 값으로 계속 익는다
             if ck is None or self._alive(o): continue
-            from ..t_thermal.heat import grid
-            hcell, _ = grid(np.array([hb.L])); T = float(np.sum(hcell[0] / hb.L * hb.T))   # 칸 두께 무게 평균(겉 칸만 데워진 것을 다 익었다고 보지 않는다)
+            T = hb.mean_T()                                       # 열량 평균(겉 칸만 데워진 것을 다 익었다고 보지 않는다)
             if T <= ck['T']: continue
             s = self._state(o); s['ck'] = ck; s.setdefault('raw', r['material'])
             s['c'] = min(1.0, s['c'] + dt * ck['A'] * np.exp(-ck['Ea'] / (R_GAS * T)))
@@ -50,10 +49,7 @@ class Food:
             rt = materials.get(r['material']).get('rot')
             if rt is None or self._alive(o) or ('object', o) not in w.ledger.index: continue
             hb = w.heat.bodies.get(o)
-            if hb is not None:
-                from ..t_thermal.heat import grid
-                hcell, _ = grid(np.array([hb.L])); T = float(np.sum(hcell[0] / hb.L * hb.T))
-            else: T = wx['T']
+            T = hb.mean_T() if hb is not None else wx['T']
             s = self._state(o); k = rt['k20'] * rt['Q10'] ** ((T - 293.15) / 10.0)
             r1 = 1.0 - (1.0 - s['r']) * np.exp(-k * dt); loss = min(rt['loss'] * s['m0'] * (r1 - s['r']), w.ledger[('object', o)])
             s['r'] = float(r1)

@@ -49,9 +49,7 @@ class Phase:
             if r is None or r['body'] is None: continue
             mt = materials.get(r['material']).get('melt')
             if mt is None: continue
-            from .heat import grid
-            hcell, _ = grid(np.array([hb.L])); wts = hcell[0] / hb.L                 # 칸 두께 무게(겉 칸이 얇다): 판의 열량 평균 온도
-            T = float(np.sum(wts * hb.T))
+            T = hb.mean_T()
             if T <= mt['T']: continue
             m = w.ledger[('object', o)]; c = materials.get(r['material'])['c']
             dm = min(m, c * m * (T - mt['T']) / mt['L']); hb.T[:] = mt['T']         # 넘친 현열 → 잠열(평탄부)

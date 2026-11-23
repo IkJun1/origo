@@ -116,7 +116,7 @@ def fire_pot(sc, rec, max_s=2400.0, cool_s=60.0):
     while t < max_s:
         yield; t += 0.01
         b = w.heat.bodies.get(o)
-        if b is not None: rec['Tmax'] = max(rec['Tmax'], float(b.T.mean()))
+        if b is not None: rec['Tmax'] = max(rec['Tmax'], b.mean_T())
         if t > 30 and int(t * 100) % 100 == 0 and not any(burning(w, f) for f in sc['fuel']): break
     rec['burn_s'] = t
     yield from p.wait(cool_s)

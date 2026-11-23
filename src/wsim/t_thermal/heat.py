@@ -52,6 +52,10 @@ class Body:
         self.spot = False; self.spot_A = 0.0; self.spot_T = None; self.spot_water = None; self.spot_idle = 0.0
         self.q_ext = 0.0; self.friction = 0.0; self.f_area = 0.0; self.f_track = []
 
+    def mean_T(self):
+        """판의 열량 평균 온도(칸 두께 무게: 겉 칸이 얇아 단순 평균은 겉 온도 쪽으로 치우친다)."""
+        return float(grid(np.array([self.L]))[0][0] @ self.T / self.L)
+
     def start_spot(self):
         self.spot = True; self.spot_T = self.T.copy(); self.spot_water = self.water.copy(); self.spot_idle = 0.0
         return True
