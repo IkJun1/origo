@@ -208,9 +208,13 @@ void World::remove_last_agent() {
 }
 
 // 쪼그리기(M9): 몸통 구속의 z 이동을 −depth에 고정한다(서기 0)
+// 지형 추종(A77): 몸통 높이 = 지금 발밑 땅 높이 + 0.9 m − depth(만들 때 땅 높이에 대한 z 이동으로 건다)
 void World::apply_squat(Agent &a) {
-	auto *base = static_cast<SixDOFConstraint *>(cons[a.base].c.GetPtr());
-	base->SetTranslationLimits(Vec3(-FLT_MAX, -FLT_MAX, -a.depth), Vec3(FLT_MAX, FLT_MAX, -a.depth));
+	float z = -a.depth;
+	if (a.follow) { const Body *t = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(a.torso)); RVec3 c = t->GetCenterOfMassPosition(); float h = hf_height(c.GetX(), c.GetY()); if (h > -FLT_MAX) z += h - a.ground0; }
+	if (z == a.zoff) return;
+	a.zoff = z; auto *base = static_cast<SixDOFConstraint *>(cons[a.base].c.GetPtr());
+	base->SetTranslationLimits(Vec3(-FLT_MAX, -FLT_MAX, z), Vec3(FLT_MAX, FLT_MAX, z));
 }
 
 // 쥐기(3.5절): 직전 스텝에 손과 충격량이 있었거나 손바닥 면에서 5 mm 안인 동적 물체 중 손바닥 중심에 가장 가까운 것

@@ -26,6 +26,7 @@ struct PyWorld {
 	py::array_t<float> triangles(uint32 id) { auto t = w->triangles(id); py::array_t<float> o({py::ssize_t(t.size() / 9), py::ssize_t(3), py::ssize_t(3)}); std::copy(t.begin(), t.end(), o.mutable_data()); return o; }
 	int add_agent(uint32 torso, U32 up, U32 fo, U32 ha, int base, F32 shoulder) {
 		Agent a; a.torso = torso; a.base = base;
+		{ RVec3 c = w->bi().GetCenterOfMassPosition(BodyID(torso)); float h = w->hf_height(c.GetX(), c.GetY()); a.follow = h > -FLT_MAX; a.ground0 = a.follow ? h : 0.0f; }   // 지형 추종의 기준(A77)
 		for (int h = 0; h < 2; ++h) { a.upper[h] = up.at(h); a.fore[h] = fo.at(h); a.hand[h] = ha.at(h); for (int k = 0; k < 3; ++k) a.shoulder[h][k] = shoulder.data()[h * 3 + k]; }
 		return w->add_agent(a);
 	}

@@ -102,3 +102,23 @@ def test_m9_squat_reaches_ground_and_restores():
     assert abs(p.torso()[0][2] - bs.TORSO['z']) < 1e-3 and w.torso_shape[k] is None and np.array_equal(w.core.spec(w.agents[k]['torso'])['p'], np.float32([bs.TORSO['half_len'], bs.TORSO['radius']]))
     assert p.held(1) == w.objects[stone]['body']
     b = C.pack_cmd(C.zero_row(), (0, 0), 7, posture=2); assert C.unpack_cmds(np.frombuffer(b, C.CMD).copy(), 7)[4][0] == 'range'
+
+
+def test_torso_follows_terrain_on_slopes():
+    """지형 추종(A77, I05 '지형에 구속된 몸통'): 굴곡 있는 청크 (3, −2)에서 10 m 걷는 동안 몸통 높이가 발밑 땅 + 0.9 m에서 1 cm 안이다.
+    그 사이 땅 높이가 5 cm 넘게 바뀐다. 쪼그리면 그 땅 + 0.9 − 0.75 m다. 비탈 중간 저장 → 복원 → 계속이 비트 동일하다."""
+    from wsim.i_interface.puppet import Puppet, run
+    w = World(seed=0, threads=2, detail_chunk=(3, -2)); ox, oy = w.origin
+    k = w.add_agent(ox - 5.0, oy, 0.0); p = Puppet(w, k); errs, hs = [], []
+    def rec():
+        c = p.torso()[0]; g = w.ground(c[0], c[1]); errs.append(abs(c[2] - (g + bs.TORSO['z'] - w.core.squat_depth(k)))); hs.append(g)
+    def walk():
+        for i, _ in enumerate(p.walk_to(ox + 5.0, oy, 0.0, vmax=1.0)):
+            if i % 10 == 0: rec()
+            yield
+    run(w, [p], walk())
+    assert max(errs) < 0.01 and np.ptp(hs) > 0.05, (max(errs), np.ptp(hs))
+    run(w, [p], p.squat(True)); errs.clear(); rec(); assert errs[-1] < 0.01
+    blob = w.save(); run(w, [p], p.wait(0.5)); a = w.state_hash()
+    w2 = World.restore(blob, 2); p2 = Puppet(w2, k); p2.row = p.row.copy(); p2.posture = 1
+    run(w2, [p2], p2.wait(0.5)); assert w2.state_hash() == a

@@ -65,7 +65,9 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 		Body *torso = L.TryGetBody(BodyID(ag.torso)); RMat44 T = torso->GetCenterOfMassTransform(); Quat qt = torso->GetRotation();
 		Vec3 vt = torso->GetLinearVelocity();
 		auto *base = static_cast<SixDOFConstraint *>(cons[ag.base].c.GetPtr());
-		if (ag.depth != ag.squat) { float dm = prm.squat_rate * dt; ag.depth += std::clamp(ag.squat - ag.depth, -dm, dm); apply_squat(ag); }   // 다리 힘은 재지 않는다(위치 구동, 7.2절)
+		bool moving = ag.depth != ag.squat;
+		if (moving) { float dm = prm.squat_rate * dt; ag.depth += std::clamp(ag.squat - ag.depth, -dm, dm); }   // 다리 힘은 재지 않는다(위치 구동, 7.2절)
+		if (moving || tick % 5 == 0) apply_squat(ag);   // 쪼그림은 스텝마다, 지형 추종은 제어 틱마다(10 ms에 1.4 cm 걷는다)
 		Vec3 vc = qt * Vec3(ag.cmd.v[0], ag.cmd.v[1], 0); float sp = vc.Length(); if (sp > ag.vmax) vc *= ag.vmax / sp;
 		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, ag.cmd.v[2]));
 		for (int h = 0; h < 2; ++h) {
