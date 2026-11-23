@@ -33,7 +33,7 @@ def package(w):
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
-    return dict(terrain=w.terrain_tris, terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick))
+    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick))
 
 
 class Timers(dict):

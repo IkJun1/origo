@@ -204,7 +204,7 @@ class Plants:
         h = self.height(sp, m0)
         o = w.add_object(sp['stem_material'], 'hull', stem_points(sp['stem_w'], h), [r['x'], r['y'], r['z0']], static=True, fund_from=('plant', pid, 'below'), mass=m0)
         w.ledger.open(('water', o)); r['stem'] = o; r['h'] = h
-        if not w.in_window((r['x'], r['y'])): w.freeze_object(o)          # 보관 청크에서 돋았다: 줄기는 얼린 기록으로(A83)
+        if not w.in_any_window((r['x'], r['y'])): w.freeze_object(o)      # 창 밖(보관 청크)에서 돋았다: 줄기는 얼린 기록으로(A83)
 
     def _resize(self, pid):
         """줄기 높이가 5 mm 넘게 바뀌면 형상을 바꾼다(revision +1, 질량은 장부가 따로 든다)."""

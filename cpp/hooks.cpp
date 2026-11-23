@@ -242,12 +242,15 @@ void World::hook() {
 
 // 땅 밑 지킴(D 기준 '통과 0'): 높이장은 겉면만 있어 질량 중심이 겉면 밑으로 간 몸체는 접촉을 잃고 끝없이 떨어진다.
 // 땅은 속이 찬 반공간이다: 스텝 뒤 질량 중심이 지형 밑인 동적 몸체를 맨 아래 점이 겉면에 오게 올리고 아래 속도를 없앤다(에너지는 늘지 않는다, 올린 위치 에너지만큼 미세하게 는다)
-float World::hf_height(double x, double y) const {
-	float o = -0.5f * hf_cell * (hf_n - 1); double u = (x - hf_ox - o) / hf_cell, v = (y - hf_oy - o) / hf_cell;
-	if (u < 0 || v < 0 || u > hf_n - 1 || v > hf_n - 1) return -FLT_MAX;
-	int i = std::min(int(u), hf_n - 2), j = std::min(int(v), hf_n - 2); float a = float(u - i), b = float(v - j);
-	auto H = [&](int jj, int ii) { return hf_h[size_t(jj) * hf_n + ii]; };
-	return (1 - a) * (1 - b) * H(j, i) + a * (1 - b) * H(j, i + 1) + (1 - a) * b * H(j + 1, i) + a * b * H(j + 1, i + 1);
+float World::hf_height(double x, double y) const {   // (x, y)를 덮는 높이장(창 여럿이면 그중 하나, 경계는 같은 높이, A75)
+	for (auto &kv : hfs) {
+		const HF &f = kv.second; float o = -0.5f * f.cell * (f.n - 1); double u = (x - f.ox - o) / f.cell, v = (y - f.oy - o) / f.cell;
+		if (u < 0 || v < 0 || u > f.n - 1 || v > f.n - 1) continue;
+		int i = std::min(int(u), f.n - 2), j = std::min(int(v), f.n - 2); float a = float(u - i), b = float(v - j);
+		auto H = [&](int jj, int ii) { return f.h[size_t(jj) * f.n + ii]; };
+		return (1 - a) * (1 - b) * H(j, i) + a * (1 - b) * H(j, i + 1) + (1 - a) * b * H(j + 1, i) + a * b * H(j + 1, i + 1);
+	}
+	return -FLT_MAX;
 }
 
 void World::ground_guard(const BodyIDVector &act) {

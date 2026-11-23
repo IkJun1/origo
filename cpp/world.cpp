@@ -71,7 +71,7 @@ void World::set_mass(BodySpec &s, BodyCreationSettings &b) const {
 }
 
 uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
-	if (s.kind == HEIGHTFIELD) { hf_n = int(s.p[0]); hf_cell = s.p[1]; hf_ox = s.pos[0]; hf_oy = s.pos[1]; hf_h.assign(s.p.begin() + 2, s.p.end()); }
+	HF hf_new; bool is_hf = s.kind == HEIGHTFIELD; if (is_hf) { hf_new.n = int(s.p[0]); hf_new.cell = s.p[1]; hf_new.ox = s.pos[0]; hf_new.oy = s.pos[1]; hf_new.h.assign(s.p.begin() + 2, s.p.end()); }
 	if (s.kind == HEIGHTFIELD) { s.motion = int(EMotionType::Static); s.layer = L::STATIC; s.rot[0] = std::cos(0.25f * JPH_PI); s.rot[1] = std::sin(0.25f * JPH_PI); s.rot[2] = s.rot[3] = 0; }
 	Quat q(s.rot[1], s.rot[2], s.rot[3], s.rot[0]); if (!q.IsNormalized()) q = q.Normalized();   // 이미 단위면 그대로(되살린 몸체의 비트 유지)
 	BodyCreationSettings b(make_shape(s), RVec3(s.pos[0], s.pos[1], s.pos[2]), q, EMotionType(s.motion), ObjectLayer(s.layer));
@@ -84,6 +84,7 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	if (!body) throw std::runtime_error("body limit reached");
 	s.id = body->GetID().GetIndexAndSequenceNumber();
 	bi().AddBody(body->GetID(), s.motion == int(EMotionType::Static) ? EActivation::DontActivate : act);
+	if (is_hf) { hfs[s.id] = std::move(hf_new); hf_n = int(hfs.size()); }
 	bodies[s.id] = s; uint32 ix = body->GetID().GetIndex(); motion_ix[ix] = uint8(s.motion); rolling_ix[ix] = s.rolling;
 	return s.id;
 }
@@ -92,6 +93,7 @@ void World::remove_body(uint32 id) {
 	auto it = bodies.find(id); if (it == bodies.end()) throw std::invalid_argument("no such body");
 	for (size_t a = 0; a < agents.size(); ++a) for (int h = 0; h < 2; ++h) if (agents[a].grip[h] >= 0 && cons[agents[a].grip[h]].b == id) release(int(a), h, 2);
 	BodyID b(id); AABox box = bi().GetTransformedShape(b).GetWorldSpaceBounds(); box.ExpandBy(Vec3::sReplicate(0.01f));
+	hfs.erase(id); hf_n = int(hfs.size());
 	bi().RemoveBody(b); bi().DestroyBody(b); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1;
 	bi().ActivateBodiesInAABox(box, {}, {});   // J-6: 받침을 지우면 위의 잠든 몸체를 깨운다
 }

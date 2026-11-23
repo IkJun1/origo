@@ -138,7 +138,9 @@ struct World {
 	std::vector<float> temp_ix;                              // 몸체 인덱스별 표면 온도(K, 열 모듈이 넣는다. 촉각 온도용)
 	std::vector<uint32> fluid_ids; std::vector<std::array<float, 12>> fluid;   // 물에 닿은 몸체: 수면 점 3, 법선 3, 물 속도 3, 밀도, 선형·회전 항력 계수(물 모듈이 40 ms마다 넣는다)
 	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
-	int hf_n = 0; float hf_cell = 0; double hf_ox = 0, hf_oy = 0; std::vector<float> hf_h;   // hf_ox, hf_oy: 높이장 몸체 위치(상세 창 가운데)   // 지형 높이 표본(행 = y). 땅 밑 지킴이 읽는다
+	struct HF { int n = 0; float cell = 0; double ox = 0, oy = 0; std::vector<float> h; };
+	std::map<uint32, HF> hfs;                                // 지형 높이장(창마다 하나, A84): 몸체 번호 → 표본
+	int hf_n = 0;                                            // 높이장 수(0이면 땅 밑 지킴·지형 추종을 하지 않는다)
 	int64_t ground_rescues = 0;
 	std::vector<uint32> squeezed;                            // 끼임 반복(A81): 지금 반복을 늘린 가벼운 몸체(저장한다)
 	void squeeze_boost();                              // 땅 밑으로 간 몸체를 밀어 올린 횟수(진단)

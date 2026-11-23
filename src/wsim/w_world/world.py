@@ -55,7 +55,7 @@ class World:
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
         self.detail_chunk = tuple(int(c) for c in detail_chunk); self.origin = np.array([128.0 * self.detail_chunk[0], 128.0 * self.detail_chunk[1]])
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
-        self.posture = np.zeros(0, int); self.torso_shape = []; self.squatting = False; self.frozen = {}; self.dormant = {}   # 얼린 물체, 보관 청크(A76·A83)   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
+        self.posture = np.zeros(0, int); self.torso_shape = []; self.squatting = False; self.frozen = {}; self.dormant = {}; self.side = {}   # 얼린 물체, 보관 청크, 곁 창(A76·A83·A84)   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
         self.objects = {}            # 물체 id -> dict(body, kind, material)
         self.body_obj = {}
         self.agents = []             # 개체마다 몸체 id dict
@@ -424,8 +424,63 @@ class World:
         self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
 
     def ground(self, x, y):
-        """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at)."""
+        """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at). 곁 창(A84)이면 그 높이장."""
+        if not self.in_window((x, y)):
+            for sd in self.side.values():
+                if self.in_window((x, y), sd['origin']): return terrain.height_at(sd['H'], x - sd['origin'][0], y - sd['origin'][1])
         return terrain.height_at(self.H, x - self.origin[0], y - self.origin[1])
+
+    # ---- 곁 창(A84): 개체가 흩어지면 그 청크마다 지형 높이장과 몸체를 둔다. 필드(물 흐름·공기)는 첫 창에만, 흙·물 격자는 한 시간마다 ----
+    def in_any_window(self, p):
+        return self.in_window(p) or any(self.in_window(p, sd['origin']) for sd in self.side.values())
+
+    def all_terrain_tris(self):
+        return np.concatenate([self.terrain_tris] + [sd['tris'] for c, sd in sorted(self.side.items())]) if self.side else self.terrain_tris
+
+    def _terrain_body(self, org):
+        xs, H0 = terrain.generate(self.seed, center=org); soil_m = materials.get('soil')
+        b = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*org, 0.0]), np.array([1, 0, 0, 0], np.float32),
+                               ka.STATIC, ka.L_STATIC, soil_m['friction'], 0.0, soil_m['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
+        T, H = terrain_truth(self.core, b, xs, org); return b, T, H
+
+    def _thaw_inside(self, org):
+        for o in sorted(self.frozen):
+            r = self.frozen[o]
+            if not self.in_window(r['pose'], org): continue
+            sp = self.frozen.pop(o)['spec']
+            b = self.core.add_body(sp['kind'], np.asarray(sp['p'], np.float32), r['pose'][:3], r['pose'][3:7].astype(np.float32), sp['motion'], sp['layer'], sp['friction'], sp['restitution'], sp['rolling'],
+                                   sp['mass'], np.asarray(sp['inertia'], np.float32), sp['allow_sleep'], sp['linear_cast'], o, False)
+            self.core.set_rev(b, sp['rev']); self.objects[o]['body'] = b; self.body_obj[b] = o; self._index(o); self.changed.add(b)
+
+    def _add_side(self, chunk):
+        from .chunks import HALF as CH
+        from ..f_fluids.water import Water
+        org = np.array([128.0 * chunk[0], 128.0 * chunk[1]]); home = (chunk[1] + CH, chunk[0] + CH)
+        b, T, H = self._terrain_body(org)
+        if home not in self.dormant:                                            # 집계 값으로 1 m 격자를 채운다(보관 이름의 계정으로)
+            wat = Water(self, H=H, origin=org); L = self.ledger
+            for obj, attr, acc in zip((wat.surf, wat.soil, wat.soil), ('ACCOUNT', 'ACCOUNT', 'N_ACCOUNT'), self._dormant_names(home)):
+                if acc not in L.index: L.open(acc)
+                setattr(obj, attr, acc)
+            wat.soil.S[:] = 0.0; wat.soil.N[:] = 0.0; wat.soil.dormant = True
+            self.chunks.to_detail(self, ij=home, wat=wat); self.dormant[home] = dict(water=wat, H=H, origin=org)
+        self.side[tuple(chunk)] = dict(body=b, H=H, tris=T, origin=org, home=home)
+        self._thaw_inside(org); self.plants.thawed(); self.scene_reset = True
+
+    def _drop_side(self, chunk):
+        """곁 창을 거둔다: 안의 물체가 모두 잠들었고 개체가 없을 때만. 물체는 얼리고, 흙·물 격자는 보관(식물·용기·샘) 또는 집계로."""
+        sd = self.side[chunk]; org = sd['origin']
+        for a in self.agents:
+            if self.in_window(self.core.poses64(np.array([a['torso']], np.uint32))[0], org): return False
+        inside = [o for o, r in self.objects.items() if r['body'] is not None and self.in_window(self.core.poses64(np.array([r['body']], np.uint32))[0], org)]
+        if any(self.core.is_active(self.objects[o]['body']) for o in inside): return False
+        for o in sorted(inside): self.freeze_object(o)
+        self.core.remove_body(sd['body']); del self.side[chunk]
+        d = self.dormant[sd['home']]; wat = d['water']
+        keep = wat.springs or wat.containers.c or any(self.in_window((r['x'], r['y']), org) for r in self.plants.p.values())
+        if not keep:
+            self.chunks.to_aggregate(self, ij=sd['home'], wat=wat); del self.dormant[sd['home']]
+        self.scene_reset = True; return True
 
     def _settle_woken(self, max_s=30.0):
         """빨리감기 중 한 시간 과정(씨앗이 싹 터 몸체가 사라짐, 줄기 형상 바뀜)이 이웃 몸체를 깨우면(J-6) 같은 시계로 상세 물리를 돌려 잠재운다.
@@ -441,19 +496,23 @@ class World:
         새 청크: 지형 높이장·흙·물·공기 격자를 그 청크에 만들고(A75) 집계 값으로 채운다. 얼려 둔 물체 가운데 새 창 안의 것을 되살린다.
         shortcut: 개체가 걸어서 청크 경계를 넘는 동안의 옮기기(몸통 높이의 지형 추종, 창 여럿)는 아직 없다. 렌더 프로세스는 전체 장면을 다시 받아야 한다."""
         new_o = np.array([128.0 * chunk[0], 128.0 * chunk[1]]); hf = terrain.HALF
-        for a in self.agents:                                                # 개체가 있으면 모두 새 창 안이어야 한다(걸어서 넘기, A79)
+        sides = [sd['origin'] for c, sd in self.side.items() if tuple(c) != tuple(chunk)]
+        def covered(p): return np.abs(np.asarray(p[:2]) - new_o).max() < hf or any(self.in_window(p, o) for o in sides)
+        for a in self.agents:                                                # 개체는 모두 새 창이나 곁 창 안이어야 한다(A79·A84)
             x = self.core.poses64(np.array([a['torso']], np.uint32))[0]
-            if np.abs(x[:2] - new_o).max() >= hf: raise RuntimeError('move_detail: an agent is outside the new window')
+            if not covered(x): raise RuntimeError('move_detail: an agent is outside the new window')
         held = {int(self.core.gripped(k, h)) for k in range(len(self.agents)) for h in (0, 1)}
         for b in self.core.active_ids():
             if b in self.body_obj or b in held:
                 x = self.core.poses64(np.array([b], np.uint32))[0]
-                if np.abs(x[:2] - new_o).max() >= hf: raise RuntimeError('move_detail: an awake body is outside the new window')
+                if not covered(x): raise RuntimeError('move_detail: an awake body is outside the new window')
         if self.clock.tick % PERIODS['control']: raise RuntimeError('move_detail only at control tick boundary')
         from .chunks import HALF as CH
         from ..f_fluids.air import Air
         from ..f_fluids.water import Water
         L = self.ledger; ext = ('external', 'world'); old_home = self.chunks.home
+        if tuple(chunk) in self.side:                                           # 곁 창을 첫 창으로: 그 높이장은 새로 만든다(보관 격자는 그대로 쓴다)
+            sd = self.side.pop(tuple(chunk)); self.core.remove_body(sd['body'])
         if self._needs_keep():                                                  # 식물·용기·샘이 있는 청크는 1 m 격자째 보관(A83)
             self.dormant[old_home] = dict(water=self.water, H=self.H, origin=self.origin.copy()); self._rename_water(self.water, old_home)
         else:
@@ -467,7 +526,7 @@ class World:
             r = self.objects[o]
             if r['body'] is None: continue
             X = self.core.poses64(np.array([r['body']], np.uint32))[0]
-            if inside(X) or self.core.is_active(r['body']): continue
+            if inside(X) or self.core.is_active(r['body']) or any(self.in_window(X, o_) for o_ in sides): continue
             self.freeze_object(o)
         self.core.remove_body(self.terrain_body)
         xs, H0 = terrain.generate(self.seed, center=self.origin); soil_m = materials.get('soil')
@@ -487,13 +546,7 @@ class World:
             if old_home not in self.dormant: self.chunks.detail[old_home] = False
             self.chunks.home = new_home; self.chunks.to_detail(self)
         self._set_weather(self.clock.tick // PERIODS['aggregate'] * PERIODS['aggregate'])
-        for o in sorted(self.frozen):                                        # 새 창 안의 얼린 물체를 되살린다
-            r = self.frozen[o]
-            if not inside(r['pose']): continue
-            sp = self.frozen.pop(o)['spec']
-            b = self.core.add_body(sp['kind'], np.asarray(sp['p'], np.float32), r['pose'][:3], r['pose'][3:7].astype(np.float32), sp['motion'], sp['layer'], sp['friction'], sp['restitution'], sp['rolling'],
-                                   sp['mass'], np.asarray(sp['inertia'], np.float32), sp['allow_sleep'], sp['linear_cast'], o, False)
-            self.core.set_rev(b, sp['rev']); self.objects[o]['body'] = b; self.body_obj[b] = o; self._index(o); self.changed.add(b)
+        self._thaw_inside(self.origin)                                       # 새 창 안의 얼린 물체를 되살린다
         self.plants.thawed()
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check(); self._check_dormant()
         self.__dict__.pop('_torso_ids', None); self.scene_reset = True              # 렌더·관찰자는 전체 장면을 다시 받는다
@@ -541,19 +594,27 @@ class World:
         self.frozen[o] = dict(pose=X[:7].copy(), spec=self.core.spec(b))
         self.core.remove_body(b); self.body_obj.pop(b, None); self.slot_obj[b & 0x7FFFFF] = -1; r['body'] = None; self.removed.add(int(b & 0x7FFFFF))
 
-    def follow_agents(self, margin=0.25):
-        """창이 개체를 따라간다(A79): 모든 개체가 같은 다른 청크에 margin 넘게 들어가면 그 청크로 옮긴다. 옮겼으면 True.
-        shortcut: 창 하나(128 m)라 개체가 경계를 넘은 뒤 margin(0.25 m) 동안은 앞 창의 땅 끝 너머에 있다(몸통은 마지막 땅 높이로 구속돼 떨어지지 않는다)."""
+    def follow_agents(self):
+        """창이 개체를 따라간다(A79·A84). 개체마다 지금 든 창(첫 창, 곁 창)을 쓰고, 어느 창 밖으로 나가면 바로 그 청크가 필요하다.
+        첫 창에 개체가 없으면 개체가 가장 많은 청크로 첫 창을 옮기고, 나머지 청크는 곁 창으로 연다. 개체가 없는 곁 창은 거둔다. 바뀌었으면 True.
+        shortcut: 곁 창에는 물 흐름·용기·공기 격자가 없다(흙·물 격자는 한 시간마다, 공기 온도·냄새는 첫 창 격자 값)."""
         if not self.agents: return False
-        C = self.core.poses64(np.array([a['torso'] for a in self.agents], np.uint32))[:, :2]
-        ij = np.floor((C + 64.0) / 128.0).astype(int)
-        if not (ij == ij[0]).all() or tuple(ij[0]) == self.detail_chunk: return False
-        ctr = ij[0] * 128.0
-        if (64.0 - np.abs(C - ctr).max(1) < margin).any(): return False             # 경계에서 margin 안쪽은 기다린다(흔들림 막기)
-        try:
-            self.move_detail(tuple(int(v) for v in ij[0])); return True
-        except RuntimeError:
-            return False
+        C = self.core.poses64(np.array([a['torso'] for a in self.agents], np.uint32))[:, :2]; need = []
+        for c in C:
+            if self.in_window(c): need.append(self.detail_chunk); continue
+            sc = [k for k, sd in self.side.items() if self.in_window(c, sd['origin'])]
+            if sc: need.append(sc[0]); continue
+            need.append(tuple(int(v) for v in np.floor((c + 64.0) / 128.0)))        # 어느 창 밖이면 바로 그 청크(땅이 없다. 곁 창이 있으면 창이 오락가락하지 않는다)
+        occ = sorted(set(need)); changed = False
+        target = self.detail_chunk if self.detail_chunk in occ else max(occ, key=lambda k: (need.count(k), -occ.index(k)))
+        for c in occ:                                                            # 곁 창부터(첫 창을 옮길 때 모든 개체가 어느 창에 들어 있게)
+            if c != target and c != self.detail_chunk and c not in self.side: self._add_side(c); changed = True
+        if target != self.detail_chunk:
+            try: self.move_detail(target); changed = True
+            except RuntimeError: return changed
+        for c in sorted(self.side):
+            if c not in occ and self._drop_side(c): changed = True
+        return changed
 
     def remove_agent(self):
         """마지막 개체가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다."""
@@ -626,7 +687,7 @@ class World:
         self.core.clear_push()                                           # 시험 하중(push)은 이 제어 틱 동안만
         if self.animals.a: self.animals.step(PERIODS['control'] * DT)   # 다음 제어 틱의 걷는 힘(push)을 건다
         if self.bindings: self._watch_bindings()
-        if self.agents and self.clock.tick % 50 == 0: self.follow_agents()        # 창이 개체를 따라간다(A79, 0.1초마다)
+        if self.agents: self.follow_agents()                                     # 창이 개체를 따라간다(A79·A84, 제어 틱마다: 창 밖으로 나간 뒤 10 ms 안에 땅이 생긴다)
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
     def check_state(self, arrays=()):
@@ -643,7 +704,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -668,6 +729,9 @@ class World:
         for ij, d in py.get('dormant', {}).items():                       # 보관 청크: 같은 계정 이름으로 물 모듈을 다시 만든다
             wat = Water(w, H=d['H'], origin=d['origin']); wat.surf.ACCOUNT, wat.soil.ACCOUNT, wat.soil.N_ACCOUNT = d['names']; wat.soil.dormant = True
             wat.load(d['water']); w.dormant[ij] = dict(water=wat, H=d['H'], origin=np.asarray(d['origin']))
+        for c, sd in py.get('side', {}).items():
+            T = terrain_truth(w.core, sd['body'], np.linspace(-terrain.HALF, terrain.HALF, terrain.N), sd['origin'])[0]
+            w.side[c] = dict(sd, tris=T)
         return w
 
     def state_hash(self):
