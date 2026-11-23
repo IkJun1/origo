@@ -43,14 +43,15 @@ class Chunks:
         self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
         self.A = SIZE * SIZE; self.z = elevation(world.seed)
         self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen'])
-        self.detail = np.zeros((N, N), bool); self.detail[HALF, HALF] = True     # 상세 청크(집계 값을 쓰지 않는다)
+        ci, cj = world.detail_chunk; self.home = (cj + HALF, ci + HALF)              # 상세 창 청크(행 = y)
+        self.detail = np.zeros((N, N), bool); self.detail[self.home] = True     # 상세 청크(집계 값을 쓰지 않는다)
         self._down()
         L = world.ledger
         ms = self.mass()
         for acc, v in ((self.SOIL, ms['soil']), (self.SURF, ms['surf']), (self.VEGA, ms['veg']), (self.NIT, ms['N'])):
             if acc not in L.index: L.open(acc, float(v))
 
-    def detail_here(self): return bool(self.detail[HALF, HALF])          # 상세 세계(원점 청크)가 상세 단계인가
+    def detail_here(self): return bool(self.detail[self.home])          # 상세 창 청크가 상세 단계인가
 
     def kg(self, depth): return float(np.sum(np.where(self.detail, 0.0, depth))) * self.A * RHO
 
@@ -131,10 +132,10 @@ class Chunks:
         self.S, self.W, self.B, self.Nk, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'detail'))
 
     # ---- 상세 ↔ 집계 전환(청크 스트리밍의 장부 쪽, A74) ----
-    def to_aggregate(self, w, ij=(HALF, HALF)):
+    def to_aggregate(self, w, ij=None):
         """상세 청크의 흙 물·질소·고인 물(1 m 격자)을 청크 평균으로 합친다(장부 이체). 식물 기록이 있으면 거부한다(1 m 칸 수분이 그 식물의 몫이다).
         고인 물은 칸 바닥 높이와 무관하게 청크 평균 깊이가 된다(집계 칸 하나). 격자는 0이 된다."""
-        j, i = ij; soil = w.water.soil; s = w.water.surf
+        j, i = ij or self.home; soil = w.water.soil; s = w.water.surf
         if not self.detail[j, i]: raise RuntimeError('chunk is already aggregate')
         if w.plants.p: raise RuntimeError('to_aggregate: plants in the detail chunk')
         if w.water.springs or w.water.containers.c: raise RuntimeError('to_aggregate: springs or containers in the detail chunk')   # 멈춘 격자에 물이 들어온다
@@ -147,10 +148,10 @@ class Chunks:
         self.B[j, i] = 0.0; self.detail[j, i] = False                          # 야영지 청크에는 야생 식생이 없다(상세에서 식물은 개체 식물뿐)
         self._settle(w, ((self.mass()['soil'], self.SOIL), (self.mass()['N'], self.NIT), (self.mass()['surf'], self.SURF)))
 
-    def to_detail(self, w, ij=(HALF, HALF)):
+    def to_detail(self, w, ij=None):
         """집계 청크를 상세 격자로 되살린다: 흙 물·질소는 모든 칸에 청크 평균, 고인 물은 가장 낮은 칸부터 채운다(수면이 평평해진다).
         야생 식생은 개체 식물로 되살리지 않고 대기로 돌려보낸다(shortcut: 6단계 스트리밍에서 씨앗·풀 물체로 바꿀 자리)."""
-        j, i = ij; soil = w.water.soil; s = w.water.surf; L = w.ledger
+        j, i = ij or self.home; soil = w.water.soil; s = w.water.surf; L = w.ledger
         if self.detail[j, i]: raise RuntimeError('chunk is already detail')
         n = soil.S.size; kgS = float(self.S[j, i]) * self.A * RHO; kgN = float(self.Nk[j, i]) * self.A; kgW = float(self.W[j, i]) * self.A * RHO
         if kgS > 0: L.transfer(self.SOIL, soil.ACCOUNT, kgS)

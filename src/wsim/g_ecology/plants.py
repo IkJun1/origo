@@ -86,7 +86,7 @@ class Plants:
             if w.core.is_active(r['body']) or any(int(w.core.gripped(k, h)) == r['body'] for k in range(len(w.agents)) for h in (0, 1)): continue
             V, _ = w.mesh_world(o); lo = V[np.argmin(V[:, 2])]
             from ..w_world import terrain
-            if lo[2] - terrain.height_at(w.H, lo[0], lo[1]) < 0.003: out.append((o, V.mean(0)))   # 지형에 닿았다(흙 위)
+            if lo[2] - w.ground(lo[0], lo[1]) < 0.003: out.append((o, V.mean(0)))   # 지형에 닿았다(흙 위)
         return out
 
     def _germinate(self, wx):
@@ -117,7 +117,7 @@ class Plants:
         sp_name = w.objects[o]['material']
         if ('water', o) in w.ledger.index: w.ledger.transfer(('water', o), below, w.ledger[('water', o)])
         w.remove_object(o, below)
-        self.p[pid] = dict(species=sp_name, x=float(c[0]), y=float(c[1]), z0=terrain.height_at(w.H, c[0], c[1]), stage='seedling', tt=0.0,
+        self.p[pid] = dict(species=sp_name, x=float(c[0]), y=float(c[1]), z0=w.ground(c[0], c[1]), stage='seedling', tt=0.0,
                            stem=None, h=0.0, seeds=[], binds=[], gain=0.0, light=0.0, water_need=0.0, water_got=0.0)
 
     def shoot(self, r): return 0.0 if r['stem'] is None else self.w.ledger[('object', r['stem'])]

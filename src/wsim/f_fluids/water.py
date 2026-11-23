@@ -100,7 +100,7 @@ class Water:
 
     def __init__(self, world):
         self.w = world; H = np.asarray(world.H, float)
-        self.surf = SurfaceWater(world.ledger, H[1::2, 1::2], 1.0, (-64.0, -64.0))
+        self.surf = SurfaceWater(world.ledger, H[1::2, 1::2], 1.0, tuple(np.asarray(world.origin) - 64.0))
         self.springs = []          # (x, y, kg/s): 바깥 계정에서 들어온다
         self.fluid = (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32))
         self.h_prev = self.surf.h.copy(); self._shown = np.zeros_like(self.surf.h); self._shown_box = None

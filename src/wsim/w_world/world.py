@@ -28,14 +28,14 @@ def box_mesh(half):
     return m.vertices, m.faces
 
 
-def terrain_truth(core, body, xs):
+def terrain_truth(core, body, xs, origin=(0.0, 0.0)):
     """Jolt 충돌 형상의 삼각형(양자화된 표본, 몸체 회전 포함)을 세계 좌표로 옮긴 것이 지형의 진실이다. 높이 격자는 그 꼭짓점에서 읽는다.
     높이장 몸체는 단정밀도 90° 회전이라 원래 표본과 최대 약 9 µm 다르다(J-8)."""
     from ..o_optics.scene import quat_mat
     X = core.poses64(np.array([body], np.uint32))[0]
     T = (core.triangles(body).astype(float) @ quat_mat(X[None, 3:7])[0].T + X[:3]).astype(np.float32)
     V = T.reshape(-1, 3); cell = xs[1] - xs[0]
-    i = np.rint((V[:, 0] - xs[0]) / cell).astype(int); j = np.rint((V[:, 1] - xs[0]) / cell).astype(int)
+    i = np.rint((V[:, 0] - origin[0] - xs[0]) / cell).astype(int); j = np.rint((V[:, 1] - origin[1] - xs[0]) / cell).astype(int)
     H = np.zeros((len(xs), len(xs)), np.float32); H[j, i] = V[:, 2]
     return T, H
 
@@ -48,10 +48,12 @@ class _Dummy:
 
 
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, _core_world=None):
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), _core_world=None):
         """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역).
-        heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로). climate: 날씨 생성기 인자(sky.CLIMATE를 덮어씀)."""
+        heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로). climate: 날씨 생성기 인자(sky.CLIMATE를 덮어씀).
+        detail_chunk: 상세 창(128 m)을 둘 청크 (i, j). 가운데 = (128 i, 128 j)(A75)."""
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
+        self.detail_chunk = tuple(int(c) for c in detail_chunk); self.origin = np.array([128.0 * self.detail_chunk[0], 128.0 * self.detail_chunk[1]])
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
         self.posture = np.zeros(0, int); self.torso_shape = []; self.squatting = False   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
         self.objects = {}            # 물체 id -> dict(body, kind, material)
@@ -83,7 +85,7 @@ class World:
         from ..a_acoustics.acoustics import Acoustics
         self.acoustics = Acoustics(self); self.voice_in = None   # voice_in: (개체, 160) 이 제어 틱의 발성(B 명령)
         self.split_hooks += [self.heat.on_split, self.fire.on_split]
-        self.air_args = dict(air or {})
+        self.air_args = dict(air or {}); self.air_args.setdefault('center', (float(self.origin[0]), float(self.origin[1])))
         self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick), (PERIODS['aggregate'], self._hour_tick)]
         from .sky import Sky
         from ..g_ecology.plants import Plants
@@ -92,12 +94,12 @@ class World:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
         self.core.set_params(bs.DRIVE)
-        xs, H0 = terrain.generate(seed)
+        xs, H0 = terrain.generate(seed, center=self.origin)
         if heights is not None: H0 = np.asarray(heights, np.float32).reshape(H0.shape)
         soil = materials.get('soil')
-        self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.zeros(3), np.array([1, 0, 0, 0], np.float32),
+        self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*self.origin, 0.0]), np.array([1, 0, 0, 0], np.float32),
                                                ka.STATIC, ka.L_STATIC, soil['friction'], 0.0, soil['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
-        self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs)   # 충돌·시각·수문이 읽는 단 하나의 지형
+        self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs, self.origin)   # 충돌·시각·수문이 읽는 단 하나의 지형
         self.ledger.open(('external', 'world'))
         from ..f_fluids.air import Air
         from ..f_fluids.water import Water
@@ -415,8 +417,12 @@ class World:
         return out
 
     def add_agent(self, x, y, yaw):
-        k, ids = ka.add_agent(self.core, x, y, yaw, terrain.height_at(self.H, x, y))
+        k, ids = ka.add_agent(self.core, x, y, yaw, self.ground(x, y))
         self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']]); return k
+
+    def ground(self, x, y):
+        """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at)."""
+        return terrain.height_at(self.H, x - self.origin[0], y - self.origin[1])
 
     def remove_agent(self):
         """마지막 개체가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다."""
@@ -424,6 +430,7 @@ class World:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
         self.gaze = self.gaze[:-1]; self.posture = self.posture[:-1]; self.torso_shape.pop()
         self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
+        self.acoustics.jobs = []; self.acoustics.renderer = None; self.acoustics.out = None   # 소리 작업은 개체 수에 묶여 있다. shortcut: 남은 개체가 듣던 1초 안의 소리도 끊긴다
         self.squatting = any(s is not None for s in self.torso_shape)
 
     def _apply_posture(self):
@@ -503,17 +510,17 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate)
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk)
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
     def restore(cls, blob, threads=8):
         d = pickle.loads(blob); py = d['py']
         if py['version'] != SNAPSHOT_VERSION: raise ValueError('snapshot version mismatch')
-        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], climate=py['climate'], _core_world=_core.World.restore(d['core'], threads))
+        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], climate=py['climate'], detail_chunk=py['detail_chunk'], _core_world=_core.World.restore(d['core'], threads))
         w.clock.tick = py['tick']; w.ledger.load(py['ledger']); w.geom.parts = py['geom']; w.objects = py['objects']; w.agents = py['agents']
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
-        w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N))[0]
+        w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N), w.origin)[0]
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
