@@ -653,7 +653,7 @@ REQUIREMENTS 3절 전부와 P01~P08을 시험과 대조했다. '등급'은 ACCUR
 | M01 재료 표 | `test_m01_generic` | 데이터 | ● 22종(흑요석·현무암·사암·뼈·가죽·나무껍질·마른 풀·얼음·익은 고기 더함), 이름 분기 0, 물성·출처, 모든 재료가 물체로 선다. 값은 어림(C 등급 미확인) |
 | M02 형상 revision | `test_m02_geometry`, `test_o01_render` | E·A | ● |
 | M03 조각·분진 | `test_exp01_stone_tool` | A | ● |
-| M04 상태 변화 | `test_exp03_fire`(나무), `test_exp05_pottery`(점토), `test_m04_food`(익음·부패), `test_m04_water_phase`(얼음 녹음·응결) | A·B | ◐ 물 → 얼음(언다)은 ○(추위 실험 때) |
+| M04 상태 변화 | `test_exp03_fire`(나무), `test_exp05_pottery`(점토), `test_m04_food`(익음·부패), `test_m04_water_phase`(얼음 녹음·응결) | A·B | ◐ 물: 얼음 녹음·응결·지표수 얼기(A90). 용기 속 물은 얼지 않고, 언 못은 충돌·그림이 없다 |
 | K01 강체·구름 저항 | `test_k01_rolling`, `test_exp07_hunting`(포물선) | P·D | ◐ 경사 미끄럼·반발의 P 표 대조는 따로 없다(엔진 실측은 ENGINE_MEASUREMENTS) |
 | K03 통과·발산 없음 | `test_exp01_stone_tool`(10 m/s 구, 5단 20초), `test_k03_no_tunnel`(끼임·부품 그릇), `test_long_detail`(10분) | D | ● 끼임 순간 ≤ 0.6 mm, 정지 ≤ 0.5 mm(A81) |
 | K04 구속·구동기·쥐기 | `test_k04_grip_i05_body`, `test_exp11_binding` | P·D | ● |
@@ -661,7 +661,7 @@ REQUIREMENTS 3절 전부와 P01~P08을 시험과 대조했다. '등급'은 ACCUR
 | S03 형상 등록·복원 | `test_exp01_stone_tool`, `test_m02_geometry` | E·D | ● |
 | S04 가공 원리 | `test_exp01_stone_tool`, `test_exp02_wood`, `test_exp07_hunting`, `test_s04_wear`, `test_s04_dig` | C | ● 타격·절단·쪼개기·마모(A88)·파기(A89, 0.5 m 표본 단위) |
 | T01 전도·대류·복사 | `test_exp03_fire` | B·P | ● |
-| T02 잠열 | `test_exp03_fire`, `test_exp05_pottery`, `test_m04_water_phase` | A·B | ◐ 증발·융해·응축(평탄부, 잠열). 응고 ○ |
+| T02 잠열 | `test_exp03_fire`, `test_exp05_pottery`, `test_m04_water_phase` | A·B | ● 증발·융해·응축·응고(평탄부·잠열, 응고는 얼음 층 전도 해석해 ±1%, A90) |
 | T03 마찰열 | `test_exp03_fire` | B | ● |
 | C02 발화·번짐·꺼짐 | `test_exp03_fire` | C | ● |
 | C04 반응 산물 | `test_exp03_fire`(숯), `test_exp05_pottery`(구운 점토), `test_m04_food`(익은 고기) | A | ● |
@@ -695,7 +695,7 @@ REQUIREMENTS 3절 전부와 P01~P08을 시험과 대조했다. '등급'은 ACCUR
 | P07 감각 출력률 | `test_i02_contract`, `test_o01_render`, `test_exp09_sound` | — | ● |
 | K02·I04·E01~E04·A03 | 해당 없음(설계 규칙·제외) | — | — |
 
-- 돌린 시험: 182개, 모두 통과(2026-11-23, `pytest -q`, 약 415초, 다른 GPU 작업 없음, P08 4.47배).
+- 돌린 시험: 197개, 모두 통과(2026-11-23, `pytest -q`, 약 500초, 다른 GPU 작업 없음, P08 4.19배).
 
 
 ## 14. 5단계 실험 결과 (2026-11-21)
