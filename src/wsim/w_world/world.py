@@ -424,6 +424,55 @@ class World:
         """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at)."""
         return terrain.height_at(self.H, x - self.origin[0], y - self.origin[1])
 
+    def move_detail(self, chunk):
+        """상세 창을 다른 청크로 옮긴다(청크 스트리밍, A76). 개체가 없고 물체가 모두 잠들었을 때만(빨리감기와 같은 조건).
+        앞 청크: 흙·질소·고인 물을 집계로(A74), 공기 격자의 기체는 바깥 계정으로, 새 창 밖의 물체는 몸체를 지우고 기록으로 얼린다.
+        새 청크: 지형 높이장·흙·물·공기 격자를 그 청크에 만들고(A75) 집계 값으로 채운다. 얼려 둔 물체 가운데 새 창 안의 것을 되살린다.
+        shortcut: 개체가 걸어서 청크 경계를 넘는 동안의 옮기기(몸통 높이의 지형 추종, 창 여럿)는 아직 없다. 렌더 프로세스는 전체 장면을 다시 받아야 한다."""
+        if self.agents: raise RuntimeError('move_detail: agents present')
+        if [b for b in self.core.active_ids() if b in self.body_obj]: raise RuntimeError('move_detail: bodies are awake')
+        if self.clock.tick % PERIODS['control']: raise RuntimeError('move_detail only at control tick boundary')
+        from .chunks import HALF as CH
+        from ..f_fluids.air import Air
+        from ..f_fluids.water import Water
+        self.chunks.to_aggregate(self)
+        L = self.ledger; ext = ('external', 'world')
+        for sp in self.air.f:
+            if self.air.account(sp) in L.index and L[self.air.account(sp)] > 0: L.transfer(self.air.account(sp), ext, L[self.air.account(sp)])
+        self.detail_chunk = tuple(int(c) for c in chunk); self.origin = np.array([128.0 * self.detail_chunk[0], 128.0 * self.detail_chunk[1]])
+        half = terrain.HALF
+        def inside(p): return abs(p[0] - self.origin[0]) < half and abs(p[1] - self.origin[1]) < half
+        self.frozen = getattr(self, 'frozen', {})
+        for o in sorted(self.objects):                                       # 새 창 밖의 몸체는 기록으로
+            r = self.objects[o]
+            if r['body'] is None: continue
+            X = self.core.poses64(np.array([r['body']], np.uint32))[0]
+            if inside(X): continue
+            self.frozen[o] = dict(pose=X[:7].copy(), spec=self.core.spec(r['body'])); b = r['body']
+            self.core.remove_body(b); self.body_obj.pop(b, None); self.slot_obj[b & 0x7FFFFF] = -1; r['body'] = None; self.removed.add(int(b & 0x7FFFFF))
+        self.core.remove_body(self.terrain_body)
+        xs, H0 = terrain.generate(self.seed, center=self.origin); soil_m = materials.get('soil')
+        self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*self.origin, 0.0]), np.array([1, 0, 0, 0], np.float32),
+                                               ka.STATIC, ka.L_STATIC, soil_m['friction'], 0.0, soil_m['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
+        self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs, self.origin)
+        self.air_args['center'] = (float(self.origin[0]), float(self.origin[1]))
+        self.air = Air(_Dummy(), **self.air_args); self.air.w = self
+        for sp in self.air.f:
+            kg = float(self.air.f[sp].sum())
+            if kg > 0: L.transfer(ext, self.air.account(sp), kg)
+        self.water = Water(self); soil = self.water.soil; soil.S[:] = 0.0; soil.N[:] = 0.0     # 계정은 앞 청크에서 0이 됐다. 집계 값으로 채운다
+        self.chunks.detail[self.chunks.home] = False; self.chunks.home = (self.detail_chunk[1] + CH, self.detail_chunk[0] + CH)
+        self.chunks.to_detail(self)
+        self._set_weather(self.clock.tick // PERIODS['aggregate'] * PERIODS['aggregate'])
+        for o in sorted(self.frozen):                                        # 새 창 안의 얼린 물체를 되살린다
+            r = self.frozen[o]
+            if not inside(r['pose']): continue
+            sp = self.frozen.pop(o)['spec']
+            b = self.core.add_body(sp['kind'], np.asarray(sp['p'], np.float32), r['pose'][:3], r['pose'][3:7].astype(np.float32), sp['motion'], sp['layer'], sp['friction'], sp['restitution'], sp['rolling'],
+                                   sp['mass'], np.asarray(sp['inertia'], np.float32), sp['allow_sleep'], sp['linear_cast'], o, False)
+            self.core.set_rev(b, sp['rev']); self.objects[o]['body'] = b; self.body_obj[b] = o; self._index(o); self.changed.add(b)
+        self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check()
+
     def remove_agent(self):
         """마지막 개체가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다."""
         a = self.agents.pop(); self.core.remove_last_agent()
@@ -510,7 +559,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk)
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=getattr(self, 'frozen', {}))
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -531,7 +580,7 @@ class World:
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
         w.plants.load(py['plants'])
         from .chunks import Chunks
-        w.chunks = Chunks(w); w.chunks.load(py['chunks'])
+        w.chunks = Chunks(w); w.chunks.load(py['chunks']); w.frozen = dict(py.get('frozen', {}))
         return w
 
     def state_hash(self):
