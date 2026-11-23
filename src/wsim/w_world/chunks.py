@@ -50,6 +50,8 @@ class Chunks:
         for acc, v in ((self.SOIL, ms['soil']), (self.SURF, ms['surf']), (self.VEGA, ms['veg']), (self.NIT, ms['N'])):
             if acc not in L.index: L.open(acc, float(v))
 
+    def detail_here(self): return bool(self.detail[HALF, HALF])          # 상세 세계(원점 청크)가 상세 단계인가
+
     def kg(self, depth): return float(np.sum(np.where(self.detail, 0.0, depth))) * self.A * RHO
 
     def _down(self):
@@ -127,3 +129,54 @@ class Chunks:
 
     def load(self, st):
         self.S, self.W, self.B, self.Nk, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'detail'))
+
+    # ---- 상세 ↔ 집계 전환(청크 스트리밍의 장부 쪽, A74) ----
+    def to_aggregate(self, w, ij=(HALF, HALF)):
+        """상세 청크의 흙 물·질소·고인 물(1 m 격자)을 청크 평균으로 합친다(장부 이체). 식물 기록이 있으면 거부한다(1 m 칸 수분이 그 식물의 몫이다).
+        고인 물은 칸 바닥 높이와 무관하게 청크 평균 깊이가 된다(집계 칸 하나). 격자는 0이 된다."""
+        j, i = ij; soil = w.water.soil; s = w.water.surf
+        if not self.detail[j, i]: raise RuntimeError('chunk is already aggregate')
+        if w.plants.p: raise RuntimeError('to_aggregate: plants in the detail chunk')
+        if w.water.springs or w.water.containers.c: raise RuntimeError('to_aggregate: springs or containers in the detail chunk')   # 멈춘 격자에 물이 들어온다
+        L = w.ledger; area = s.h.size * s.cell ** 2
+        if abs(area - self.A) > 1e-9: raise RuntimeError('detail grid does not cover one chunk')
+        for acc, dst, kg in ((soil.ACCOUNT, self.SOIL, soil.mass()), (soil.N_ACCOUNT, self.NIT, float(soil.N.sum())), (s.ACCOUNT, self.SURF, s.mass())):
+            if kg > 0: L.transfer(acc, dst, kg)
+        self.S[j, i] = soil.S.mean(); self.Nk[j, i] = soil.N.sum() / self.A; self.W[j, i] = s.h.mean()
+        soil.S[:] = 0.0; soil.N[:] = 0.0; s.h[:] = 0.0; s.hu[:] = 0.0; s.hv[:] = 0.0; s.reset_box(); w.water.h_prev[:] = 0.0
+        self.B[j, i] = 0.0; self.detail[j, i] = False                          # 야영지 청크에는 야생 식생이 없다(상세에서 식물은 개체 식물뿐)
+        self._settle(w, ((self.mass()['soil'], self.SOIL), (self.mass()['N'], self.NIT), (self.mass()['surf'], self.SURF)))
+
+    def to_detail(self, w, ij=(HALF, HALF)):
+        """집계 청크를 상세 격자로 되살린다: 흙 물·질소는 모든 칸에 청크 평균, 고인 물은 가장 낮은 칸부터 채운다(수면이 평평해진다).
+        야생 식생은 개체 식물로 되살리지 않고 대기로 돌려보낸다(shortcut: 6단계 스트리밍에서 씨앗·풀 물체로 바꿀 자리)."""
+        j, i = ij; soil = w.water.soil; s = w.water.surf; L = w.ledger
+        if self.detail[j, i]: raise RuntimeError('chunk is already detail')
+        n = soil.S.size; kgS = float(self.S[j, i]) * self.A * RHO; kgN = float(self.Nk[j, i]) * self.A; kgW = float(self.W[j, i]) * self.A * RHO
+        if kgS > 0: L.transfer(self.SOIL, soil.ACCOUNT, kgS)
+        if kgN > 0: L.transfer(self.NIT, soil.N_ACCOUNT, kgN)
+        soil.S[:] = self.S[j, i]; soil.N[:] = kgN / n
+        if self.B[j, i] > 0: L.transfer(self.VEGA, ('external', 'atmosphere'), float(self.B[j, i]) * self.A)
+        if kgW > 0: L.transfer(self.SURF, s.ACCOUNT, kgW); s.h[:] = _fill(s.z, kgW / (RHO * s.cell ** 2)); s.reset_box(); w.water.h_prev[:] = s.h
+        self.S[j, i] = self.W[j, i] = self.B[j, i] = self.Nk[j, i] = 0.0; self.detail[j, i] = True
+        self._settle(w, ((soil.mass(), soil.ACCOUNT), (float(soil.N.sum()), soil.N_ACCOUNT), (s.mass(), s.ACCOUNT)))
+
+    @staticmethod
+    def _settle(w, pairs):
+        """평균·균등 분배의 반올림 차(배열 합 − 계정)를 반올림 계정과 맞춘다(A13 규칙, 닫힘 검사가 크기를 본다)."""
+        L = w.ledger
+        for arr_kg, acc in pairs:
+            d = arr_kg - L[acc]
+            if d > 0: L.absorb_rounding(acc, d)
+            elif d < 0: L.transfer(acc, L.ROUNDING, -d)
+
+
+def _fill(z, vol):
+    """바닥 z(칸마다)에 부피 vol(칸 넓이 단위 깊이 합)을 가장 낮은 곳부터 채운 수심. 수면 높이를 이분법으로 찾는다."""
+    lo, hi = float(z.min()), float(z.max()) + vol / z.size + 1.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if np.maximum(mid - z, 0).sum() > vol: hi = mid
+        else: lo = mid
+    h = np.maximum(lo - z, 0.0); tot = h.sum()
+    return h * (vol / tot) if tot > 0 else h

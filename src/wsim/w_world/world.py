@@ -141,7 +141,8 @@ class World:
         for _ in range(hours):
             b = (self.clock.tick // Hk + 1) * Hk
             last = self.clock.tick // S * S                           # 흙은 마지막 1초 경계까지 돌았다
-            self.plants.wet_tick(); soil.step((b - last) * DT); self.core.skip_ticks(b - self.clock.tick); self.clock.tick = b
+            if self.chunks.detail_here(): self.plants.wet_tick(); soil.step((b - last) * DT)   # 집계로 넘긴 청크의 상세 격자는 멈춘다(A74)
+            self.core.skip_ticks(b - self.clock.tick); self.clock.tick = b
             self._hour_tick(b)
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check()
 
