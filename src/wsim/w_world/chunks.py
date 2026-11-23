@@ -1,0 +1,129 @@
+"""8 km 세계의 집계 청크(ARCHITECTURE 6.3·6.4절, W02·G02 '먼 지역은 집계'·F03, 위임 결정 A73).
+64 × 64 청크(128 m). 청크 (0, 0)은 원점 둘레(−64~64 m)라 지금 상세 세계(지형·흙·물 격자) 하나와 꼭 겹친다(상세 청크는 집계 계산에서 뺀다).
+청크마다: 평균 높이(시드 큰 규모 지형), 흙 물 깊이(뿌리층 버킷), 흙 질소, 고인 물 깊이, 야생 식생 생체량(마른 물질 kg/m²). 모두 배열 한 번에 한 시간 스텝.
+- 날씨·해는 세계에 하나(Sky). 기온은 높이에 따라 −6.5 K/km.
+- 흙 버킷: 상세 흙(soil.py)과 같은 식(침투 능력, 포장 용수량 위 배수 하루, 증발 = PET × β)을 한 시간 dt로.
+- 고인 물: 한 시간에 칸 물의 FLOW 몫이 가장 낮은 이웃 청크(8방향)로 흐른다. 낮은 이웃이 없으면 고인 채 스민다. 세계 끝 밖으로 나간 물은 바깥 계정.
+- 식생: 빛 이용 효율(식물 모듈과 같은 꼴) × 온도 베타 × 물(β) × 질소. 증산·합성 물은 흙에서, 탄소는 대기에서. 생체량은 1년 시간 상수로 썩어
+  질소는 흙으로, 나머지는 대기·수증기(바깥)로 돌아간다.
+- 장부: 배열마다 계정 하나(배열 합 = 계정, 6.1절). 방문 순서와 무관하다(모든 칸을 이전 값에서 한꺼번에).
+shortcut: 비는 모든 청크에 같다(지형성 강수 없음). 지하수는 돌아오지 않는다. 고인 물 흐름은 한 시간 한 칸(빠른 강물이 없다). 불·동물 집계는 없다."""
+import numpy as np
+from ..m_matter import materials
+
+N = 64; SIZE = 128.0; HALF = N // 2           # 청크 번호 i, j = −32..31, 가운데 = 128·i
+RHO = 1000.0; H = 3600.0
+VEG = dict(rue=1.0e-3, wue=3e-3, sla=15.0, f_leaf=0.4, k_ext=0.5, T_base=4.0, T_opt=22.0, T_max=38.0, n_frac=0.015, tau=365 * 86400.0, B0=0.3)
+# 야생 풀·관목 섞임(사전 지식 어림, 미검증): RUE 1.0 g/MJ PAR, 증산 효율 3 g/kg, 비엽면적 15 m²/kg(잎 몫 0.4), 소광 0.5, 온도 4/22/38 °C, 질소 1.5%, 썩는 시간 상수 1년(풀·관목 섞임), 처음 0.3 kg/m²
+FLOW = 0.5
+
+
+def beta_T(T, lo, op, hi):
+    a = (hi - op) / (op - lo); x = np.clip((T - lo) / (op - lo), 0, None); y = np.clip((hi - T) / (hi - op), 0, None)
+    return np.where((T > lo) & (T < hi), x * y ** a, 0.0)
+
+
+def elevation(seed):
+    """청크 가운데 높이(m): 큰 규모 잡음 몇 겹, 원점 청크 0(지금 야영지 지형과 잇는다). 반경 1 km 안은 줄여 평평하게."""
+    rng = np.random.default_rng([seed, 73])
+    c = (np.arange(N) - HALF) * SIZE; X, Y = np.meshgrid(c, c)            # 행 = y
+    z = np.zeros_like(X)
+    for L, A in ((4000.0, 60.0), (1500.0, 25.0), (600.0, 8.0)):
+        k = rng.uniform(0.8, 1.25, 2); ph = rng.uniform(0, 2 * np.pi, 3)
+        z += A * np.sin(X / (L * k[0]) + ph[0]) * np.cos(Y / (L * k[1]) + ph[1]) + 0.5 * A * np.sin((X + Y) / L + ph[2])
+    z -= z[HALF, HALF]; z *= np.clip(np.hypot(X, Y) / 1000.0, 0, 1) ** 2
+    return z
+
+
+class Chunks:
+    SOIL, SURF, VEGA, NIT = ('chunk', 'soil'), ('chunk', 'surface'), ('chunk', 'veg'), ('chunk', 'N')
+
+    def __init__(self, world, theta0=0.2):
+        m = materials.get('soil'); self.w = world
+        self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
+        self.A = SIZE * SIZE; self.z = elevation(world.seed)
+        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen'])
+        self.detail = np.zeros((N, N), bool); self.detail[HALF, HALF] = True     # 상세 청크(집계 값을 쓰지 않는다)
+        self._down()
+        L = world.ledger
+        ms = self.mass()
+        for acc, v in ((self.SOIL, ms['soil']), (self.SURF, ms['surf']), (self.VEGA, ms['veg']), (self.NIT, ms['N'])):
+            if acc not in L.index: L.open(acc, float(v))
+
+    def kg(self, depth): return float(np.sum(np.where(self.detail, 0.0, depth))) * self.A * RHO
+
+    def _down(self):
+        """청크마다 물이 흐를 가장 낮은 이웃(8방향, 높이 차/거리 최대). 없으면 −1. 세계 끝 밖은 −2(그쪽이 낮다고 본다: 열린 경계)."""
+        z = self.z; best = np.zeros((N, N)); tgt = np.full((N, N), -1, np.int64)
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                if not (di or dj): continue
+                d = SIZE * np.hypot(di, dj); jj = np.arange(N)[:, None] + dj; ii = np.arange(N)[None, :] + di
+                inside = (jj >= 0) & (jj < N) & (ii >= 0) & (ii < N)
+                zn = np.where(inside, z[np.clip(jj, 0, N - 1), np.clip(ii, 0, N - 1)], z - 1.0)      # 밖은 1 m 낮다
+                s = (z - zn) / d; take = s > best; best = np.where(take, s, best)
+                tgt = np.where(take, np.where(inside, np.clip(jj, 0, N - 1) * N + np.clip(ii, 0, N - 1), -2), tgt)
+        self.tgt = tgt
+
+    def mass(self):
+        m = ~self.detail; a = self.A
+        return dict(soil=float(self.S[m].sum()) * a * RHO, surf=float(self.W[m].sum()) * a * RHO, veg=float(self.B[m].sum()) * a, N=float(self.Nk[m].sum()) * a)
+
+    def hourly(self, wx, dt=H):
+        """한 시간(wx: Sky.hour). 장부 이체는 배열 합으로(계정마다 몇 번)."""
+        L = self.w.ledger; A = self.A; m = ~self.detail; S, W, B, Nk = self.S.copy(), self.W.copy(), self.B.copy(), self.Nk.copy()
+        ext, atm = ('external', 'world'), ('external', 'atmosphere')
+        def kgm(x): return float(np.sum(np.where(m, x, 0.0))) * A * RHO
+        # 비: 흙이 먼저 받고 넘친 것은 고인 물
+        room = np.maximum(self.por * self.depth - S, 0.0); cap = np.minimum(self.Ks * dt, room)
+        r = wx['rain'] * dt; into = np.minimum(r, cap); over = r - into
+        if r > 0:
+            L.transfer(ext, self.SOIL, kgm(into)); L.transfer(ext, self.SURF, kgm(over)); S += np.where(m, into, 0); W += np.where(m, over, 0); cap -= into
+        inf = np.where(m, np.minimum(W, cap), 0.0)                                    # 고인 물이 스민다
+        if inf.any(): L.transfer(self.SURF, self.SOIL, kgm(inf)); W -= inf; S += inf
+        # 고인 물 흐름(이전 값에서 한꺼번에)
+        out = np.where(m & (self.tgt != -1), FLOW * W, 0.0); W -= out
+        flat = self.tgt.ravel(); o = out.ravel(); inside = flat >= 0
+        gain = np.bincount(flat[inside], weights=o[inside], minlength=N * N).reshape(N, N)
+        W += np.where(m, gain, 0.0)                                                   # 세계 밖, 상세 청크로 가는 물은 바깥(shortcut: 상세 격자에 넣지 않는다)
+        lost = L[self.SURF] - kgm(W)                                                  # 나간 양 = 장부 − 배열(지표수 모듈과 같은 방법, 반올림까지 닫힌다)
+        if lost > 0: L.transfer(self.SURF, ext, min(lost, L[self.SURF]))
+        elif lost < 0: L.absorb_rounding(self.SURF, -lost)
+        # 배수(포장 용수량 위, 하루)
+        dr = np.where(m, np.maximum(S - self.fc * self.depth, 0.0) * (1 - np.exp(-dt / 86400.0)), 0.0)
+        if dr.any(): L.transfer(self.SOIL, ('water', 'ground'), kgm(dr)); S -= dr
+        # 식생: 빛 × 온도 × 물 × 질소
+        v = VEG; T = wx['T'] - 273.15 - 0.0065 * self.z; s = wx['sun']
+        beta = np.clip((S / self.depth - self.wp) / (self.fc - self.wp), 0.0, 1.0)
+        par = 0.5 * float(s['ghi']); f_int = 1 - np.exp(-v['k_ext'] * v['sla'] * v['f_leaf'] * B)
+        g = v['rue'] * par * f_int * dt / 1e6 * beta_T(T, v['T_base'], v['T_opt'], v['T_max']) * beta    # kg/m²
+        per = 1.0 / v['wue'] + 0.6                                                    # 물 kg / 마른 물질 kg
+        g = np.minimum(g, np.maximum(S - self.wp * self.depth, 0.0) * RHO / per)       # 위조점 위의 물만
+        g = np.where(m, np.minimum(g, Nk / v['n_frac']), 0.0)
+        if g.any():
+            wat = g * per / RHO; S -= wat; tot = float(g.sum()) * A
+            L.transfer(self.SOIL, atm, float(wat.sum()) * A * RHO - 0.6 * tot)          # 증산(수증기는 바깥 대기로)
+            L.transfer(self.SOIL, self.VEGA, 0.6 * tot); L.transfer(atm, self.VEGA, 0.4 * tot)
+            nn = g * v['n_frac']; L.transfer(self.NIT, self.VEGA, float(nn.sum()) * A); Nk -= nn; B += g + nn
+        # 썩음: 질소는 흙으로, 나머지는 대기로
+        dec = np.where(m, B * (1 - np.exp(-dt / v['tau'])), 0.0)
+        if dec.any():
+            nb = dec * v['n_frac'] / (1 + v['n_frac']); L.transfer(self.VEGA, self.NIT, float(nb.sum()) * A); L.transfer(self.VEGA, atm, float((dec - nb).sum()) * A)
+            B -= dec; Nk += nb
+        # 증발(흙 β, 고인 물 PET)
+        ev = np.where(m, np.minimum(wx['pet'] * dt * beta, S), 0.0); ew = np.where(m, np.minimum(wx['pet'] * dt, W), 0.0)
+        if ev.any(): L.transfer(self.SOIL, atm, kgm(ev)); S -= ev
+        if ew.any(): L.transfer(self.SURF, atm, kgm(ew)); W -= ew
+        self.S, self.W, self.B, self.Nk = np.maximum(S, 0.0), np.maximum(W, 0.0), np.maximum(B, 0.0), np.maximum(Nk, 0.0)
+
+    def check(self):
+        L = self.w.ledger; ms = self.mass()
+        for acc, k in ((self.SOIL, 'soil'), (self.SURF, 'surf'), (self.VEGA, 'veg'), (self.NIT, 'N')):
+            if abs(ms[k] - L[acc]) > 1e-9 * max(L[acc], 1.0): raise RuntimeError(f'chunk {k} array {ms[k]} != ledger {L[acc]}')
+        for a in (self.S, self.W, self.B, self.Nk):
+            if not np.isfinite(a).all() or a.min() < 0: raise RuntimeError('chunk array NaN/negative')
+
+    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), detail=self.detail.copy())
+
+    def load(self, st):
+        self.S, self.W, self.B, self.Nk, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'detail'))

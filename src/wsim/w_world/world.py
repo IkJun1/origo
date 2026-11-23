@@ -103,14 +103,19 @@ class World:
         from ..f_fluids.water import Water
         self.air = Air(self, **self.air_args); self.water = Water(self)
         self.ledger.open(('external', 'atmosphere'))                 # 식물 탄소(CO2 − O2)가 오가는 바깥(G02)
+        from .chunks import Chunks
+        self.chunks = Chunks(self)                                    # 8 km 집계 청크(A73)
         self._set_weather(0)
 
     # ---- 한 시간 과정(날씨·해·식물, 6.3·6.4절): 상세와 빨리감기가 같은 함수를 부른다 ----
     def hour_wx(self, tick):
         """틱 tick에서 끝나는 한 시간의 날씨·해(Sky.hour). 같은 틱이면 같은 값이라 다시 계산하지 않게 둔다(저장하지 않는다)."""
         if tick not in self._wx:
-            if len(self._wx) > 4: self._wx.clear()
-            self._wx[tick] = self.sky.hour(tick)
+            if len(self._wx) > 200: self._wx.clear()
+            Hk = PERIODS['aggregate']
+            if tick % Hk: self._wx[tick] = self.sky.hour(tick)
+            else:                                                     # 한 시간 경계: 앞으로 48시간을 한 번에(같은 값, 빠름)
+                ts = np.arange(tick, tick + 48 * Hk, Hk); self._wx.update(zip(ts.tolist(), self.sky.hours(ts)))
         return self._wx[tick]
 
     def _set_weather(self, tick):
@@ -119,7 +124,7 @@ class World:
 
     def _hour_tick(self, tick):
         import time
-        t0 = time.perf_counter(); self.plants.hourly(tick, self.hour_wx(tick)); self._set_weather(tick)
+        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.plants.hourly(tick, wx); self.chunks.hourly(wx); self._set_weather(tick)
         self.t_mod['hour'] = self.t_mod.get('hour', 0.0) + time.perf_counter() - t0
 
     def fast_forward(self, hours):
@@ -138,7 +143,7 @@ class World:
             last = self.clock.tick // S * S                           # 흙은 마지막 1초 경계까지 돌았다
             self.plants.wet_tick(); soil.step((b - last) * DT); self.core.skip_ticks(b - self.clock.tick); self.clock.tick = b
             self._hour_tick(b)
-        self.ledger.check_closed(); self.water.check(); self.air.check()
+        self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check()
 
     def _water_tick(self, tick):
         import time
@@ -497,7 +502,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), climate=self.climate)
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), chunks=self.chunks.state(), climate=self.climate)
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -517,6 +522,8 @@ class World:
         from ..f_fluids.water import Water
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
         w.plants.load(py['plants'])
+        from .chunks import Chunks
+        w.chunks = Chunks(w); w.chunks.load(py['chunks'])
         return w
 
     def state_hash(self):

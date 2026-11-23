@@ -95,6 +95,12 @@ class Sky:
         s = self.sun(tick); k = ADAPT / max(float(s['ghi']), E_MIN)
         return dict(dir=np.asarray(s['dir'], float), sun=float(k * s['dni']) if s['elev'] > 0 else 0.0, sky=float(k * s['dhi'] + NIGHT), elev=float(s['elev']))
 
+    def hours(self, ticks):
+        """여러 한 시간의 대표 값(hour와 같은 값, 한 번의 배열 계산). 빨리감기가 하루치를 미리 구한다."""
+        ticks = np.asarray(ticks, np.int64); mid = ticks - 900_000; t = self.seconds(mid)
+        W = self.weather_at(t); S = self.sun(mid); P = self.pet(W['T'], S['ghi'])
+        return [dict({k: float(v[i]) for k, v in W.items()}, sun={k: (v[i] if k == 'dir' else v[i]) for k, v in S.items()}, pet=float(P[i])) for i in range(len(ticks))]
+
     def state(self): return dict(seed=self.seed, c=dict(self.c))
 
 
