@@ -46,3 +46,19 @@ def test_render_many_frames_with_tiles(small_world):
         assert r.bus.img.std() > 5                                           # 무언가를 그렸다
     finally:
         r.close()
+
+
+def test_frame_export_skips_bodies_removed_since_last_frame():
+    """앞 프레임에 깨어 있던 몸체가 다음 프레임 전에 지워지면(빚은 점토가 새 물체가 됨, 다 탄 장작) 자세 내보내기가 그 몸체를 읽지 않는다.
+    고치기 전에는 Jolt 몸체 표에 없는 ID를 읽어 `map::at`으로 죽었다(EXP05를 관찰자로 볼 때)."""
+    w = World(seed=0, threads=2); w.add_agent(-1.0, 0, 0)
+    w.add_object('granite', 'box', [0.3, 0.3, 0.02], [0, 0, 0.02], static=True)
+    objs = [w.add_object('granite', 'box', [0.02, 0.02, 0.02], [0.05 * i, 0, 0.3], sleep_allowed=False) for i in range(3)]
+    r = Runner(w, render=True, sound=False, b_procs=False, fake=None)
+    try:
+        for i in range(40):
+            r.control_tick()
+            if i in (5, 11, 22): w.remove_object(objs.pop(0), w.dust('granite'))   # 프레임(16틱 = 3.2 제어 틱) 사이 여러 자리에서
+        assert not objs
+    finally:
+        r.close()

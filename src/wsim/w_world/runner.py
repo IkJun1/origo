@@ -53,7 +53,7 @@ class Runner:
         for name, (period, ms) in self.fake.items():
             world.periodic.append((period, lambda tick, ms=ms, name=name: self._fake(name, ms)))
         world.on_frame.append(self._frame)
-        self.prev = np.zeros(0, np.uint32); self.first_frame = True
+        self.prev = np.zeros(0, np.uint32); self.first_frame = True; self.gone = set()   # gone: 앞 프레임 뒤 지운 칸(막 잠든 몸체 목록에서 뺀다)
         self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
         self.S = np.zeros(n, contract.SENSE)
         self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
@@ -86,6 +86,7 @@ class Runner:
     def mesh_changed(self):
         """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸, 바뀐 색(탄 정도)을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저)."""
         w = self.w; conns = [c for c in (self.rconn if self.render else None, self.oconn) if c is not None]
+        self.gone |= w.removed
         if getattr(w, 'scene_reset', False):                     # 창을 옮겼다(A79): 전체 장면
             w.scene_reset = False; pkg = self.package()
             for c in conns: c.send(('reset', pkg))
@@ -118,7 +119,9 @@ class Runner:
                 time.sleep(0)
         t1 = time.perf_counter(); self.t.add('wait_render', t1 - t)
         act = self.w.core.active_ids()
-        ids = np.array(self.w.core.ids(), np.uint32) if self.first_frame else np.union1d(act, self.prev)   # 깨어 있는 몸체 + 막 잠든 몸체
+        gone = self.gone | self.w.removed; self.gone = set()
+        prev = self.prev[~np.isin(self.prev & 0x7FFFFF, np.fromiter(gone, np.uint32, len(gone)))] if gone else self.prev   # 그 사이 지운 몸체(빚은 점토, 다 탄 장작)는 읽지 않는다
+        ids = np.array(self.w.core.ids(), np.uint32) if self.first_frame else np.union1d(act, prev)   # 깨어 있는 몸체 + 막 잠든 몸체
         self.first_frame = False; self.prev = act
         P = np.empty((len(ids), 7), np.float32); R = np.empty(len(ids), np.uint32); A = np.empty(len(ids), np.uint8)
         self.w.core.poses_into(ids, P, R, A)
