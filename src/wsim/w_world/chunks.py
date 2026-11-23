@@ -16,6 +16,9 @@ RHO = 1000.0; H = 3600.0
 VEG = dict(rue=1.0e-3, wue=3e-3, sla=15.0, f_leaf=0.4, k_ext=0.5, T_base=4.0, T_opt=22.0, T_max=38.0, n_frac=0.015, tau=365 * 86400.0, B0=0.3)
 # 야생 풀·관목 섞임(사전 지식 어림, 미검증): RUE 1.0 g/MJ PAR, 증산 효율 3 g/kg, 비엽면적 15 m²/kg(잎 몫 0.4), 소광 0.5, 온도 4/22/38 °C, 질소 1.5%, 썩는 시간 상수 1년(풀·관목 섞임), 처음 0.3 kg/m²
 FLOW = 0.5
+HERB = dict(cmax=0.05 / 86400, K=0.2, eff=0.3, resp=0.01 / 86400, mort=0.0005 / 86400, H0=0.002)
+# 초식 동물 집계(G04·W02, A80): 하루 최대 섭식 = 몸 질량의 5%(포화 상수 0.2 kg/m² 식생), 동화 30%(나머지는 똥: 질소는 흙, 나머지는 대기),
+# 호흡 하루 1%, 죽음 하루 0.05%(사체 부패는 바로 대기로, 속도 과정). 처음 0.002 kg/m²(20 kg/ha). 사전 지식 어림, 미검증
 
 
 def beta_T(T, lo, op, hi):
@@ -36,19 +39,19 @@ def elevation(seed):
 
 
 class Chunks:
-    SOIL, SURF, VEGA, NIT = ('chunk', 'soil'), ('chunk', 'surface'), ('chunk', 'veg'), ('chunk', 'N')
+    SOIL, SURF, VEGA, NIT, HERBA = ('chunk', 'soil'), ('chunk', 'surface'), ('chunk', 'veg'), ('chunk', 'N'), ('chunk', 'herb')
 
     def __init__(self, world, theta0=0.2):
         m = materials.get('soil'); self.w = world
         self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
         self.A = SIZE * SIZE; self.z = elevation(world.seed)
-        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen'])
+        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen']); self.Hb = np.full((N, N), HERB['H0'])
         ci, cj = world.detail_chunk; self.home = (cj + HALF, ci + HALF)              # 상세 창 청크(행 = y)
         self.detail = np.zeros((N, N), bool); self.detail[self.home] = True     # 상세 청크(집계 값을 쓰지 않는다)
         self._down()
         L = world.ledger
         ms = self.mass()
-        for acc, v in ((self.SOIL, ms['soil']), (self.SURF, ms['surf']), (self.VEGA, ms['veg']), (self.NIT, ms['N'])):
+        for acc, v in ((self.SOIL, ms['soil']), (self.SURF, ms['surf']), (self.VEGA, ms['veg']), (self.NIT, ms['N']), (self.HERBA, ms['herb'])):
             if acc not in L.index: L.open(acc, float(v))
 
     def detail_here(self): return bool(self.detail[self.home])          # 상세 창 청크가 상세 단계인가
@@ -70,7 +73,7 @@ class Chunks:
 
     def mass(self):
         m = ~self.detail; a = self.A
-        return dict(soil=float(self.S[m].sum()) * a * RHO, surf=float(self.W[m].sum()) * a * RHO, veg=float(self.B[m].sum()) * a, N=float(self.Nk[m].sum()) * a)
+        return dict(soil=float(self.S[m].sum()) * a * RHO, surf=float(self.W[m].sum()) * a * RHO, veg=float(self.B[m].sum()) * a, N=float(self.Nk[m].sum()) * a, herb=float(self.Hb[m].sum()) * a)
 
     def hourly(self, wx, dt=H):
         """한 시간(wx: Sky.hour). 장부 이체는 배열 합으로(계정마다 몇 번)."""
@@ -113,6 +116,16 @@ class Chunks:
         if dec.any():
             nb = dec * v['n_frac'] / (1 + v['n_frac']); L.transfer(self.VEGA, self.NIT, float(nb.sum()) * A); L.transfer(self.VEGA, atm, float((dec - nb).sum()) * A)
             B -= dec; Nk += nb
+        # 초식 동물(G04): 섭식(포화), 동화, 똥(질소는 흙), 호흡·죽음(대기)
+        h = HERB; Hb = self.Hb.copy()
+        eat = np.where(m, np.minimum(h['cmax'] * Hb * B / (B + h['K']) * dt, B), 0.0)
+        if eat.any():
+            nf = v['n_frac'] / (1 + v['n_frac']); asm = h['eff'] * eat; dung = eat - asm; dn = dung * nf
+            L.transfer(self.VEGA, self.HERBA, float(asm.sum()) * A); L.transfer(self.VEGA, self.NIT, float(dn.sum()) * A); L.transfer(self.VEGA, atm, float((dung - dn).sum()) * A)
+            B -= eat; Hb += asm; Nk += dn
+        loss = np.where(m, Hb * (1 - np.exp(-(h['resp'] + h['mort']) * dt)), 0.0)
+        if loss.any(): L.transfer(self.HERBA, atm, float(loss.sum()) * A); Hb -= loss
+        self.Hb = np.maximum(Hb, 0.0)
         # 증발(흙 β, 고인 물 PET)
         ev = np.where(m, np.minimum(wx['pet'] * dt * beta, S), 0.0); ew = np.where(m, np.minimum(wx['pet'] * dt, W), 0.0)
         if ev.any(): L.transfer(self.SOIL, atm, kgm(ev)); S -= ev
@@ -121,15 +134,15 @@ class Chunks:
 
     def check(self):
         L = self.w.ledger; ms = self.mass()
-        for acc, k in ((self.SOIL, 'soil'), (self.SURF, 'surf'), (self.VEGA, 'veg'), (self.NIT, 'N')):
+        for acc, k in ((self.SOIL, 'soil'), (self.SURF, 'surf'), (self.VEGA, 'veg'), (self.NIT, 'N'), (self.HERBA, 'herb')):
             if abs(ms[k] - L[acc]) > 1e-9 * max(L[acc], 1.0): raise RuntimeError(f'chunk {k} array {ms[k]} != ledger {L[acc]}')
-        for a in (self.S, self.W, self.B, self.Nk):
+        for a in (self.S, self.W, self.B, self.Nk, self.Hb):
             if not np.isfinite(a).all() or a.min() < 0: raise RuntimeError('chunk array NaN/negative')
 
-    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), detail=self.detail.copy())
+    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), Hb=self.Hb.copy(), detail=self.detail.copy())
 
     def load(self, st):
-        self.S, self.W, self.B, self.Nk, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'detail'))
+        self.S, self.W, self.B, self.Nk, self.Hb, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'Hb', 'detail'))
 
     # ---- 상세 ↔ 집계 전환(청크 스트리밍의 장부 쪽, A74) ----
     def to_aggregate(self, w, ij=None):
@@ -145,7 +158,7 @@ class Chunks:
             if kg > 0: L.transfer(acc, dst, kg)
         self.S[j, i] = soil.S.mean(); self.Nk[j, i] = soil.N.sum() / self.A; self.W[j, i] = s.h.mean()
         soil.S[:] = 0.0; soil.N[:] = 0.0; s.h[:] = 0.0; s.hu[:] = 0.0; s.hv[:] = 0.0; s.reset_box(); w.water.h_prev[:] = 0.0
-        self.B[j, i] = 0.0; self.detail[j, i] = False                          # 야영지 청크에는 야생 식생이 없다(상세에서 식물은 개체 식물뿐)
+        self.B[j, i] = 0.0; self.Hb[j, i] = 0.0; self.detail[j, i] = False                          # 야영지 청크에는 야생 식생이 없다(상세에서 식물은 개체 식물뿐)
         self._settle(w, ((self.mass()['soil'], self.SOIL), (self.mass()['N'], self.NIT), (self.mass()['surf'], self.SURF)))
 
     def to_detail(self, w, ij=None):
@@ -158,8 +171,9 @@ class Chunks:
         if kgN > 0: L.transfer(self.NIT, soil.N_ACCOUNT, kgN)
         soil.S[:] = self.S[j, i]; soil.N[:] = kgN / n
         if self.B[j, i] > 0: L.transfer(self.VEGA, ('external', 'atmosphere'), float(self.B[j, i]) * self.A)
+        if self.Hb[j, i] > 0: L.transfer(self.HERBA, ('external', 'atmosphere'), float(self.Hb[j, i]) * self.A)   # shortcut: 집계 초식 동물을 개체 동물(G03)로 되살리지 않는다
         if kgW > 0: L.transfer(self.SURF, s.ACCOUNT, kgW); s.h[:] = _fill(s.z, kgW / (RHO * s.cell ** 2)); s.reset_box(); w.water.h_prev[:] = s.h
-        self.S[j, i] = self.W[j, i] = self.B[j, i] = self.Nk[j, i] = 0.0; self.detail[j, i] = True
+        self.S[j, i] = self.W[j, i] = self.B[j, i] = self.Nk[j, i] = self.Hb[j, i] = 0.0; self.detail[j, i] = True
         self._settle(w, ((soil.mass(), soil.ACCOUNT), (float(soil.N.sum()), soil.N_ACCOUNT), (s.mass(), s.ACCOUNT)))
 
     @staticmethod

@@ -5,7 +5,8 @@
 - 높은 청크가 더 춥다(−6.5 K/km): 식생이 읽는 기온이 높이에 따라 그만큼 낮다.
   (처음 기준 '가장 높은 10% 청크의 여름 생체량 증가가 가장 낮은 10%보다 작다'는 틀렸다: 고도 차가 약 ±100 m(0.6 K)이고 여름 저지대가
   최적 온도 22 °C 위라 높은 곳이 조금 더 자랐다(0.216 대 0.207 kg/m²). 계절을 골라 맞추지 않고 기온 감률을 직접 본다.)
-- 10년: NaN 0, 장부 닫힘, 흙 물이 0~공극 안, 생체량이 0.05~3 kg/m² 안, 해마다 여름(8월 말) 평균 생체량 > 늦겨울(3월 초)."""
+- 10년: NaN 0, 장부 닫힘, 흙 물이 0~공극 안, 생체량이 0.05~3 kg/m² 안, 해마다 여름(8월 말) 평균 생체량 > 늦겨울(3월 초).
+- G04(A80): 10년 동안 초식 동물 집계가 음수가 되지 않고 사라지지도 않으며(> 1e-4 kg/m²) 끝없이 늘지 않는다(< 0.05 kg/m²). 흙 질소가 음수가 되지 않는다."""
 import time
 import numpy as np
 from wsim.w_world.world import World
@@ -49,3 +50,4 @@ def test_ten_years_long_run():
         c.check(); w.ledger.check_closed()
         assert (c.S >= 0).all() and (c.S <= c.por * c.depth + 1e-12).all()
         assert 0.05 <= c.B[m].min() and c.B[m].max() <= 3.0, (c.B[m].min(), c.B[m].max())
+        assert 1e-4 < c.Hb[m].min() and c.Hb[m].max() < 0.05 and c.Nk.min() >= 0, (c.Hb[m].min(), c.Hb[m].max())

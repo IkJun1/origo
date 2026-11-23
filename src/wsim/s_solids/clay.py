@@ -63,7 +63,7 @@ class Clay:
         for r in rows:
             for me, nn in ((int(r[0]), -r[8:11]), (int(r[1]), r[8:11])):     # 쌍 법선은 첫 몸체에서 둘째 몸체 안쪽으로
                 o = w.body_obj.get(me)
-                if o not in self.p or w.objects[o]['material'] != 'clay': continue
+                if o not in self.p or 'yield_wet' not in materials.get(w.objects[o]['material']): continue   # 빚을 수 있는 재료(물성)만
                 st = self.p[o]; R_, x = w.body_frame(o); n_in = R_.T @ (nn / (np.linalg.norm(nn) + 1e-300)); pl = R_.T @ (r[5:8] - x)
                 if n_in[2] > -0.7 or np.hypot(pl[0], pl[1]) > 0.9 * st['rc'] or abs(pl[2] - (st['H'] - st['d'])) > 0.01: continue   # 위에서 아래로, 속 바닥 가운데(테를 누르는 손바닥은 속을 파지 않는다)
                 F = r[2] / (max(r[11], 1) * dt)
@@ -102,7 +102,7 @@ class Clay:
             if hb is not None:
                 T = float(np.mean(hb.T))
                 if T > mat['sinter_T']: st['s'] = min(1.0, st['s'] + dt * mat['sinter_A'] * np.exp(-mat['sinter_Ea'] / (R_GAS * T)))
-            if st['s'] > 0.05 and w.objects[o]['material'] == 'clay':
+            if st['s'] > 0.05 and 'fired' in materials.get(w.objects[o]['material']):   # 구우면 바뀌는 재료(물성 fired)
                 w.objects[o]['material'] = mat['fired']; w._index(o); self.log.append((w.clock.tick, o, 'fired'))
             if st['s'] > 0:
                 c0, c1 = np.array(mat['color']), np.array(materials.get(mat['fired'])['color'])
