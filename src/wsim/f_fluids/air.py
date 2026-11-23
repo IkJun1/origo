@@ -8,6 +8,7 @@ AMBIENT = 293.15
 RHO, CP = 1.2, 1005.0
 O2_FRAC_MASS = 0.233
 SPECIES = ('O2', 'smoke', 'products', 'vapor')
+TAU = 900.0           # 바탕 공기가 날씨 기온을 따르는 시간 상수(s): 한 시간 값 사이를 이어 준다(어림)
 K_DIFF = 1.0          # 난류 확산 m²/s(어림, 미검증)
 
 
@@ -19,7 +20,7 @@ class Air:
         self.o = np.array([center[0] - half, center[1] - half, z0]); n = int(round(2 * half / cell)); nz = int(round(height / cell))
         self.shape = (n, n, nz); self.V = cell ** 3
         self.f = {s: np.zeros(self.shape) for s in SPECIES}; self.f['O2'][:] = self.O2_REF * self.V
-        self.T = np.full(self.shape, AMBIENT)
+        self.T = np.full(self.shape, AMBIENT); self.T_bg = self.T_out = AMBIENT          # 바탕 공기 온도(경계 밖 보통 공기)와 날씨 기온(한 시간마다, A90)
         for s in SPECIES: world.ledger.open(self.account(s), float(self.f[s].sum()))
 
     def account(self, s): return ('air', s)
@@ -46,12 +47,12 @@ class Air:
     def step(self, dt):
         """이류(바람 + 부력) → 확산 → 경계 교환. 칸 사이 이동은 닫혀 있고, 경계로 나간/들어온 양만 장부에 적는다.
         종 넷과 열(ρ c_p V T)을 한 배열(5, nx, ny, nz)로 묶어 한꺼번에 민다."""
-        dx = self.cell
-        buoy = np.clip(0.5 * np.sqrt(np.maximum(self.T - AMBIENT, 0.0) / AMBIENT * 9.81 * dx), 0, 2.0)
+        self.relax(dt); dx = self.cell
+        buoy = np.clip(0.5 * np.sqrt(np.maximum(self.T - self.T_bg, 0.0) / self.T_bg * 9.81 * dx), 0, 2.0)
         vel = [np.full(self.shape, self.wind[0]), np.full(self.shape, self.wind[1]), self.wind[2] + buoy]
         K = len(SPECIES)
         q = np.stack([self.f[s] for s in SPECIES] + [self.T * RHO * CP * self.V])
-        qa = np.array([self.O2_REF * self.V if s == 'O2' else 0.0 for s in SPECIES] + [AMBIENT * RHO * CP * self.V])
+        qa = np.array([self.O2_REF * self.V if s == 'O2' else 0.0 for s in SPECIES] + [self.T_bg * RHO * CP * self.V])
         qa4 = qa[:, None, None, None]
         fluxv = np.zeros(K + 1)                           # 경계로 나간 양 − 들어온 양
         def padq(x, ax):                                  # 경계 밖은 보통 공기
@@ -90,11 +91,16 @@ class Air:
             if d > 0: led.transfer(self.account(s), ('external', 'world'), d)
             elif d < 0: led.transfer(('external', 'world'), self.account(s), -d)
 
+    def relax(self, dt):
+        """바탕 공기가 날씨 기온 T_out을 따른다(시간 상수 TAU): 창 공기 전체를 같은 만큼 옮긴다(불 기둥 같은 칸 차이는 그대로).
+        shortcut: 창 공기의 높이별 기온(밤 역전층)이 없다. 밤 복사 냉각으로 땅이 공기보다 더 차가워지는 것도 없다."""
+        d = (self.T_out - self.T_bg) * (1.0 - np.exp(-dt / TAU)); self.T_bg += d; self.T += d
+
     def check(self):
         """배열 합 = 장부 계정(상대 1e-9)."""
         for s in SPECIES:
             a = float(self.f[s].sum()); b = self.w.ledger[self.account(s)]
             if abs(a - b) > 1e-9 * max(abs(b), 1e-6): raise RuntimeError(f'air {s} array {a} != ledger {b}')
 
-    def state(self): return dict(f={s: self.f[s].copy() for s in SPECIES}, T=self.T.copy(), wind=self.wind.copy())
-    def load(self, st): self.f = {s: st['f'][s].copy() for s in SPECIES}; self.T = st['T'].copy(); self.wind = st['wind'].copy()
+    def state(self): return dict(f={s: self.f[s].copy() for s in SPECIES}, T=self.T.copy(), wind=self.wind.copy(), T_bg=self.T_bg, T_out=self.T_out)
+    def load(self, st): self.f = {s: st['f'][s].copy() for s in SPECIES}; self.T = st['T'].copy(); self.wind = st['wind'].copy(); self.T_bg = st.get('T_bg', AMBIENT); self.T_out = st.get('T_out', AMBIENT)

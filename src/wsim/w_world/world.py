@@ -131,7 +131,7 @@ class World:
 
     def _hour_tick(self, tick):
         import time
-        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.plants.hourly(tick, wx); self.food.hourly(wx); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
+        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.air.T_out = float(wx['T']); self.plants.hourly(tick, wx); self.food.hourly(wx); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
         self.t_mod['hour'] = self.t_mod.get('hour', 0.0) + time.perf_counter() - t0
 
     def fast_forward(self, hours):
@@ -150,7 +150,7 @@ class World:
             last = self.clock.tick // S * S                           # 흙은 마지막 1초 경계까지 돌았다
             if self.chunks.detail_here(): self.plants.wet_tick(); soil.step((b - last) * DT)   # 집계로 넘긴 청크의 상세 격자는 멈춘다(A74)
             self.core.skip_ticks(b - self.clock.tick); self.clock.tick = b
-            self._hour_tick(b)
+            self._hour_tick(b); self.air.relax(Hk * DT); self.phase.freeze(Hk * DT)   # 공기 격자는 멈춰 있다: 한 시간 몫을 한 번에(A90)
             if [x for x in self.core.active_ids() if x in self.body_obj]: self._settle_woken()   # 한 시간 과정이 깨운 몸체(싹 튼 씨앗 옆 그릇 등)는 상세 물리로 잠재운다
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check(); self._check_dormant()
 
@@ -172,7 +172,7 @@ class World:
 
     def _air_tick(self, tick):
         import time
-        t0 = time.perf_counter(); self.air.step(PERIODS['air'] * DT); self.phase.condense()
+        t0 = time.perf_counter(); self.air.step(PERIODS['air'] * DT); self.phase.condense(); self.phase.freeze(PERIODS['air'] * DT)
         self.t_mod['air'] = self.t_mod.get('air', 0.0) + time.perf_counter() - t0
 
     def _has_food(self):

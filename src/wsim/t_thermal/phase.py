@@ -2,11 +2,19 @@
 - 녹음: 물성 'melt'가 있는 물체(얼음)는 열 모듈의 판 평균 온도가 녹는점을 넘은 몫의 현열(c·m·ΔT)을 잠열로 써서 녹는다(온도는 녹는점에 묶인다:
   가열 곡선의 평탄부). 녹은 물은 그 물체 밑 땅의 지표수로 간다(장부 이체). 녹은 몫이 5%를 넘으면 형상을 질량에 맞게 줄인다(revision +1).
 - 응결: 공기 격자 칸의 수증기가 그 칸 온도의 포화 밀도를 넘으면 넘친 몫이 물이 되어 그 칸 밑 지표수로 떨어지고, 잠열(2.45 MJ/kg)이 그 칸 공기를 데운다.
-shortcut: 언다(물 → 얼음)는 없다: 지표수·용기 물의 온도를 두지 않는다(추위 실험 때). 녹은 물이 물체 겉을 적시지 않는다. 승화가 없다."""
+- 얼기·녹기(지표수, A90): 칸 위 공기가 0 °C 밑이면 물이 잃는 열 q = (T_f − T_공기) / (1/h + d_얼음/k_얼음)(h = 대류 + 선형화한 복사,
+  얼음 층이 두꺼워질수록 느려진다: Stefan)를 잠열로 써서 얼음이 된다. 0 °C 위면 h·(T_공기 − T_f)로 얼음이 녹아 물로 돌아간다. 얼음은 같은 지표수
+  계정 안의 칸별 얼음 배열이다(흐르지 않고 스미지 않는다).
+shortcut: 물 온도를 두지 않는다: 물이 0 °C에 있다고 보고 바로 얼기 시작한다(10 °C 물이면 식는 현열 c·ΔT/L_f = 12.5%만큼 빨리 언다).
+얼음 층에 충돌이 없다(언 못 위에 설 수 없다)·그리지 않는다(언 칸은 마른 땅처럼 보인다)·해가 녹이지 않는다. 얼며 내는 잠열은 대기로 간다(창 공기를 데우지 않는다).
+용기 속 물·보관 청크의 물은 얼지 않는다(추위 속 그릇 물이 필요할 때). 녹은 물이 물체 겉을 적시지 않는다. 승화가 없다."""
 import numpy as np
 from ..m_matter import materials
 
 L_V = 2.45e6
+L_F = 3.34e5
+T_F = 273.15
+K_ICE = 2.2           # 얼음 열전도율 W/mK
 R_V = 461.5
 
 
@@ -83,6 +91,26 @@ class Phase:
         if tot - got > 0: w.ledger.transfer(air.account('vapor'), w.ledger.ROUNDING, tot - got)
         elif got - tot > 0: w.ledger.absorb_rounding(air.account('vapor'), got - tot)
         return got
+
+    def freeze(self, dt):
+        """공기 주기마다(그리고 빨리감기 한 시간마다): 지표수 칸의 얼기·녹기. 칸 위 공기 칸 온도를 쓴다. 바뀐 얼음 kg 합(얼면 +)을 돌려준다."""
+        w = self.w; s = w.water.surf; air = w.air
+        if s.ice_kg <= 0 and air.T_bg >= T_F and air.T.min() >= T_F: return 0.0
+        J, I = np.nonzero((s.h > 0) | (s.ice > 0))
+        if not len(J): return 0.0
+        from .heat import H_CONV, SIGMA
+        c = s.cell; A = c * c
+        p = np.stack([s.o[0] + (I + 0.5) * c, s.o[1] + (J + 0.5) * c, s.z[J, I] + s.h[J, I] + 0.5 * air.cell], 1)
+        k = np.clip(np.floor((p - air.o) / air.cell).astype(int), 0, np.array(air.shape) - 1); Ta = air.T[k[:, 0], k[:, 1], k[:, 2]]
+        h = H_CONV + 4 * 0.97 * SIGMA * ((Ta + T_F) / 2) ** 3                         # 녹음(A86 시험)과 같은 선형화
+        liq = s.h[J, I] * 1000.0 * A; ice = s.ice[J, I]
+        q = np.where(Ta < T_F, (T_F - Ta) / (1 / h + ice / (917.0 * A) / K_ICE), -h * (Ta - T_F))   # 얼면 +, 녹으면 −(W/m²)
+        dm = np.clip(q * A * dt / L_F, -ice, liq)
+        if not dm.any(): return 0.0
+        h0 = s.h[J, I]; h1 = np.maximum(h0 - dm / (1000.0 * A), 0.0); f = np.where(h0 > 0, h1 / np.maximum(h0, 1e-300), 0.0)
+        s.h[J, I] = h1; s.hu[J, I] *= f; s.hv[J, I] *= f; s.ice[J, I] = np.maximum(ice + dm, 0.0)       # 언 몫만큼 운동량도 준다
+        before = s.ice_kg; s.ice_kg = float(s.ice.sum()); s.reset_box(); s.reconcile()           # 얼음 kg + 물 배열 = 같은 계정(반올림은 맞춤)
+        return s.ice_kg - before
 
     def state(self): return dict(melted=dict(self.melted))
     def load(self, st): self.melted = dict((st or {}).get('melted', {}))

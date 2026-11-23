@@ -19,6 +19,7 @@ class SurfaceWater:
     def __init__(self, ledger, bed, cell=1.0, origin=(-64.0, -64.0), manning=MANNING):
         """bed: 칸 가운데 바닥 높이 (ny, nx), 행 = y. origin: 칸 (0, 0)의 모서리 좌표."""
         self.led = ledger; self.z = np.asarray(bed, float); self.cell = float(cell); self.o = np.asarray(origin, float); self.n_man = manning
+        self.ice = np.zeros_like(self.z); self.ice_kg = 0.0     # 칸별 얼음 kg(같은 지표수 계정 안: 흐르지 않고 스미지 않는다, A90)
         self.h = np.zeros_like(self.z); self.hu = np.zeros_like(self.z); self.hv = np.zeros_like(self.z)
         if ledger is not None and self.ACCOUNT not in ledger.index: ledger.open(self.ACCOUNT, 0.0)
         self.outflow = 0.0                 # 마지막 갱신에서 경계로 나간 질량(kg)
@@ -31,8 +32,8 @@ class SurfaceWater:
         return np.clip(j, 0, ny - 1), np.clip(i, 0, nx - 1)
 
     def mass(self):
-        if self.box is None: return 0.0
-        j0, j1, i0, i1 = self.box; return float(self.h[j0:j1, i0:i1].sum()) * self.cell ** 2 * RHO
+        if self.box is None: return self.ice_kg
+        j0, j1, i0, i1 = self.box; return float(self.h[j0:j1, i0:i1].sum()) * self.cell ** 2 * RHO + self.ice_kg
 
     def _grow(self, j, i):
         b = self.box; self.box = (j, j + 1, i, i + 1) if b is None else (min(b[0], j), max(b[1], j + 1), min(b[2], i), max(b[3], i + 1))
@@ -92,8 +93,10 @@ class SurfaceWater:
         elif d < 0: self.led.transfer(('external', 'world'), self.ACCOUNT, -d)
         return n
 
-    def state(self): return dict(h=self.h.copy(), hu=self.hu.copy(), hv=self.hv.copy())
-    def load(self, st): self.h, self.hu, self.hv = st['h'].copy(), st['hu'].copy(), st['hv'].copy(); self.reset_box()
+    def state(self): return dict(h=self.h.copy(), hu=self.hu.copy(), hv=self.hv.copy(), ice=self.ice.copy())
+    def load(self, st):
+        self.h, self.hu, self.hv = st['h'].copy(), st['hu'].copy(), st['hv'].copy(); self.reset_box()
+        self.ice = st['ice'].copy() if 'ice' in st else np.zeros_like(self.h); self.ice_kg = float(self.ice.sum())
 
 
 class Water:
