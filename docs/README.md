@@ -52,8 +52,8 @@
 
 ## 진행 순서
 
-현재 **5단계(첫 이정표, ①, ②, ③)와 6단계(④)를 마쳤고, A 보강과 빈칸 메우기를 마쳤다**(2026-11-24). 다음은 B/C 개발이다(남은 A의 ◐·○는 ARCHITECTURE 13.3절).
-- 5단계: 실험 10개(EXP01 석기·02 목재·03 불·04 건축·05 토기·06 농경·07 수렵·09 소리·10 문양·11 묶기)가 스크립트 제어기로 통과하고, I02 계약(촉각 온도·공기·청각·감기 포함)과 관찰자가 동작한다. 가짜 물 부하를 지표수(F01)·부력·항력(F02)·토양 수분(F03)·용기 속 물로 바꿨다. 위임 결정은 A33~A71(ARCHITECTURE 11절)과 M8·M9(MANIPULATION_LEVELS).
+현재 **5단계(첫 이정표, ①, ②, ③)와 6단계(④)를 마쳤고, A 보강과 빈칸 메우기, 접착(EXP12)을 마쳤다**(2026-11-24). 다음은 B 요구사항 고정이다(남은 A의 ◐·○는 ARCHITECTURE 13.3절).
+- 5단계: 실험 11개(EXP01 석기·02 목재·03 불·04 건축·05 토기·06 농경·07 수렵·09 소리·10 문양·11 묶기·12 자루 붙이기)가 스크립트 제어기로 통과하고, I02 계약(촉각 온도·공기·청각·감기 포함)과 관찰자가 동작한다. 가짜 물 부하를 지표수(F01)·부력·항력(F02)·토양 수분(F03)·용기 속 물로 바꿨다. 위임 결정은 A33~A71(ARCHITECTURE 11절)과 M8·M9(MANIPULATION_LEVELS).
 - 6단계(2026-11-23):
   1. 8 km 세계의 집계 청크(64 × 64, A73). 흙·고인 물·질소·야생 식생·초식 동물(A80) 배열, 장부 닫힘.
   2. P06: 개체 없는 8 km 세계가 실시간 약 500만 배(판정 10,000배).
@@ -62,7 +62,8 @@
   5. 정식 검증: 요구별 시험 표(ARCHITECTURE 13.3절).
 - A 보강(2026-11-23 사용자 결정 순서): 작은 물체 높이장 관통(A72), P08 여유(A78, 카메라 묶음 렌더), K03 끼임 가라앉음(A81), I05 비탈·짐 속도 상한(A82), 빠진 모델(음식 A85, 얼음 녹음·응결 A86, 번개·불 집계 A87, 마모 A88, 파기 A89, 물 얼기 A90, 재료 22종).
 - A 빈칸(2026-11-24): 언 그릇·언 못 판과 깨짐(A91), 눈이 쌓이고 녹음(A92), Jolt 반발 치우침 측정(A93, 실험 5개 결과가 바뀌어 보정하지 않음), 곁 창 고인 물(A94). 32명 장면을 재 봤다(실시간 2.55배, 판정은 8명 기준, 13.3절 P05). 그림자는 SAPIEN 3.0.3에서 켜지지 않아 비용을 재지 못했다(13.3절 O02).
-- 시험 211개: 210개 통과 + 알려진 어긋남 1개(strict xfail, A93), 약 9분. P08 4.16~4.29배(2026-11-24, 다른 GPU 작업 없음).
+- 접착(2026-11-24 사용자 결정 D11, B보다 먼저): 데운 송진으로 날을 자루에 붙이고, 젖은 점토끼리 잇는다(A95, 새 코어 구속 C_GLUE). EXP12 자루 붙이기 통과(ARCHITECTURE 14.12절).
+- 시험 218개: 217개 통과 + 알려진 어긋남 1개(strict xfail, A93), 약 9분. P08 4.16배(2026-11-24, 다른 GPU 작업 없음).
 
 - 0단계 결과: [REQUIREMENTS.md](REQUIREMENTS.md) (2026-11-12 확정)
 - 0단계 보충: [MANIPULATION_LEVELS.md](MANIPULATION_LEVELS.md) (2026-11-12 확정)
@@ -135,7 +136,7 @@ legacy 코드를 재사용할지는 2단계 측정 결과를 보고 정한다. �
   - 만들기: `~/.local/bin/micromamba create -y -f environment.yml`
   - C++ 코어 빌드(Jolt v5.6.0 tarball을 SHA-256으로 고정해 받고 `stage2/jolt/patches/contact_impulses.patch`를 적용한다. 결과 `src/wsim/_core*.so`, 둘 다 git 밖):
     `PATH=~/micromamba/envs/ws-a/bin:$PATH cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$HOME/micromamba/envs/ws-a/bin/python && PATH=~/micromamba/envs/ws-a/bin:$PATH cmake --build build -j 18`
-  - 실험 장면을 브라우저로 보기: `~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01 --web 8000 --sim 600`(실험 01·02·03·04·05·07·09·10·11) 뒤 http://127.0.0.1:8000/ . 다른 컴퓨터에서는 SSH 터널(`ssh -L 8000:127.0.0.1:8000 이 PC`)로 연다. 키는 페이지 아래에 적혀 있다
+  - 실험 장면을 브라우저로 보기: `~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01 --web 8000 --sim 600`(실험 01·02·03·04·05·07·09·10·11·12) 뒤 http://127.0.0.1:8000/ . 다른 컴퓨터에서는 SSH 터널(`ssh -L 8000:127.0.0.1:8000 이 PC`)로 연다. 키는 페이지 아래에 적혀 있다
   - 시험: `~/micromamba/envs/ws-a/bin/python -m pytest -q`(패키지 설치 없이 `pyproject.toml`의 `pythonpath`로 찾는다). P08 속도 시험만: `~/micromamba/envs/ws-a/bin/python bench/p03.py`(결과는 `bench/history.jsonl`에 덧붙고 git 밖이다)
   - 커밋 전에 P08을 돌린다(아래 커밋 관례). git 훅으로 강제하지는 않는다(같은 폴더를 쓰는 다른 세션의 커밋을 막지 않으려고).
 - GitHub Actions는 계정 사용 한도 때문에 쓰지 않는다. 검증은 로컬(필요하면 Docker)에서 한다.
