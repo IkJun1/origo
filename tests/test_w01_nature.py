@@ -107,3 +107,25 @@ def test_mountains_lakes_animals_and_clay():
     for _ in range(400): w.control_tick()
     w.move_detail((0, 0), freeze_awake=True); assert sum(1 for o, st in w.animals.a.items() if st['alive'] and w.objects[o]['body'] is not None) >= alive0
     w.ledger.check_closed(); w.water.check()
+
+
+def test_live_animals_do_not_dig_and_digging_sends_only_terrain():
+    """A99: 산 동물의 미끄러지는 몸(다리 대신)은 땅을 파지 않고 마찰열을 내지 않는다(사슴이 있는 청크 20초: 판 부피 0, 땅 마찰열 0).
+    지형을 고치면(파기) 관찰자에 전체 장면 대신 지형만 보낸다(전체 장면은 관찰자를 약 2초 멈췄다)."""
+    w = World(seed=0, threads=2, nature=True, detail_chunk=(1, 0))
+    assert any(st['sp'] == 'deer' for st in w.animals.a.values())
+    for _ in range(2000): w.control_tick()
+    assert w.dig.dug == 0.0
+    assert all(w.heat.bodies[o].mean_T() < 300.0 for o in w.animals.a if o in w.heat.bodies)
+    class Conn:
+        def __init__(self): self.m = []
+        def send(self, m): self.m.append(m)
+        def poll(self): return False
+    r = Runner(w, render=False, sound=False, b_procs=False, fake=None)
+    try:
+        c = Conn(); r.oconn = c
+        n = w.H.shape[0]; req = np.asarray(w.core.spec(w.terrain_body)['p'][2:2 + n * n], np.float32).reshape(n, n)
+        w.edit_terrain(w.terrain_body, 10, 10, req[10:12, 10:12] - 0.01); r.mesh_changed()
+        kinds = [m[0] for m in c.m]; assert 'terrain' in kinds and 'reset' not in kinds and not getattr(w, 'scene_reset', False)
+    finally:
+        r.oconn = None; r.close()

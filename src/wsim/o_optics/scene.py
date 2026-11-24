@@ -30,9 +30,9 @@ class RenderScene:
         self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([0.3, 0.2, -1], [1, 1, 1], shadow=False)
         if pkg.get('sun') is not None: self.set_sun(pkg['sun'])
         self.mats = {}; self.color = pkg.get('colors', {}); self.mat = self.material(pkg.get('terrain_color', (0.40, 0.33, 0.25)))
-        if pkg.get('terrain_bins'):                                    # 풀 덮임 색 단계(자연 세계, A96 시각 프록시)
-            for t, rgb in pkg['terrain_bins']: self.add_static(np.asarray(t, np.float32), self.material(rgb))
-        else: self.add_static(pkg['terrain'])
+        self.terrain_ents = []
+        if pkg.get('terrain_bins'): self.set_terrain(pkg['terrain_bins'])   # 풀 덮임 색 단계(자연 세계, A96 시각 프록시)
+        else: self.terrain_ents = [self.add_static(pkg['terrain'])]
         for t, rgb in pkg.get('far') or []: self.add_static(np.asarray(t, np.float32), self.material(rgb))   # 먼 경치(집계 청크 높이, 2 m 아래)
         self.sky = None
         if pkg.get('sky'): self.sky = self._sky_dome(); self.set_sun(pkg['sun']) if pkg.get('sun') is not None else None
@@ -62,11 +62,12 @@ class RenderScene:
         self.make_free(s)
 
     def apply(self, m):
-        """물리 프로세스의 장면 메시지 하나: ('mesh', 칸, rev, 삼각형, 색) ('remove', 칸) ('color', 칸, 색) ('water', 삼각형) ('ice_sheet', 삼각형) ('snow', 삼각형). 모르는 것이면 False."""
+        """물리 프로세스의 장면 메시지 하나: ('mesh', 칸, rev, 삼각형, 색) ('remove', 칸) ('color', 칸, 색) ('water', 삼각형) ('ice_sheet', 삼각형) ('snow', 삼각형) ('terrain', [(삼각형, 색)]). 모르는 것이면 False."""
         if m[0] == 'mesh': self.set_mesh(*m[1:])
         elif m[0] == 'remove': self.remove(m[1])
         elif m[0] == 'color': self.set_color(m[1], m[2])
         elif m[0] == 'water': self.set_water(m[1])
+        elif m[0] == 'terrain': self.set_terrain(m[1])
         elif m[0] == 'ice_sheet': self.set_ice(m[1])
         elif m[0] == 'snow': self.set_snow(m[1])
         elif m[0] == 'marks': self.set_marks(m[1], m[2])
@@ -102,6 +103,11 @@ class RenderScene:
         """언 못·그릇의 얼음 윗면(A91). 없으면 지운다."""
         if self.ice is not None: self.scene.remove_entity(self.ice); self.ice = None
         if tris is not None and len(tris): self.ice = self.add_static(np.asarray(tris, np.float32), self.material(ICE_RGB))
+
+    def set_terrain(self, bins):
+        """지형만 바꾼다(파기 뒤): [(삼각형, 색)]."""
+        for e in self.terrain_ents: self.scene.remove_entity(e)
+        self.terrain_ents = [self.add_static(np.asarray(t, np.float32), self.material(rgb)) for t, rgb in bins]
 
     def set_snow(self, tris):
         """쌓인 눈 윗면(A92). 없으면 지운다."""

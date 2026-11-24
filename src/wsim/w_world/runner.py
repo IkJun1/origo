@@ -23,6 +23,13 @@ def busy(ms):
     while time.perf_counter() < t: pass
 
 
+def terrain_pkg(w):
+    """지형 그림(세계 좌표): 자연 세계는 풀 덮임 색 단계, 아니면 흙 한 색."""
+    from ..m_matter import materials
+    soil = materials.get('soil')['color']; T = w.all_terrain_tris()
+    return w.nature.terrain_bins(T, soil) if w.nature.enabled else [(T, soil)]
+
+
 def package(w):
     """렌더·관찰자 프로세스에 보낼 전체 장면: 칸별 (revision, 충돌 형상 삼각형), 지형(세계 좌표), 색, 개체 몸통 칸."""
     c = w.core; ids = np.array(c.ids(), np.uint32)
@@ -88,7 +95,11 @@ class Runner:
         """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸, 바뀐 색(탄 정도)을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저)."""
         w = self.w; conns = [c for c in (self.rconn if self.render else None, self.oconn) if c is not None]
         self.gone |= w.removed
+        if getattr(w, 'terrain_changed', False) and not getattr(w, 'scene_reset', False):   # 파기(A89): 지형만
+            w.terrain_changed = False; t = terrain_pkg(w)
+            for c in conns: c.send(('terrain', t))
         if getattr(w, 'scene_reset', False):                     # 창을 옮겼다(A79): 전체 장면
+            w.terrain_changed = False
             w.scene_reset = False; pkg = self.package(); self.first_frame = True      # 새 창의 잠든·움직이지 않는 몸체 자세도 다음 프레임에 쓴다
             self.ids = np.array(w.core.ids(), np.uint32)
             for c in conns: c.send(('reset', pkg))

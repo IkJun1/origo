@@ -484,7 +484,7 @@ class World:
             c, sd = next((c, sd) for c, sd in self.side.items() if sd['body'] == tb)
             sd['tris'], sd['H'] = terrain_truth(self.core, tb, xs, sd['origin']); wat = self.dormant[sd['home']]['water']; H = sd['H']; self.dormant[sd['home']]['H'] = H
         wat.surf.z = np.asarray(H, float)[1::2, 1::2].copy()
-        self.scene_reset = True
+        self.terrain_changed = True                                          # 렌더·관찰자는 지형만 다시 받는다(A99: 전체 장면을 보내면 관찰자가 약 2초 멈췄다)
 
     def all_terrain_tris(self):
         return np.concatenate([self.terrain_tris] + [sd['tris'] for c, sd in sorted(self.side.items())]) if self.side else self.terrain_tris
@@ -740,10 +740,14 @@ class World:
             if self.animals.a: self.animals.consume(I)
         if prs:
             P = np.concatenate(prs); self.cutting.consume(P, DT); self.marks.consume(P, DT)
-            if self._has_wear(): self.wear.consume(P, DT)
-            self.dig.consume(P, DT)
+            Pw = P
+            if self.animals.a:                                                 # 산 동물의 미끄러지는 몸은 다리를 대신한다(A99): 땅을 파거나 마찰열·마모를 내지 않는다
+                beasts = np.fromiter(self.animal_bodies(), np.int64)
+                if len(beasts): Pw = P[~(np.isin(P[:, 0].astype(np.int64), beasts) | np.isin(P[:, 1].astype(np.int64), beasts))]
+            if self._has_wear(): self.wear.consume(Pw, DT)
+            self.dig.consume(Pw, DT)
             if self.clay.p: self.clay.consume(P, DT)
-            self.heat.add_friction(P[P[:, 3] > FRICTION_MIN], DT)
+            self.heat.add_friction(Pw[Pw[:, 3] > FRICTION_MIN], DT)
         self.ice.consume(P if prs else np.zeros((0, 18)), DT)   # 개체 무게는 접촉 쌍이 없어도 싣는다
         self.bonds.consume(P if prs else np.zeros((0, 18)), DT)
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
