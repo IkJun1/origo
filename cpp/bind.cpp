@@ -179,9 +179,15 @@ PYBIND11_MODULE(_core, m) {
 		.def("remove_constraint", [](PyWorld &s, int h) { s.w->remove_constraint(h); })
 		.def("bind", [](PyWorld &s, uint32 a, uint32 b, F64 point, float fmax, float tmax, int group) {   // 감기 결합: 상한 있는 고정 구속(묶음 번호)
 			int h = s.w->add_constraint(C_FIXED, a, b, {float(point.at(0)), float(point.at(1)), float(point.at(2))}, fmax, tmax); s.w->cons[h].bind = group; return h; })
+		.def("glue", [](PyWorld &s, uint32 a, uint32 b, F64 point, F64 normal, float mu, float fmax, float tmax, int group) {   // 접착 이음(S06): 고정 구속, 당김·전단 상한(압축 상한 없음), normal은 a → b
+			int h = s.w->add_constraint(C_GLUE, a, b, {float(point.at(0)), float(point.at(1)), float(point.at(2)), float(normal.at(0)), float(normal.at(1)), float(normal.at(2)), mu}, fmax, tmax); s.w->cons[h].bind = group; return h; })
 		.def("elastic", [](PyWorld &s, uint32 a, uint32 b, F64 point, F64 axis, float k, float c, float fmax, float tmax, int group) {   // 휘는 막대 마디: 축(막대 방향) 둘레 비틀림은 고정, 굽힘 두 축은 회전 스프링, 상한(30 ms 창)을 넘으면 부러진다
 			int h = s.w->add_constraint(C_ELASTIC, a, b, {float(point.at(0)), float(point.at(1)), float(point.at(2)), k, c, float(axis.at(0)), float(axis.at(1)), float(axis.at(2))}, fmax, tmax); s.w->cons[h].bind = group; return h; })
 		.def("constraint_alive", [](PyWorld &s, int h) { return s.w->cons.at(h).alive; })
+		.def("constraint_load", [](PyWorld &s, int h) {   // 묶음·접착 구속의 창(30 ms) 평균 힘·토크(세계, b에 건 쪽). 창이 비었으면 0
+			auto &c = s.w->cons.at(h); std::array<double, 6> o{}; if (c.win.empty()) return o;
+			for (auto &e : c.win) for (int i = 0; i < 6; ++i) o[i] += e[i];
+			double span = double(c.win.size()) * s.w->dt; for (auto &x : o) x /= span; return o; })
 		.def("add_agent", &PyWorld::add_agent).def("set_commands", &PyWorld::set_commands)
 		.def("set_vmax", [](PyWorld &s, int k, float v) { s.w->agents.at(k).vmax = v; })
 		.def("set_squat", [](PyWorld &s, int k, float d) { s.w->agents.at(k).squat = d; })   // 몸통을 낮출 목표 깊이(m, 0 = 서기). 코어가 squat_rate로 움직인다

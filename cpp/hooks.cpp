@@ -231,7 +231,13 @@ void World::hook() {
 		c.win.push_back({lp.GetX(), lp.GetY(), lp.GetZ(), lr.GetX(), lr.GetY(), lr.GetZ()}); if (c.win.size() > W) c.win.pop_front();
 		Vec3 sp = Vec3::sZero(), sr = Vec3::sZero(); for (auto &e : c.win) { sp += Vec3(e[0], e[1], e[2]); sr += Vec3(e[3], e[4], e[5]); }
 		float span = float(W) * dt;
-		if (sp.Length() / span > c.fmax || sr.Length() / span > c.tmax) {
+		bool over = sp.Length() / span > c.fmax || sr.Length() / span > c.tmax;
+		if (c.kind == C_GLUE) {   // 접착 이음(S06): λ는 b에 건 충격량. 당김(b를 a에서 떼는 쪽을 막는 몫)과 전단에만 상한, 압축은 전단 마찰로 더한다
+			Vec3 n = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(c.a))->GetRotation() * Vec3(c.p[18], c.p[19], c.p[20]);
+			float fn = -sp.Dot(n) / span, shear = (sp - sp.Dot(n) * n).Length() / span;
+			over = std::max(fn, 0.0f) > c.fmax || shear > c.fmax + c.p[21] * std::max(-fn, 0.0f) || sr.Length() / span > c.tmax;
+		}
+		if (over) {
 			int g = c.bind;
 			for (size_t j = 0; j < cons.size(); ++j) if (cons[j].alive && cons[j].bind == g) {
 				ev_release.insert(ev_release.end(), {double(tick), -1.0, double(g), double(cons[j].b), 1.0});

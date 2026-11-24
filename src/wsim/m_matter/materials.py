@@ -45,13 +45,14 @@ MATERIALS = {
                  source='개체 몸(손·팔). 연조직 Y 0.1~10 MPa 어림(미검증). 몸 쪽 충돌 에너지 몫을 정하는 데만 쓴다'),
     'clay': dict(density=1900.0, friction=0.7, restitution=0.0, rolling=0.1, color=(0.55, 0.47, 0.38),
                  youngs=1e7, poisson=0.45, contact_modulus=1e7, cut_strength=1e5, cut_energy=2e5, k=1.0, c=1400.0, emissivity=0.9,
-                 yield_wet=2e4, yield_dry=1e8, sinter_A=1.54e+09, sinter_Ea=2.0e5, sinter_T=723.0, leak_A=3e-6, fired='fired_clay',
+                 yield_wet=2e4, yield_dry=1e8, adhesive=dict(kind='wet', f_plastic=0.12, tau_dry=2e6), sinter_A=1.54e+09, sinter_Ea=2.0e5, sinter_T=723.0, leak_A=3e-6, fired='fired_clay',
                  source='점토(물 18%의 빚을 수 있는 점토, EXP05 M04 S01). 소성 항복 응력 젖음 20 kPa(손으로 빚는 점토 10~50 kPa 어림) ~ 마름 100 MPa. '
                         '굽기(도자기화): 450 °C 위에서 Arrhenius(E_a 200 kJ/mol, 600 °C 10분에 다 바뀜). 노천 소성 토기가 물을 담게 되는 것은 소결(800 °C~)이 아니라 점토 광물의 탈수(450~700 °C)다(사전 지식·미검증, 위임 결정 A65). '
-                        '덜 구운 그릇의 스밈을 구멍 넓이 3 mm² × (1 − 구운 정도)로 둔다(날 그릇이 1~3분에 다 샌다는 어림, A66)'),
+                        '덜 구운 그릇의 스밈을 구멍 넓이 3 mm² × (1 − 구운 정도)로 둔다(날 그릇이 1~3분에 다 샌다는 어림, A66). '
+                        '이음(S06, A95): 물 12%(소성 한계 어림) 위의 점토끼리 눌러 붙고, 이음 세기 = min(항복 응력, 마른 이음 2 MPa)(마른 점토 휨 강도 1~5 MPa 어림·미검증)'),
     'fired_clay': dict(density=1800.0, friction=0.6, restitution=0.1, rolling=0.05, color=(0.70, 0.38, 0.25),
-                       youngs=2e10, poisson=0.25, fracture_energy=20.0, k=0.8, c=900.0, emissivity=0.9, impact_modes='stone',
-                       source='구운 점토(토기). Y 10~30 GPa, 깨지는 재료(어림·미검증)'),
+                       youngs=2e10, poisson=0.25, fracture_energy=20.0, k=0.8, c=900.0, emissivity=0.9, impact_modes='stone', joint_tau=1e7,
+                       source='구운 점토(토기). Y 10~30 GPa, 깨지는 재료(어림·미검증). 젖어서 이어 붙인 뒤 구운 이음의 전단 강도 10 MPa(A95, 어림·미검증)'),
     'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.52, 0.42, 0.32),
                   youngs=1e6, poisson=0.45, cut_strength=2e6, cut_energy=5e5, k=0.45, c=3500.0, emissivity=0.95,
                   blunt_lethal=4.0, vital_frac=0.35,
@@ -95,6 +96,10 @@ MATERIALS = {
                  source='날가죽·가죽끈(S05 감기·M01): 인장 강도 10~30 MPa, 절삭 강도 약 3 MPa. 날가죽은 살보다 느리게 썩는다(어림·미검증)'),
 }
 SKIN = MATERIALS['skin']['color']
+MATERIALS['resin'] = dict(density=1070.0, friction=0.6, restitution=0.1, rolling=0.05, color=(0.55, 0.30, 0.08), youngs=1e9, poisson=0.35, k=0.15, c=1800.0, emissivity=0.9,
+                          adhesive=dict(kind='melt', T_soft=343.15, soft_yield=1e4, tau=1e6),
+                          source='송진(소나무 수지) 덩이(S06 접착, A95): 밀도 1.07 g/cm³, k 0.15 W/mK, c 1.8 kJ/kgK. 70 °C 위에서 무르고(연화점 60~80 °C) 무른 송진의 항복 응력 10 kPa, '
+                                 '굳은 이음의 전단 강도 1 MPa(송진·밀랍 접착제 겹침 전단 0.5~2 MPa 어림). 모두 어림·미검증. 타지 않는다(shortcut: 송진은 잘 탄다)')
 MATERIALS['bark'] = dict(MATERIALS['wood'], density=450.0, color=(0.42, 0.33, 0.24), tensile_strength=1.5e7, youngs=2e9, cut_strength=3e6, cut_energy=6e6,
                          source='나무껍질(속껍질 끈·불쏘시개, M01·S05): 밀도 0.45 g/cm³, 인장 강도 약 15 MPa(속껍질 섬유). 연소 값은 나무를 따른다(어림·미검증)')
 MATERIALS['grass'] = dict(MATERIALS['wood'], density=150.0, color=(0.70, 0.65, 0.40), youngs=5e8, cut_strength=1e6, cut_energy=1e6, tensile_strength=8e6,

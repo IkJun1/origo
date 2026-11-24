@@ -167,6 +167,7 @@ int World::add_constraint(int kind, uint32 a, uint32 b, const std::vector<float>
 	for (const RMat44 *T : {&Ta, &Tb}) { Vec3 x = T->Multiply3x3(X), y = T->Multiply3x3(Y); c.p.insert(c.p.end(), {x.GetX(), x.GetY(), x.GetZ(), y.GetX(), y.GetY(), y.GetZ()}); }
 	if (kind == C_HINGE) c.p.insert(c.p.end(), {w.at(6), w.at(7)});
 	if (kind == C_ELASTIC) c.p.insert(c.p.end(), {w.at(3), w.at(4)});   // 회전 강성 N·m/rad, 감쇠 N·m·s/rad
+	if (kind == C_GLUE) { Vec3 n = Ta.Multiply3x3(Vec3(w.at(3), w.at(4), w.at(5))).Normalized(); c.p.insert(c.p.end(), {n.GetX(), n.GetY(), n.GetZ(), w.at(6)}); }   // 이음 법선(a 몸체 좌표, a → b), 마찰 계수
 	c.c = make_constraint(c); ps->AddConstraint(c.c);
 	cons.push_back(c); return int(cons.size()) - 1;
 }
@@ -174,7 +175,7 @@ int World::add_constraint(int kind, uint32 a, uint32 b, const std::vector<float>
 Ref<Constraint> World::make_constraint(const ConSpec &c) {
 	const auto &p = c.p; Vec3 pa(p[0], p[1], p[2]), pb(p[3], p[4], p[5]), xa(p[6], p[7], p[8]), ya(p[9], p[10], p[11]), xb(p[12], p[13], p[14]), yb(p[15], p[16], p[17]);
 	TwoBodyConstraintSettings *s = nullptr; Ref<TwoBodyConstraintSettings> keep;
-	if (c.kind == C_FIXED) { auto *f = new FixedConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mAxisX1 = xa; f->mAxisY1 = ya; f->mAxisX2 = xb; f->mAxisY2 = yb; s = f; }
+	if (c.kind == C_FIXED || c.kind == C_GLUE) { auto *f = new FixedConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mAxisX1 = xa; f->mAxisY1 = ya; f->mAxisX2 = xb; f->mAxisY2 = yb; s = f; }
 	else if (c.kind == C_POINT) { auto *f = new PointConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; s = f; }
 	else if (c.kind == C_HINGE) { auto *f = new HingeConstraintSettings; f->mSpace = EConstraintSpace::LocalToBodyCOM; f->mPoint1 = pa; f->mPoint2 = pb; f->mHingeAxis1 = xa; f->mNormalAxis1 = ya; f->mHingeAxis2 = xb; f->mNormalAxis2 = yb; f->mLimitsMin = p[18]; f->mLimitsMax = p[19]; s = f; }
 	else if (c.kind == C_ELASTIC) {   // 휘는 막대 마디: 이동은 고정, 세 회전은 처음 상대 자세로 돌아가는 스프링(StiffnessAndDamping)

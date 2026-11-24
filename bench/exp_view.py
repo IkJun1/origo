@@ -1,5 +1,5 @@
 """실험 장면을 관찰자(I03)로 본다: 스크립트 제어기의 B 명령을 Runner의 driver로 넣고 실시간으로 진행한다.
-실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11 [--offscreen] [--web [HOST:]PORT] [--sim 120] [--speed 1]
+실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11|12 [--offscreen] [--web [HOST:]PORT] [--sim 120] [--speed 1]
 --web: 창 없이 그려 브라우저로 본다(기본 127.0.0.1, 예: --web 8000 → http://127.0.0.1:8000/).
 키(관찰자 창): space 정지/재생, n·b 빠르게·느리게, c 개체 시점, v 자유 시점, k 저장, l 복원."""
 import argparse, os, sys
@@ -9,7 +9,7 @@ from wsim.w_world.runner import Runner
 
 
 def scene(name):
-    if name in ('01', '02', '03', '04', '05', '07', '10', '11'):            # 장면 + 스크립트 제어기가 있는 실험(EXP06은 빨리감기가 끼어 여기서 못 본다)
+    if name in ('01', '02', '03', '04', '05', '07', '10', '11', '12'):          # 장면 + 스크립트 제어기가 있는 실험(EXP06은 빨리감기가 끼어 여기서 못 본다)
         import importlib
         E = importlib.import_module(f'wsim.experiments.exp{name}'); sc = E.build(); return sc, E.script(sc, {}), [sc['puppet']]
     if name == '09':                                         # 두 개체: 개체 0이 0.5초마다 짧게 말한다
