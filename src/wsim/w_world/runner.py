@@ -33,7 +33,7 @@ def package(w):
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
-    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick))
+    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick))
 
 
 class Timers(dict):
@@ -103,6 +103,10 @@ class Runner:
             if w.clock.tick % PERIODS['water'] == 0:
                 wm = w.water.mesh()
                 if wm is not None: msgs.append(('water', wm))
+                im = w.ice.mesh()
+                if im is not None: msgs.append(('ice_sheet', im))
+                sm = w.water.snow_mesh()
+                if sm is not None: msgs.append(('snow', sm))
         for c in conns:
             for m in msgs: c.send(m)
         w.changed.clear(); w.removed.clear(); w.recolor.clear(); w.marks.changed.clear()

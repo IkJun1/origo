@@ -20,6 +20,7 @@ class SurfaceWater:
         """bed: 칸 가운데 바닥 높이 (ny, nx), 행 = y. origin: 칸 (0, 0)의 모서리 좌표."""
         self.led = ledger; self.z = np.asarray(bed, float); self.cell = float(cell); self.o = np.asarray(origin, float); self.n_man = manning
         self.ice = np.zeros_like(self.z); self.ice_kg = 0.0     # 칸별 얼음 kg(같은 지표수 계정 안: 흐르지 않고 스미지 않는다, A90)
+        self.snow = np.zeros_like(self.z); self.snow_kg = 0.0   # 칸별 쌓인 눈 kg(물 환산, 같은 계정: 흐르지 않고 녹아야 스민다, A92)
         self.h = np.zeros_like(self.z); self.hu = np.zeros_like(self.z); self.hv = np.zeros_like(self.z)
         if ledger is not None and self.ACCOUNT not in ledger.index: ledger.open(self.ACCOUNT, 0.0)
         self.outflow = 0.0                 # 마지막 갱신에서 경계로 나간 질량(kg)
@@ -32,8 +33,8 @@ class SurfaceWater:
         return np.clip(j, 0, ny - 1), np.clip(i, 0, nx - 1)
 
     def mass(self):
-        if self.box is None: return self.ice_kg
-        j0, j1, i0, i1 = self.box; return float(self.h[j0:j1, i0:i1].sum()) * self.cell ** 2 * RHO + self.ice_kg
+        if self.box is None: return self.ice_kg + self.snow_kg
+        j0, j1, i0, i1 = self.box; return float(self.h[j0:j1, i0:i1].sum()) * self.cell ** 2 * RHO + self.ice_kg + self.snow_kg
 
     def _grow(self, j, i):
         b = self.box; self.box = (j, j + 1, i, i + 1) if b is None else (min(b[0], j), max(b[1], j + 1), min(b[2], i), max(b[3], i + 1))
@@ -93,10 +94,11 @@ class SurfaceWater:
         elif d < 0: self.led.transfer(('external', 'world'), self.ACCOUNT, -d)
         return n
 
-    def state(self): return dict(h=self.h.copy(), hu=self.hu.copy(), hv=self.hv.copy(), ice=self.ice.copy())
+    def state(self): return dict(h=self.h.copy(), hu=self.hu.copy(), hv=self.hv.copy(), ice=self.ice.copy(), snow=self.snow.copy())
     def load(self, st):
         self.h, self.hu, self.hv = st['h'].copy(), st['hu'].copy(), st['hv'].copy(); self.reset_box()
         self.ice = st['ice'].copy() if 'ice' in st else np.zeros_like(self.h); self.ice_kg = float(self.ice.sum())
+        self.snow = st['snow'].copy() if 'snow' in st else np.zeros_like(self.h); self.snow_kg = float(self.snow.sum())
 
 
 class Water:
@@ -134,7 +136,18 @@ class Water:
             self.soil.step(self.SOIL_TICKS * 0.002); w.plants.wet_tick()
         for x, y, q in self.springs: self.surf.add(x, y, q * dt, ('external', 'world'))
         self._crows = self.containers.step(dt)                       # 용기 먼저: 넘친 물이 이번 지표수 갱신에 들어간다
-        b_old = self.surf.box; self.surf.step(dt); s = self.surf
+        b_old = self.surf.box; self.surf.step(dt); self._wake(b_old)
+        self._side_rows = [wat.side_tick(dt) for wat in w.side_waters()]     # 곁 창(A94): 고인 물 흐름과 부력
+        self.couple()
+
+    def side_tick(self, dt):
+        """곁 창의 물(A94): 고인 물 흐름·깨우기를 첫 창과 같은 40 ms로 하고 부력 평면 행을 돌려준다(코어에는 첫 창 물이 한 번에 넣는다).
+        흙은 보관 청크처럼 한 시간마다(_dormant_hour). 샘·용기는 첫 창 물만 갖는다."""
+        b_old = self.surf.box; self.surf.step(dt); self._wake(b_old)
+        return self._surface_rows(self.surf, (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32)))
+
+    def _wake(self, b_old):
+        w = self.w; s = self.surf
         if s.box is not None:
             j0, j1, i0, i1 = s.box if b_old is None else (min(s.box[0], b_old[0]), max(s.box[1], b_old[1]), min(s.box[2], b_old[2]), max(s.box[3], b_old[3]))
             sl = (slice(j0, j1), slice(i0, i1)); rise = s.h[sl] - self.h_prev[sl] > self.WAKE
@@ -143,7 +156,6 @@ class Water:
                 z = s.z[J, I]; top = z + s.h[J, I]
                 w.core.activate_box(np.array([o[0] + I.min() * c, o[1] + J.min() * c, z.min() - 0.5]), np.array([o[0] + (I.max() + 1) * c, o[1] + (J.max() + 1) * c, top.max() + 0.5]))
             self.h_prev[sl] = s.h[sl]
-        self.couple()
 
     def couple(self):
         """깨어 있는 물체 몸체 가운데 젖은 칸 위에 있는 것에 수면 평면을 준다(개체 몸은 뺀다: shortcut, 걸어 들어가도 물이 몸을 밀지 않는다)."""
@@ -176,6 +188,16 @@ class Water:
     SHOW = 2e-3          # 이보다 얕은 칸은 그리지 않는다(젖은 흙). 수면이 이만큼 바뀌면 다시 보낸다
 
     def mesh(self, force=False):
+        """보이는 수면(이 창과 곁 창들, A94). 어느 창도 바뀌지 않았으면 None."""
+        parts = [self] + list(self.w.side_waters()) if self is self.w.water else [self]
+        new = [p._mesh_own(force) for p in parts]
+        if not force and all(m is None for m in new): return None
+        for p, m in zip(parts, new):
+            if m is not None: p._last_mesh = m
+        out = [getattr(p, '_last_mesh', None) for p in parts]; out = [m for m in out if m is not None and len(m)]
+        return np.concatenate(out).astype(np.float32) if out else np.zeros((0, 9), np.float32)
+
+    def _mesh_own(self, force=False):
         """보이는 수면(세계 좌표 삼각형, 칸마다 수면 높이의 네모 두 개). 앞에 보낸 것과 수심 2 mm 넘게 다른 칸이 없으면 None.
         shortcut: 칸마다 평평한 계단 수면이다(꼭짓점을 이웃과 맞추지 않음). 흐르는 물결이 보이지 않는다"""
         s = self.surf; cm = self.containers.mesh()
@@ -193,7 +215,28 @@ class Water:
         a = np.stack([x0, y0, z], 1); b = np.stack([x0 + c, y0, z], 1); d = np.stack([x0, y0 + c, z], 1); e = np.stack([x0 + c, y0 + c, z], 1)
         return np.concatenate([np.concatenate([a, b, e], 1), np.concatenate([a, e, d], 1), cm]).astype(np.float32)
 
+    SNOW_RHO = 250.0     # 쌓인 눈 밀도(가라앉은 눈 200~300 kg/m³): 그리는 두께만 정한다
+
+    def snow_mesh(self, force=False):
+        """눈 덮인 마른 칸(물 환산 1 mm 넘게)의 눈 윗면: 칸 둘레 지형 표본 + 눈 두께로 삼각형 넷(땅을 따른다). 두께가 1 cm 넘게 바뀐 칸이 없으면 None."""
+        s = self.surf; old = getattr(self, '_snow_shown', None)
+        if not force and s.snow_kg <= 0 and old is None: return None                   # 눈이 없으면 배열을 만들지 않는다(40 ms마다 불린다)
+        A = s.cell ** 2; d = np.where((s.snow > 1e-3 * RHO * A) & (s.h <= self.SHOW), s.snow / (self.SNOW_RHO * A), 0.0)
+        if not force and (old is None and not d.any() or old is not None and ((old > 0) == (d > 0)).all() and np.abs(d - old).max() <= 0.01): return None
+        self._snow_shown = d if d.any() else None; J, I = np.nonzero(d > 0)
+        if not len(J): return np.zeros((0, 9), np.float32)
+        H = np.asarray(self.w.H, float) if s is self.w.water.surf else None
+        if H is None or H.shape[0] != 2 * s.h.shape[0] + 1: return np.zeros((0, 9), np.float32)   # shortcut: 보관·곁 창의 눈은 그리지 않는다
+        c = s.cell; ice = s.ice[J, I] / (917.0 * A); dz = d[J, I] + ice + 1e-3
+        def P(dj, di): return np.stack([s.o[0] + (I + di / 2) * c, s.o[1] + (J + dj / 2) * c, H[2 * J + dj, 2 * I + di] + dz], 1)
+        m, ring = P(1, 1), [P(0, 0), P(0, 2), P(2, 2), P(2, 0)]
+        return np.concatenate([np.concatenate([m, ring[k], ring[(k + 1) % 4]], 1) for k in range(4)]).astype(np.float32)
+
     def _set(self, ids, P):
+        side = [r for r in getattr(self, '_side_rows', []) if len(r[0])]
+        if side:                                                     # 곁 창 행(다른 창의 몸체라 겹치지 않는다. 겹치면 첫 창이 이긴다)
+            ids2 = np.concatenate([r[0] for r in side]); P2 = np.concatenate([r[1] for r in side]); keep = ~np.isin(ids2, ids)
+            ids = np.concatenate([ids, ids2[keep]]).astype(np.uint32); P = np.concatenate([P, P2[keep]]).astype(np.float32); o = np.argsort(ids); ids, P = ids[o], P[o]
         if len(ids) == 0 and len(self.fluid[0]) == 0: return          # 비어 있던 것을 다시 비우지 않는다(코어 호출 한 번에 약 0.1 ms)
         self.fluid = (ids, P); self.w.core.set_fluid(ids, P)
 

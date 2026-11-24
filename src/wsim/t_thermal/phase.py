@@ -7,7 +7,7 @@
   계정 안의 칸별 얼음 배열이다(흐르지 않고 스미지 않는다).
 shortcut: 물 온도를 두지 않는다: 물이 0 °C에 있다고 보고 바로 얼기 시작한다(10 °C 물이면 식는 현열 c·ΔT/L_f = 12.5%만큼 빨리 언다).
 얼음 층에 충돌이 없다(언 못 위에 설 수 없다)·그리지 않는다(언 칸은 마른 땅처럼 보인다)·해가 녹이지 않는다. 얼며 내는 잠열은 대기로 간다(창 공기를 데우지 않는다).
-용기 속 물·보관 청크의 물은 얼지 않는다(추위 속 그릇 물이 필요할 때). 녹은 물이 물체 겉을 적시지 않는다. 승화가 없다."""
+용기 속 물도 같은 식으로 수면에서 언다(A91, 수면 넓이 = 수위 단면 다각형). 보관 청크의 물은 얼지 않는다. 녹은 물이 물체 겉을 적시지 않는다. 승화가 없다."""
 import numpy as np
 from ..m_matter import materials
 
@@ -90,25 +90,47 @@ class Phase:
         elif got - tot > 0: w.ledger.absorb_rounding(air.account('vapor'), got - tot)
         return got
 
+    def _air_T(self, p):
+        air = self.w.air; k = np.clip(np.floor((p - air.o) / air.cell).astype(int), 0, np.array(air.shape) - 1); return air.T[k[:, 0], k[:, 1], k[:, 2]]
+
+    @staticmethod
+    def _dm(Ta, A, liq, ice, dt):
+        """수면 넓이 A의 물 liq kg·얼음 ice kg이 공기 Ta 밑에서 dt 동안 어는 양(녹으면 −)."""
+        from .heat import H_CONV, SIGMA
+        h = H_CONV + 4 * 0.97 * SIGMA * ((Ta + T_F) / 2) ** 3                         # 녹음(A86 시험)과 같은 선형화
+        q = np.where(Ta < T_F, (T_F - Ta) / (1 / h + ice / (917.0 * A) / K_ICE), -h * (Ta - T_F))   # 얼면 +, 녹으면 −(W/m²)
+        return np.clip(q * A * dt / L_F, -ice, liq)
+
     def freeze(self, dt):
-        """공기 주기마다(그리고 빨리감기 한 시간마다): 지표수 칸의 얼기·녹기. 칸 위 공기 칸 온도를 쓴다. 바뀐 얼음 kg 합(얼면 +)을 돌려준다."""
+        """공기 주기마다(그리고 빨리감기 한 시간마다): 지표수 칸·용기 속 물의 얼기·녹기. 수면 위 공기 칸 온도를 쓴다. 지표수의 바뀐 얼음 kg 합(얼면 +)을 돌려준다."""
         w = self.w; s = w.water.surf; air = w.air
-        if s.ice_kg <= 0 and air.T_bg >= T_F and air.T.min() >= T_F: return 0.0
+        cs = w.water.containers
+        if air.T_bg >= T_F and air.T.min() >= T_F and s.ice_kg <= 0 and not any(c.get('ice', 0.0) > 0 for c in cs.c.values()): return 0.0
+        self._freeze_containers(dt)
         J, I = np.nonzero((s.h > 0) | (s.ice > 0))
         if not len(J): return 0.0
-        from .heat import H_CONV, SIGMA
         c = s.cell; A = c * c
-        p = np.stack([s.o[0] + (I + 0.5) * c, s.o[1] + (J + 0.5) * c, s.z[J, I] + s.h[J, I] + 0.5 * air.cell], 1)
-        k = np.clip(np.floor((p - air.o) / air.cell).astype(int), 0, np.array(air.shape) - 1); Ta = air.T[k[:, 0], k[:, 1], k[:, 2]]
-        h = H_CONV + 4 * 0.97 * SIGMA * ((Ta + T_F) / 2) ** 3                         # 녹음(A86 시험)과 같은 선형화
+        Ta = self._air_T(np.stack([s.o[0] + (I + 0.5) * c, s.o[1] + (J + 0.5) * c, s.z[J, I] + s.h[J, I] + 0.5 * air.cell], 1))
         liq = s.h[J, I] * 1000.0 * A; ice = s.ice[J, I]
-        q = np.where(Ta < T_F, (T_F - Ta) / (1 / h + ice / (917.0 * A) / K_ICE), -h * (Ta - T_F))   # 얼면 +, 녹으면 −(W/m²)
-        dm = np.clip(q * A * dt / L_F, -ice, liq)
+        dm = self._dm(Ta, A, liq, ice, dt)
         if not dm.any(): return 0.0
         h0 = s.h[J, I]; h1 = np.maximum(h0 - dm / (1000.0 * A), 0.0); f = np.where(h0 > 0, h1 / np.maximum(h0, 1e-300), 0.0)
         s.h[J, I] = h1; s.hu[J, I] *= f; s.hv[J, I] *= f; s.ice[J, I] = np.maximum(ice + dm, 0.0)       # 언 몫만큼 운동량도 준다
         before = s.ice_kg; s.ice_kg = float(s.ice.sum()); s.reset_box(); s.reconcile()           # 얼음 kg + 물 배열 = 같은 계정(반올림은 맞춤)
         return s.ice_kg - before
+
+    def _freeze_containers(self, dt):
+        """용기 속 물(A91): 수면 다각형 넓이로 같은 식. 얼음은 같은 계정 안의 ice kg이라 장부 이체가 없다."""
+        w = self.w; cs = w.water.containers
+        for o in sorted(cs.c):
+            c = cs.c[o]; P = c['P']
+            if len(P) < 3 or w.objects[o]['body'] is None: continue
+            cen = P.mean(0); Q = P[np.argsort(np.arctan2(P[:, 1] - cen[1], P[:, 0] - cen[0]))]
+            A = 0.5 * abs(np.dot(Q[:, 0], np.roll(Q[:, 1], -1)) - np.dot(Q[:, 1], np.roll(Q[:, 0], -1)))
+            if A <= 0: continue
+            ice = c.get('ice', 0.0); liq = cs.liquid(o) * 1000.0
+            dm = float(self._dm(self._air_T((cen + [0, 0, 0.5 * w.air.cell])[None])[0], A, max(liq, 0.0), ice, dt))
+            if dm: c['ice'] = min(max(ice + dm, 0.0), w.ledger[cs.account(o)])
 
     def state(self): return dict(melted=dict(self.melted))
     def load(self, st): self.melted = dict((st or {}).get('melted', {}))

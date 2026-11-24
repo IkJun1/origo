@@ -10,6 +10,7 @@
 shortcut: 비는 모든 청크에 같다(지형성 강수 없음). 지하수는 돌아오지 않는다. 고인 물 흐름은 한 시간 한 칸(빠른 강물이 없다). 불·동물 집계는 없다."""
 import numpy as np
 from ..m_matter import materials
+from ..f_fluids.soil import DDF, T_F
 
 N = 64; SIZE = 128.0; HALF = N // 2           # 청크 번호 i, j = −32..31, 가운데 = 128·i
 RHO = 1000.0; H = 3600.0
@@ -49,7 +50,7 @@ class Chunks:
         m = materials.get('soil'); self.w = world
         self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
         self.A = SIZE * SIZE; self.z = elevation(world.seed)
-        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen']); self.Hb = np.full((N, N), HERB['H0']); self.burning = np.zeros((N, N), bool); self.smolder = np.zeros((N, N), np.int32); self.fires = 0; self.hour_n = 0
+        self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen']); self.Hb = np.full((N, N), HERB['H0']); self.Sn = np.zeros((N, N)); self.burning = np.zeros((N, N), bool); self.smolder = np.zeros((N, N), np.int32); self.fires = 0; self.hour_n = 0
         ci, cj = world.detail_chunk; self.home = (cj + HALF, ci + HALF)              # 상세 창 청크(행 = y)
         self.detail = np.zeros((N, N), bool); self.detail[self.home] = True     # 상세 청크(집계 값을 쓰지 않는다)
         self._down()
@@ -77,18 +78,26 @@ class Chunks:
 
     def mass(self):
         m = ~self.detail; a = self.A
-        return dict(soil=float(self.S[m].sum()) * a * RHO, surf=float(self.W[m].sum()) * a * RHO, veg=float(self.B[m].sum()) * a, N=float(self.Nk[m].sum()) * a, herb=float(self.Hb[m].sum()) * a)
+        return dict(soil=float(self.S[m].sum()) * a * RHO, surf=float((self.W[m] + self.Sn[m]).sum()) * a * RHO, veg=float(self.B[m].sum()) * a, N=float(self.Nk[m].sum()) * a, herb=float(self.Hb[m].sum()) * a)
 
     def hourly(self, wx, dt=H):
         """한 시간(wx: Sky.hour). 장부 이체는 배열 합으로(계정마다 몇 번)."""
         L = self.w.ledger; A = self.A; m = ~self.detail; S, W, B, Nk = self.S.copy(), self.W.copy(), self.B.copy(), self.Nk.copy()
         ext, atm = ('external', 'world'), ('external', 'atmosphere')
         def kgm(x): return float(np.sum(np.where(m, x, 0.0))) * A * RHO
-        # 비: 흙이 먼저 받고 넘친 것은 고인 물
+        # 눈(A92): 청크 기온(기온 감률 6.5 K/km)이 0 °C 밑이면 내린 물이 눈으로 쌓이고, 위면 도일 법으로 녹아 비처럼 든다(상세 흙 soil.py와 같은 DDF)
+        Tc = wx['T'] - 0.0065 * self.z; Sn = self.Sn.copy(); r0 = wx['rain'] * dt
+        melt = np.where(m & (Tc > T_F), np.minimum(Sn, DDF * np.maximum(Tc - T_F, 0.0) * dt), 0.0); Sn -= melt
+        cold = m & (Tc < T_F); fall = np.where(cold, r0, 0.0)
+        if r0 > 0 and cold.any(): L.transfer(ext, self.SURF, kgm(fall)); Sn += fall
+        # 비(와 녹은 눈): 흙이 먼저 받고 넘친 것은 고인 물
         room = np.maximum(self.por * self.depth - S, 0.0); cap = np.minimum(self.Ks * dt, room)
-        r = wx['rain'] * dt; into = np.minimum(r, cap); over = r - into
-        if r > 0:
+        r = np.where(cold, 0.0, r0) + melt; into = np.minimum(r, cap); over = r - into
+        if r0 > 0 and not cold.any() and not melt.any():
             L.transfer(ext, self.SOIL, kgm(into)); L.transfer(ext, self.SURF, kgm(over)); S += np.where(m, into, 0); W += np.where(m, over, 0); cap -= into
+        elif (r > 0).any():                                                            # 비는 바깥에서, 녹은 눈은 같은 계정(SURF)에서 온다: 모두 SURF로 넣고 흙이 받는다
+            L.transfer(ext, self.SURF, kgm(r - melt)); L.transfer(self.SURF, self.SOIL, kgm(into)); S += np.where(m, into, 0); W += np.where(m, over, 0); cap -= into
+        self.Sn = Sn
         inf = np.where(m, np.minimum(W, cap), 0.0)                                    # 고인 물이 스민다
         if inf.any(): L.transfer(self.SURF, self.SOIL, kgm(inf)); W -= inf; S += inf
         # 고인 물 흐름(이전 값에서 한꺼번에)
@@ -96,7 +105,7 @@ class Chunks:
         flat = self.tgt.ravel(); o = out.ravel(); inside = flat >= 0
         gain = np.bincount(flat[inside], weights=o[inside], minlength=N * N).reshape(N, N)
         W += np.where(m, gain, 0.0)                                                   # 세계 밖, 상세 청크로 가는 물은 바깥(shortcut: 상세 격자에 넣지 않는다)
-        lost = L[self.SURF] - kgm(W)                                                  # 나간 양 = 장부 − 배열(지표수 모듈과 같은 방법, 반올림까지 닫힌다)
+        lost = L[self.SURF] - kgm(W) - kgm(self.Sn)                                                  # 나간 양 = 장부 − 배열(지표수 모듈과 같은 방법, 반올림까지 닫힌다)
         if lost > 0: L.transfer(self.SURF, ext, min(lost, L[self.SURF]))
         elif lost < 0: L.absorb_rounding(self.SURF, -lost)
         # 배수(포장 용수량 위, 하루)
@@ -135,7 +144,7 @@ class Chunks:
         if wx.get('lightning', 0.0) > 0 or burn.any() or self.smolder.any():
             from .sky import _u
             ids = np.arange(N * N).reshape(N, N); key = self.hour_n * N * N + ids
-            dry = m & (beta < f['beta_dry']) & (B >= f['fuel_min']) & (wx['rain'] <= f['rain_out']) & (wx.get('rh', 0.0) < f['rh_dry'])
+            dry = m & (self.Sn <= 0) & (beta < f['beta_dry']) & (B >= f['fuel_min']) & (wx['rain'] <= f['rain_out']) & (wx.get('rh', 0.0) < f['rh_dry'])
             strike = _u(self.w.seed, 7, key) < wx.get('lightning', 0.0) * (SIZE * SIZE / 1e6)
             sm = np.where(m & strike & (B >= f['fuel_min']), f['hold'], np.maximum(self.smolder - 1, 0))   # 불씨(잠복 불)
             if wx['rain'] > f['soak']: sm[:] = 0
@@ -161,13 +170,14 @@ class Chunks:
         L = self.w.ledger; ms = self.mass()
         for acc, k in ((self.SOIL, 'soil'), (self.SURF, 'surf'), (self.VEGA, 'veg'), (self.NIT, 'N'), (self.HERBA, 'herb')):
             if abs(ms[k] - L[acc]) > 1e-9 * max(L[acc], 1.0): raise RuntimeError(f'chunk {k} array {ms[k]} != ledger {L[acc]}')
-        for a in (self.S, self.W, self.B, self.Nk, self.Hb):
+        for a in (self.S, self.W, self.B, self.Nk, self.Hb, self.Sn):
             if not np.isfinite(a).all() or a.min() < 0: raise RuntimeError('chunk array NaN/negative')
 
-    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), Hb=self.Hb.copy(), detail=self.detail.copy(), burning=self.burning.copy(), smolder=self.smolder.copy(), fires=self.fires, hour_n=self.hour_n)
+    def state(self): return dict(S=self.S.copy(), W=self.W.copy(), B=self.B.copy(), Nk=self.Nk.copy(), Hb=self.Hb.copy(), Sn=self.Sn.copy(), detail=self.detail.copy(), burning=self.burning.copy(), smolder=self.smolder.copy(), fires=self.fires, hour_n=self.hour_n)
 
     def load(self, st):
         self.S, self.W, self.B, self.Nk, self.Hb, self.detail = (st[k].copy() for k in ('S', 'W', 'B', 'Nk', 'Hb', 'detail'))
+        self.Sn = st['Sn'].copy() if 'Sn' in st else np.zeros_like(self.S)
         self.burning = st['burning'].copy(); self.smolder = st['smolder'].copy(); self.fires = st['fires']; self.hour_n = st['hour_n']
 
     # ---- 상세 ↔ 집계 전환(청크 스트리밍의 장부 쪽, A74) ----
@@ -183,8 +193,9 @@ class Chunks:
         if abs(area - self.A) > 1e-9: raise RuntimeError('detail grid does not cover one chunk')
         for acc, dst, kg in ((soil.ACCOUNT, self.SOIL, soil.mass()), (soil.N_ACCOUNT, self.NIT, float(soil.N.sum())), (s.ACCOUNT, self.SURF, s.mass())):
             if kg > 0: L.transfer(acc, dst, kg)
-        self.S[j, i] = soil.S.mean(); self.Nk[j, i] = soil.N.sum() / self.A; self.W[j, i] = s.h.mean()
-        soil.S[:] = 0.0; soil.N[:] = 0.0; s.h[:] = 0.0; s.hu[:] = 0.0; s.hv[:] = 0.0; s.reset_box(); wat.h_prev[:] = 0.0
+        cA = RHO * s.cell ** 2
+        self.S[j, i] = soil.S.mean(); self.Nk[j, i] = soil.N.sum() / self.A; self.W[j, i] = s.h.mean() + s.ice.sum() / (cA * s.h.size); self.Sn[j, i] = s.snow.sum() / (cA * s.h.size)   # shortcut: 얼음은 집계에서 물이 된다
+        soil.S[:] = 0.0; soil.N[:] = 0.0; s.h[:] = 0.0; s.hu[:] = 0.0; s.hv[:] = 0.0; s.ice[:] = 0.0; s.snow[:] = 0.0; s.ice_kg = s.snow_kg = 0.0; s.reset_box(); wat.h_prev[:] = 0.0
         self.B[j, i] = 0.0; self.Hb[j, i] = 0.0; self.detail[j, i] = False                          # 야영지 청크에는 야생 식생이 없다(상세에서 식물은 개체 식물뿐)
         self._settle(w, ((self.mass()['soil'], self.SOIL), (self.mass()['N'], self.NIT), (self.mass()['surf'], self.SURF)))
 
@@ -193,14 +204,15 @@ class Chunks:
         야생 식생은 개체 식물로 되살리지 않고 대기로 돌려보낸다(shortcut: 6단계 스트리밍에서 씨앗·풀 물체로 바꿀 자리)."""
         j, i = ij or self.home; wat = wat or w.water; soil = wat.soil; s = wat.surf; L = w.ledger
         if self.detail[j, i]: raise RuntimeError('chunk is already detail')
-        n = soil.S.size; kgS = float(self.S[j, i]) * self.A * RHO; kgN = float(self.Nk[j, i]) * self.A; kgW = float(self.W[j, i]) * self.A * RHO
+        n = soil.S.size; kgS = float(self.S[j, i]) * self.A * RHO; kgN = float(self.Nk[j, i]) * self.A; kgW = float(self.W[j, i]) * self.A * RHO; kgSn = float(self.Sn[j, i]) * self.A * RHO
         if kgS > 0: L.transfer(self.SOIL, soil.ACCOUNT, kgS)
         if kgN > 0: L.transfer(self.NIT, soil.N_ACCOUNT, kgN)
         soil.S[:] = self.S[j, i]; soil.N[:] = kgN / n
         if self.B[j, i] > 0: L.transfer(self.VEGA, ('external', 'atmosphere'), float(self.B[j, i]) * self.A)
         if self.Hb[j, i] > 0: L.transfer(self.HERBA, ('external', 'atmosphere'), float(self.Hb[j, i]) * self.A)   # shortcut: 집계 초식 동물을 개체 동물(G03)로 되살리지 않는다
         if kgW > 0: L.transfer(self.SURF, s.ACCOUNT, kgW); s.h[:] = _fill(s.z, kgW / (RHO * s.cell ** 2)); s.reset_box(); wat.h_prev[:] = s.h
-        self.S[j, i] = self.W[j, i] = self.B[j, i] = self.Nk[j, i] = self.Hb[j, i] = 0.0; self.detail[j, i] = True
+        if kgSn > 0: L.transfer(self.SURF, s.ACCOUNT, kgSn); s.snow[:] = kgSn / n; s.snow_kg = float(s.snow.sum())
+        self.S[j, i] = self.W[j, i] = self.B[j, i] = self.Nk[j, i] = self.Hb[j, i] = self.Sn[j, i] = 0.0; self.detail[j, i] = True
         self._settle(w, ((soil.mass(), soil.ACCOUNT), (float(soil.N.sum()), soil.N_ACCOUNT), (s.mass(), s.ACCOUNT)))
 
     @staticmethod

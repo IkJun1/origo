@@ -6,12 +6,15 @@
 - 구멍: 구멍 수심 d에서 Q = C_d A √(2 g d)(Torricelli, C_d = 0.61). 나간 물은 넘침과 같이 떨어진다.
 - 잠기면 채워진다: 입구가 지표수 수면 아래이면 그 칸 물로 입구 높이(또는 수면)까지 찬다.
 - 물 질량은 용기 몸체 질량에 더한다(관성은 같은 비율로 늘린다). 속에 잠긴 몸체에는 수위 평면을 준다(부력·항력, A54).
-shortcut: 용기 속 물은 출렁이지 않고 질량 중심을 옮기지 않는다. 비가 용기에 들어가지 않고 용기 속 물은 증발하지 않는다.
+- 얼음(A91): 물이 같은 계정 안에서 얼음 kg(ice)과 물로 나뉜다. 얼음은 수면 위에 얹힌 판(밀도 917)이라 넘침·구멍·잠긴 입구로 나가지 않는다.
+  얼기·녹기는 phase.freeze가 지표수와 같은 식(수면 넓이, 얼음 층 전도)으로 계산한다.
+shortcut: 그릇 벽으로 나가는 열이 없다(수면만 언다). 언 그릇을 뒤집어도 얼음은 속에 남는다. 용기 속 물은 출렁이지 않고 질량 중심을 옮기지 않는다. 비가 용기에 들어가지 않고 용기 속 물은 증발하지 않는다.
 수면은 물 갱신마다 세계 좌표 다각형으로 그린다(들고 다니면 최대 40 ms 늦게 따라온다)."""
 import numpy as np
 from scipy.spatial import ConvexHull
 
 RHO = 1000.0
+RHO_ICE = 917.0
 G = 9.81
 CD = 0.61
 FILL_RATE = 0.5          # 잠긴 입구로 들어오는 물: 한 갱신에 모자란 부피의 이 몫(넘치는 입구 흐름을 늦추는 어림)
@@ -48,7 +51,11 @@ class Containers:
         o = self.w.core.spec(self.w.objects[obj]['body']); self.c[obj]['m0'] = o['mass']; self.c[obj]['I0'] = np.array(o['inertia'], np.float32)
         self.c[obj]['def'] = (np.asarray(cavity, float).copy(), list(holes))
 
-    def volume(self, obj): return self.w.ledger[self.account(obj)] / RHO
+    def volume(self, obj):
+        """속을 차지하는 부피: 물 + 얼음(밀도 917)."""
+        ice = self.c[obj].get('ice', 0.0); return (self.w.ledger[self.account(obj)] - ice) / RHO + ice / RHO_ICE
+
+    def liquid(self, obj): return (self.w.ledger[self.account(obj)] - self.c[obj].get('ice', 0.0)) / RHO
 
     def pour_in(self, obj, kg, src):
         self.w.ledger.transfer(src, self.account(obj), float(kg))
@@ -66,11 +73,11 @@ class Containers:
             spill_z, spill_p = self._spill(V[c['top']])
             cap = self._held(V, c['E'], spill_z, others)
             if vol > cap + 1e-12:                                   # 넘침(기울임·잠긴 물체·부어 넣음)
-                self._drop(obj, (vol - cap) * RHO, spill_p); vol = cap; L = self._level(V, c['E'], vol, others)
+                self._drop(obj, min(vol - cap, self.liquid(obj)) * RHO, spill_p); vol = self.volume(obj); L = self._level(V, c['E'], vol, others)
             for p, A in c['holes']:                                 # 구멍
                 hp = R @ p + x
-                if vol > 0 and L > hp[2]:
-                    q = min(CD * A * np.sqrt(2 * G * (L - hp[2])) * dt, vol); self._drop(obj, q * RHO, hp); vol -= q
+                if self.liquid(obj) > 0 and L > hp[2]:
+                    q = min(CD * A * np.sqrt(2 * G * (L - hp[2])) * dt, self.liquid(obj)); self._drop(obj, q * RHO, hp); vol -= q
             vol = self._fill_from_pond(obj, c, V, spill_z, spill_p, vol, others, dt)
             L = self._level(V, c['E'], vol, others) if vol > 0 else None
             c['L'] = L; c['P'] = vol_below(V, c['E'], L)[1] if L is not None else np.zeros((0, 3))
@@ -149,20 +156,21 @@ class Containers:
         if abs(m - c.get('m_set', c['m0'])) > 0.005 * c['m0']:
             w.core.set_mass_props(w.objects[obj]['body'], float(m), (c['I0'] * (m / c['m0'])).astype(np.float32)); c['m_set'] = m
 
-    def mesh(self):
-        """용기마다 수면 다각형(세계 좌표 삼각형 부채)."""
+    def mesh(self, ice=False):
+        """용기마다 수면 다각형(세계 좌표 삼각형 부채). ice: 얼음이 있는 용기만(그 수면은 얼음 판으로 그린다), 아니면 얼음 없는 용기만."""
         out = []
         for obj in sorted(self.c):
+            if (self.c[obj].get('ice', 0.0) > 0) != ice: continue
             P = self.c[obj]['P']
             if len(P) < 3: continue
             cen = P.mean(0); ang = np.arctan2(P[:, 1] - cen[1], P[:, 0] - cen[0]); P = P[np.argsort(ang)]
             for i in range(len(P)): out.append(np.concatenate([cen, P[i], P[(i + 1) % len(P)]]))
         return np.array(out, np.float32).reshape(-1, 9)
 
-    def state(self): return {k: dict(d=c['def'], m0=c['m0'], I0=c['I0'].copy(), L=c['L'], P=c['P'].copy(), m_set=c.get('m_set')) for k, c in self.c.items()}
+    def state(self): return {k: dict(d=c['def'], m0=c['m0'], I0=c['I0'].copy(), L=c['L'], P=c['P'].copy(), m_set=c.get('m_set'), ice=c.get('ice', 0.0)) for k, c in self.c.items()}
 
     def load(self, st):
         for k, v in st.items():
             self.add(k, *v['d']); c = self.c[k]
-            c['m0'] = v['m0']; c['I0'] = v['I0'].copy(); c['L'] = v['L']; c['P'] = v['P'].copy()
+            c['m0'] = v['m0']; c['I0'] = v['I0'].copy(); c['L'] = v['L']; c['P'] = v['P'].copy(); c['ice'] = v.get('ice', 0.0)
             if v['m_set'] is not None: c['m_set'] = v['m_set']

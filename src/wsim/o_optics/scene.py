@@ -4,6 +4,8 @@ import numpy as np
 TILE = 16.0
 BATCH = 16          # 한 렌더 메시에 묶는 타일 수 상한
 WATER_RGB = (0.22, 0.33, 0.42)
+ICE_RGB = (0.82, 0.88, 0.94)          # 재료 ice의 색
+SNOW_RGB = (0.93, 0.94, 0.96)
 
 
 def tri_mesh(sapien, tris, mat):
@@ -36,7 +38,7 @@ class RenderScene:
         self.batches = {}; self.batch_of = {}; self.next_batch = 0
         self.marks = dict(pkg.get('marks', {}))                        # 칸 -> [(흔적 삼각형(몸체 좌표), 색)] (M02 확장)
         for s, (rev, t) in pkg['meshes'].items(): self.set_mesh(s, rev, t)
-        self.water = None; self.set_water(pkg.get('water'))
+        self.water = None; self.set_water(pkg.get('water')); self.ice = None; self.set_ice(pkg.get('ice')); self.snow = None; self.set_snow(pkg.get('snow'))
 
     def material(self, rgb):
         rgb = tuple(float(c) for c in rgb)
@@ -55,11 +57,13 @@ class RenderScene:
         self.make_free(s)
 
     def apply(self, m):
-        """물리 프로세스의 장면 메시지 하나: ('mesh', 칸, rev, 삼각형, 색) ('remove', 칸) ('color', 칸, 색) ('water', 삼각형). 모르는 것이면 False."""
+        """물리 프로세스의 장면 메시지 하나: ('mesh', 칸, rev, 삼각형, 색) ('remove', 칸) ('color', 칸, 색) ('water', 삼각형) ('ice_sheet', 삼각형) ('snow', 삼각형). 모르는 것이면 False."""
         if m[0] == 'mesh': self.set_mesh(*m[1:])
         elif m[0] == 'remove': self.remove(m[1])
         elif m[0] == 'color': self.set_color(m[1], m[2])
         elif m[0] == 'water': self.set_water(m[1])
+        elif m[0] == 'ice_sheet': self.set_ice(m[1])
+        elif m[0] == 'snow': self.set_snow(m[1])
         elif m[0] == 'marks': self.set_marks(m[1], m[2])
         elif m[0] == 'sun': self.set_sun(m[1])
         else: return False
@@ -77,6 +81,16 @@ class RenderScene:
         """지표수 수면(물 모듈이 보낸 세계 좌표 삼각형). 없으면 지운다."""
         if self.water is not None: self.scene.remove_entity(self.water); self.water = None
         if tris is not None and len(tris): self.water = self.add_static(np.asarray(tris, np.float32), self.material(WATER_RGB))
+
+    def set_ice(self, tris):
+        """언 못·그릇의 얼음 윗면(A91). 없으면 지운다."""
+        if self.ice is not None: self.scene.remove_entity(self.ice); self.ice = None
+        if tris is not None and len(tris): self.ice = self.add_static(np.asarray(tris, np.float32), self.material(ICE_RGB))
+
+    def set_snow(self, tris):
+        """쌓인 눈 윗면(A92). 없으면 지운다."""
+        if self.snow is not None: self.scene.remove_entity(self.snow); self.snow = None
+        if tris is not None and len(tris): self.snow = self.add_static(np.asarray(tris, np.float32), self.material(SNOW_RGB))
 
     def set_color(self, s, rgb):
         """시각 물성 변화(탄화 등): 그 칸을 새 색으로 다시 그린다(타일에 있었으면 뺀다)."""
