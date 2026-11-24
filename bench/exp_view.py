@@ -27,6 +27,15 @@ def scene(name):
     raise SystemExit(f'unknown experiment {name}')
 
 
+def side_view(w, k=0):
+    """첫 시점: 개체 k의 오른손을 오른쪽 앞에서 비스듬히 내려다본다(등 뒤에서 보면 몸통이 손과 작업대를 가린다)."""
+    X = w.core.poses64(np.array([w.agents[k]['torso'], w.agents[k]['hand'][1]], np.uint32)); q = X[0, 3:7]
+    yaw = np.arctan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
+    f = np.array([np.cos(yaw), np.sin(yaw), 0.0]); l = np.array([-np.sin(yaw), np.cos(yaw), 0.0])
+    tgt = X[1, :3] + 0.2 * f + [0, 0, 0.1]; cam = tgt + 0.2 * f - 1.7 * l + [0, 0, 1.2]; d = tgt - cam          # 손 앞(작업대 윗면)을 35° 남짓 내려다본다
+    return [*cam, float(np.arctan2(d[1], d[0])), float(np.arctan2(-d[2], np.hypot(d[0], d[1])))]
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('exp'); ap.add_argument('--offscreen', action='store_true')
     ap.add_argument('--web', default=None, help='[HOST:]PORT')
@@ -36,6 +45,7 @@ if __name__ == '__main__':
     obs = dict(mode='offscreen' if a.offscreen or a.web else 'window')
     if a.web:
         host, _, port = a.web.rpartition(':'); obs['stream'] = (host or '127.0.0.1', int(port))
+    obs['cam0'] = side_view(sc['world'])
     r = Runner(sc['world'], render=True, sound=True, b_procs=False, fake=None, observer=obs)
     done = [False]
     def driver():

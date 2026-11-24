@@ -76,8 +76,9 @@ def fly_quat(yaw, pitch):
     return [cy * cp, -sy * sp, cy * sp, sy * cp]
 
 
-def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None):
-    """script: 시험용 키 입력 열[(프레임, 키)]. 창 없이도 같은 명령 길을 탄다. shot: (프레임, png 경로) 화면 저장."""
+def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None, cam0=None):
+    """script: 시험용 키 입력 열[(프레임, 키)]. 창 없이도 같은 명령 길을 탄다. shot: (프레임, png 경로) 화면 저장.
+    cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다)."""
     import sapien
     bus = Bus(*bus_args[:3], name=bus_args[3])
     pkg = conn.recv(); rs = RenderScene(pkg, bus.n_slots); torso = pkg['torso_slots']
@@ -85,13 +86,14 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
     if mode == 'window':
         from sapien.utils import Viewer
         viewer = Viewer(resolutions=size); viewer.set_scene(rs.scene); viewer.set_camera_xyz(-8, 0, 4); viewer.set_camera_rpy(0, -0.35, 0)
+        if cam0 is not None: viewer.set_camera_pose(sapien.Pose(cam0[:3], fly_quat(*cam0[3:])))
     else:
         cam = rs.scene.add_camera('observer', size[0], size[1], 1.0, 0.05, 300.0); cam.set_local_pose(sapien.Pose([-8, 0, 4], [0.985, 0, 0.174, 0]))
     bus.ctr[OBS_READY] = 1
     view, paused, speed, frame = -1, False, 1.0, 0
     keys = dict(script or [])
     last = None
-    latest, web_keys, cam_state, now = [None, 0], [], [-1.6, -1.2, 1.9, 0.46, 0.42], set()   # 브라우저 첫 시점: 작업대(x 0.2~0.7 m)를 비스듬히 내려다본다
+    latest, web_keys, cam_state, now = [None, 0], [], list(cam0) if cam0 is not None else [-1.6, -1.2, 1.9, 0.46, 0.42], set()   # 브라우저 첫 시점
     if stream:
         serve(stream[0], int(stream[1]), latest, web_keys)
         if cam is not None: cam.set_local_pose(sapien.Pose(cam_state[:3], fly_quat(*cam_state[3:])))
