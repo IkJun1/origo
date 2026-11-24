@@ -1,6 +1,6 @@
 """자연 채우기와 세계 보기(A96·A97). 기준은 돌리기 전에 적었다(재현 비트 동일, 장부 A):
 - `World(nature=True)`는 원점 청크에 나무(줄기·수관, 움직이지 않음)·죽은 가지·송진·돌·큰 바위를 둔다. 나무 ≥ 20, 돌 ≥ 100.
-  야영지(반경 15 m) 안에는 자연물이 없다. 만든 뒤 깨어 있는 몸체가 없다. 같은 시드 두 세계는 상태 해시가 같고, 다른 시드는 다르다.
+  야영지(반경 15 m) 안에는 자연물이 없다. 만든 뒤 깨어 있는 몸체는 산 동물뿐이다(동물은 늘 깨어 있다, A98). 같은 시드 두 세계는 상태 해시가 같고, 다른 시드는 다르다.
 - 상세 창을 옆 청크로 옮기면 그 청크가 채워지고, 돌아오면 원점 청크는 다시 채우지 않고 얼렸던 것을 되살린다(물체 수 그대로).
 - 저장 → 복원 → 계속이 비트 동일하다(자연 상태 포함). 장부 닫힘.
 - 지도: 64 px × 8 = 512 × 512 RGB, 상세 창 칸 테두리가 노랑이다.
@@ -15,8 +15,8 @@ def test_nature_fills_origin_chunk_deterministically():
     a, b, c = World(seed=0, threads=2, nature=True), World(seed=0, threads=2, nature=True), World(seed=1, threads=2, nature=True)
     n = a.nature.counts[(0, 0)]; assert n['tree'] >= 20 and n['stone'] >= 100, n
     assert a.state_hash() == b.state_hash() and a.state_hash() != c.state_hash()
-    assert not [x for x in a.core.active_ids() if x in a.body_obj]
-    X = a.core.poses64(np.array([o['body'] for o in a.objects.values()], np.uint32))[:, :2]
+    assert not [x for x in a.core.active_ids() if x in a.body_obj and x not in a.animal_bodies()]
+    X = a.core.poses64(np.array([o['body'] for k, o in a.objects.items() if k not in a.animals.a], np.uint32))[:, :2]   # 동물은 돌아다닌다
     assert np.hypot(X[:, 0], X[:, 1]).min() > 15.0
     a.ledger.check_closed()
 
@@ -81,4 +81,29 @@ def test_streams_carve_channels_and_flow():
     w = World(seed=0, threads=2, nature=True); w.move_detail((0, 1)); assert w.water.springs
     for _ in range(6000): w.control_tick()
     assert (w.water.surf.h > 1e-3).sum() > 30
+    w.ledger.check_closed(); w.water.check()
+
+
+def test_mountains_lakes_animals_and_clay():
+    """산맥·호수·동물·강가 점토(A98). 기준은 돌리기 전에 적었다:
+    - 자연 세계의 큰 규모 높이는 원점 2 km 안이 실험 세계와 같고(산맥이 0), 최고 500 m 넘는 산이 있다. 실험 세계 높이는 그대로다(최고 100 m 밑).
+    - 호수 청크로 창을 옮기면 물이 차고(> 0) 그 물이 창 가장자리 칸에 닿지 않는다.
+    - 창을 열어 간 청크 가운데 사슴이 있는 청크가 있고, 물길이 지나는 청크에는 강가 점토가 있다.
+    - 창을 옮기면 창 밖 산 동물은 얼고, 돌아오면 같은 수가 살아서 되살아난다(시점 따라가기처럼 창 밖 깨어 있는 물체도 얼린다). 장부·물 닫힘."""
+    from wsim.w_world.chunks import elevation, SIZE, HALF
+    from wsim.w_world.nature import lake_chunks
+    z1, z0 = elevation(0, True), elevation(0); c = (np.arange(64) - HALF) * SIZE; X, Y = np.meshgrid(c, c)
+    near = np.hypot(X, Y) < 2000; assert np.array_equal(z1[near], z0[near]) and z1.max() > 500 and z0.max() < 100
+    w = World(seed=0, threads=2, nature=True); alive0 = sum(st['alive'] for st in w.animals.a.values())
+    L = lake_chunks(0); lake = min(L, key=lambda ij: abs(ij[0]) + abs(ij[1]))
+    w.move_detail(lake, freeze_awake=True); s = w.water.surf; assert s.mass() > 0 and not (s.h[0].any() or s.h[-1].any() or s.h[:, 0].any() or s.h[:, -1].any())
+    assert sum(1 for o, st in w.animals.a.items() if w.objects[o]['body'] is None) >= alive0
+    seen = {}
+    for c in [(0, 1), (1, 1), (-1, 0), (1, 0), (0, -1), (2, 1), (-1, 1), (1, -1)]:
+        for _ in range(400): w.control_tick()
+        w.move_detail(c, freeze_awake=True); seen[c] = w.nature.counts[c]
+    assert any(n['deer'] > 0 for n in seen.values()), seen
+    assert any(n['clay'] > 0 for n in seen.values()), seen
+    for _ in range(400): w.control_tick()
+    w.move_detail((0, 0), freeze_awake=True); assert sum(1 for o, st in w.animals.a.items() if st['alive'] and w.objects[o]['body'] is not None) >= alive0
     w.ledger.check_closed(); w.water.check()

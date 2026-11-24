@@ -31,8 +31,14 @@ def beta_T(T, lo, op, hi):
     return np.where((T > lo) & (T < hi), x * y ** a, 0.0)
 
 
-def elevation(seed):
-    """청크 가운데 높이(m): 큰 규모 잡음 몇 겹, 원점 청크 0(지금 야영지 지형과 잇는다). 반경 1 km 안은 줄여 평평하게."""
+from functools import lru_cache
+
+
+@lru_cache(maxsize=8)
+def elevation(seed, relief=False):
+    """청크 가운데 높이(m): 큰 규모 잡음 몇 겹, 원점 청크 0(지금 야영지 지형과 잇는다). 반경 1 km 안은 줄여 평평하게.
+    relief(자연 세계, A98): 원점 2 km 밖에 산맥을 더한다(격자 값 잡음의 능선 네 겹 × 산맥 띠 잡음, 최고 약 1 km, 2~3.5 km에서 0 → 1로 커진다).
+    캐시한 배열이라 고치지 않는다(읽기만)."""
     rng = np.random.default_rng([seed, 73])
     c = (np.arange(N) - HALF) * SIZE; X, Y = np.meshgrid(c, c)            # 행 = y
     z = np.zeros_like(X)
@@ -40,6 +46,18 @@ def elevation(seed):
         k = rng.uniform(0.8, 1.25, 2); ph = rng.uniform(0, 2 * np.pi, 3)
         z += A * np.sin(X / (L * k[0]) + ph[0]) * np.cos(Y / (L * k[1]) + ph[1]) + 0.5 * A * np.sin((X + Y) / L + ph[2])
     z -= z[HALF, HALF]; z *= np.clip(np.hypot(X, Y) / 1000.0, 0, 1) ** 2
+    if relief:
+        r2 = np.random.default_rng([seed, 74])
+        def vnoise(L):                                                       # 격자 값 잡음(간격 L m, smoothstep 보간): 방향이 없는 무늬
+            n = int(np.ceil(N * SIZE / L)) + 3; G = r2.uniform(0, 1, (n, n)); off = r2.uniform(0, L, 2)
+            u = (X - X.min() + off[0]) / L; v = (Y - Y.min() + off[1]) / L; i = np.floor(u).astype(int); j = np.floor(v).astype(int)
+            fu = u - i; fv = v - j; fu = fu * fu * (3 - 2 * fu); fv = fv * fv * (3 - 2 * fv)
+            return (G[j, i] * (1 - fu) * (1 - fv) + G[j, i + 1] * fu * (1 - fv) + G[j + 1, i] * (1 - fu) * fv + G[j + 1, i + 1] * fu * fv)
+        band = vnoise(3000.0); mask = np.clip((band - 0.45) / 0.25, 0, 1) ** 1.5         # 산맥이 있는 곳
+        M = sum(A * (1 - np.abs(2 * vnoise(L) - 1)) ** 2 for L, A in ((1600.0, 0.55), (800.0, 0.27), (400.0, 0.13), (200.0, 0.05)))   # 능선 잡음 네 겹
+        ramp = np.clip((np.hypot(X, Y) - 2000.0) / 1500.0, 0, 1)
+        z = z + 1100.0 * mask * ramp * M
+    z.setflags(write=False)
     return z
 
 
@@ -63,7 +81,7 @@ class Chunks:
     def __init__(self, world, theta0=0.2):
         m = materials.get('soil'); self.w = world
         self.depth, self.por, self.fc, self.wp, self.Ks = m['bucket_depth'], m['porosity'], m['field_capacity'], m['wilting'], m['Ks']
-        self.A = SIZE * SIZE; self.z = elevation(world.seed)
+        self.A = SIZE * SIZE; self.z = elevation(world.seed, getattr(world, 'relief', False))
         self.S = np.full((N, N), theta0 * self.depth); self.W = np.zeros((N, N)); self.B = np.full((N, N), VEG['B0']); self.Nk = np.full((N, N), m['nitrogen']); self.Hb = np.full((N, N), HERB['H0']); self.Sn = np.zeros((N, N)); self.burning = np.zeros((N, N), bool); self.smolder = np.zeros((N, N), np.int32); self.fires = 0; self.hour_n = 0
         ci, cj = world.detail_chunk; self.home = (cj + HALF, ci + HALF)              # 상세 창 청크(행 = y)
         self.detail = np.zeros((N, N), bool); self.detail[self.home] = True     # 상세 청크(집계 값을 쓰지 않는다)
@@ -177,26 +195,37 @@ class Chunks:
         T = np.concatenate([np.concatenate([a, b, e], -1).reshape(-1, 9), np.concatenate([a, e, d], -1).reshape(-1, 9)])
         q = lambda A: 0.25 * (A[:-1, :-1] + A[:-1, 1:] + A[1:, :-1] + A[1:, 1:])
         veg = np.tile(np.clip(q(self.B) / 0.6, 0, 1).ravel(), 2); sn = np.tile(q(self.Sn).ravel() > 0.002, 2)
+        rock = np.tile(q(self.z).ravel() > 400.0, 2) & ~sn                          # 나무 한계선(350 m) 위 맨 바위(시각)
         lv = np.floor(veg * 3 + 0.5) / 3; out = []
         soil = np.array(materials.get('soil')['color'])
         for v in np.unique(lv):
-            m = (lv == v) & ~sn
+            m = (lv == v) & ~sn & ~rock
             if m.any(): out.append((T[m].astype(np.float32), tuple(np.round(soil * (1 - 0.7 * v) + np.array([0.30, 0.42, 0.20]) * 0.7 * v, 3))))
         if sn.any(): out.append((T[sn].astype(np.float32), (0.93, 0.94, 0.96)))
+        if rock.any(): out.append((T[rock].astype(np.float32), (0.50, 0.48, 0.46)))
         return out
 
-    def map_rgb(self, detail=(), cam=None, px=8):
+    def map_rgb(self, detail=(), cam=None, px=8, streams=None, lakes=()):
         """세계 지도(행 = 북쪽 +y가 위): 높이 음영 + 식생 초록 + 고인 물 파랑 + 눈 흰색 + 불 빨강. detail: 상세·곁 창 청크 (i, j) 목록(노란 테두리),
         cam: 자유 시점 청크(흰 점). uint8 (64 px, 64 px, 3)."""
         z = self.z; gy, gx = np.gradient(z, SIZE); shade = np.clip(0.75 + 2.0 * (-gx - gy), 0.4, 1.1)
         t = (z - z.min()) / max(np.ptp(z), 1e-9)
         base = np.stack([0.55 + 0.25 * t, 0.50 + 0.2 * t, 0.40 + 0.15 * t], -1)
         veg = np.clip(self.B / 0.6, 0, 1)[..., None]; img = base * (1 - 0.6 * veg) + np.array([0.20, 0.45, 0.15]) * 0.6 * veg
+        rock = np.clip((z - 350.0) / 150.0, 0, 1)[..., None]; img = img * (1 - rock) + np.array([0.55, 0.53, 0.50]) * rock
         img = img * shade[..., None]
         wat = np.clip(self.W / 0.01, 0, 1)[..., None]; img = img * (1 - wat) + np.array([0.15, 0.35, 0.75]) * wat
         sn = np.clip(self.Sn / 0.005, 0, 1)[..., None]; img = img * (1 - sn) + np.array([0.95, 0.96, 0.98]) * sn
         img[self.burning] = [0.9, 0.15, 0.05]
         img = np.repeat(np.repeat(np.clip(img, 0, 1), px, 0), px, 1)
+        for st in streams or []:                                             # 물길(A96): 집수가 클수록 굵게
+            P = st['P'] / SIZE * px + (HALF + 0.5) * px; r = 0 if st['acc'] < 150 else 1
+            for a, b in zip(P[:-1], P[1:]):
+                for t in np.linspace(0, 1, 6):
+                    c, rr = (a + (b - a) * t).astype(int)
+                    if 0 <= rr < N * px and 0 <= c < N * px: img[max(rr - r, 0):rr + r + 1, max(c - r, 0):c + r + 1] = [0.15, 0.35, 0.80]
+        for (i, j) in lakes:                                                 # 웅덩이 청크(호수)
+            r, c = (j + HALF) * px, (i + HALF) * px; img[r + 1:r + px - 1, c + 1:c + px - 1] = [0.15, 0.35, 0.80]
         for (i, j) in detail:
             r, c = (j + HALF) * px, (i + HALF) * px
             if 0 <= r < N * px and 0 <= c < N * px:

@@ -15,6 +15,8 @@ from ..m_matter import materials
 from ..i_interface import body_spec as bs
 
 SPECIES = {'hare': dict(half=(0.11, 0.05, 0.05), vmax=6.0, walk=0.5, flee_r=0.8, home_r=1.5, store=2e5, graze_W=30.0)}
+SPECIES['hare_wild'] = dict(SPECIES['hare'], flee_r=6.0, home_r=12.0)          # 자연 세계(A98): 사람이 6 m 안이면 달아난다(EXP07 토끼는 0.8 m)
+SPECIES['deer'] = dict(half=(0.5, 0.12, 0.16), vmax=13.0, walk=1.2, flee_r=25.0, home_r=25.0, store=2e7, graze_W=300.0)   # 약 80 kg(살 밀도 상자), 어림
 TAU, A_MAX = 0.15, 15.0
 MU_SLIDE = 0.55                 # 몸 상자와 땅의 미끄럼 마찰(Jolt 기하 평균 어림)
 SKIN = 2e-3                     # 이보다 얕은 끝은 가죽을 뚫지 못한다(둔기로 본다)

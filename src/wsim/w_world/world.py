@@ -104,8 +104,8 @@ class World:
         self.core = _core.World(DT, threads, max_bodies)
         self.core.set_params(bs.DRIVE)
         from .nature import stream_segments
-        self.streams = stream_segments(seed) if nature else None
-        xs, H0 = terrain.generate(seed, center=self.origin, streams=self.streams)
+        self.relief = bool(nature); self.streams = stream_segments(seed) if nature else None   # 자연 세계: 산맥(A98)과 물길(A96)
+        xs, H0 = terrain.generate(seed, center=self.origin, streams=self.streams, relief=self.relief)
         if heights is not None: H0 = np.asarray(heights, np.float32).reshape(H0.shape)
         soil = materials.get('soil')
         self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*self.origin, 0.0]), np.array([1, 0, 0, 0], np.float32),
@@ -490,7 +490,7 @@ class World:
         return np.concatenate([self.terrain_tris] + [sd['tris'] for c, sd in sorted(self.side.items())]) if self.side else self.terrain_tris
 
     def _terrain_body(self, org):
-        xs, H0 = terrain.generate(self.seed, center=org, streams=self.streams); soil_m = materials.get('soil')
+        xs, H0 = terrain.generate(self.seed, center=org, streams=self.streams, relief=self.relief); soil_m = materials.get('soil')
         b = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*org, 0.0]), np.array([1, 0, 0, 0], np.float32),
                                ka.STATIC, ka.L_STATIC, soil_m['friction'], 0.0, soil_m['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
         T, H = terrain_truth(self.core, b, xs, org); return b, T, H
@@ -503,6 +503,11 @@ class World:
             b = self.core.add_body(sp['kind'], np.asarray(sp['p'], np.float32), r['pose'][:3], r['pose'][3:7].astype(np.float32), sp['motion'], sp['layer'], sp['friction'], sp['restitution'], sp['rolling'],
                                    sp['mass'], np.asarray(sp['inertia'], np.float32), sp['allow_sleep'], sp['linear_cast'], o, False)
             self.core.set_rev(b, sp['rev']); self.objects[o]['body'] = b; self.body_obj[b] = o; self._index(o); self.changed.add(b)
+            if o in self.animals.a and self.animals.a[o]['alive']: self.core.set_upright(b, True)   # 산 동물은 서 있는 몸(기울기 잠금)
+
+    def animal_bodies(self):
+        """산 동물의 몸체(늘 깨어 있다)."""
+        return {self.objects[o]['body'] for o, st in self.animals.a.items() if st['alive'] and self.objects[o]['body'] is not None}
 
     def side_waters(self):
         """곁 창들의 물 모듈(보관 청크 꼴, A84·A94)."""
@@ -513,7 +518,7 @@ class World:
         from ..f_fluids.water import Water
         org = np.array([128.0 * chunk[0], 128.0 * chunk[1]]); home = (chunk[1] + CH, chunk[0] + CH)
         b, T, H = self._terrain_body(org)
-        B0 = float(self.chunks.B[home])
+        B0, Hb0 = float(self.chunks.B[home]), float(self.chunks.Hb[home])
         if home not in self.dormant:                                            # 집계 값으로 1 m 격자를 채운다(보관 이름의 계정으로)
             wat = Water(self, H=H, origin=org); L = self.ledger
             for obj, attr, acc in zip((wat.surf, wat.soil, wat.soil), ('ACCOUNT', 'ACCOUNT', 'N_ACCOUNT'), self._dormant_names(home)):
@@ -522,7 +527,7 @@ class World:
             wat.soil.S[:] = 0.0; wat.soil.N[:] = 0.0; wat.soil.dormant = True
             self.chunks.to_detail(self, ij=home, wat=wat); self.dormant[home] = dict(water=wat, H=H, origin=org)
         self.side[tuple(chunk)] = dict(body=b, H=H, tris=T, origin=org, home=home)
-        self._thaw_inside(org); self.plants.thawed(); self.nature.populate(chunk, B0); self.scene_reset = True
+        self._thaw_inside(org); self.plants.thawed(); self.nature.populate(chunk, B0, Hb0); self.scene_reset = True
 
     def _drop_side(self, chunk):
         """곁 창을 거둔다: 안의 물체가 모두 잠들었고 개체가 없을 때만. 물체는 얼리고, 흙·물 격자는 보관(식물·용기·샘) 또는 집계로."""
@@ -547,20 +552,21 @@ class World:
             if not [x for x in self.core.active_ids() if x in self.body_obj]: return
         raise RuntimeError('fast_forward: woken bodies did not settle')
 
-    def move_detail(self, chunk):
+    def move_detail(self, chunk, freeze_awake=False):
         """상세 창을 다른 청크로 옮긴다(청크 스트리밍, A76). 개체가 없고 물체가 모두 잠들었을 때만(빨리감기와 같은 조건).
         앞 청크: 흙·질소·고인 물을 집계로(A74), 공기 격자의 기체는 바깥 계정으로, 새 창 밖의 물체는 몸체를 지우고 기록으로 얼린다.
         새 청크: 지형 높이장·흙·물·공기 격자를 그 청크에 만들고(A75) 집계 값으로 채운다. 얼려 둔 물체 가운데 새 창 안의 것을 되살린다.
-        shortcut: 개체가 걸어서 청크 경계를 넘는 동안의 옮기기(몸통 높이의 지형 추종, 창 여럿)는 아직 없다. 렌더 프로세스는 전체 장면을 다시 받아야 한다."""
+        shortcut: 개체가 걸어서 청크 경계를 넘는 동안의 옮기기(몸통 높이의 지형 추종, 창 여럿)는 아직 없다. 렌더 프로세스는 전체 장면을 다시 받아야 한다.
+        freeze_awake: 창 밖에서 깨어 있는 물체도 그 자세로 얼린다(속도를 잃는다: 개체 없는 세계에서 시점을 따라갈 때, A97·A98)."""
         new_o = np.array([128.0 * chunk[0], 128.0 * chunk[1]]); hf = terrain.HALF
         sides = [sd['origin'] for c, sd in self.side.items() if tuple(c) != tuple(chunk)]
         def covered(p): return np.abs(np.asarray(p[:2]) - new_o).max() < hf or any(self.in_window(p, o) for o in sides)
         for a in self.agents:                                                # 개체는 모두 새 창이나 곁 창 안이어야 한다(A79·A84)
             x = self.core.poses64(np.array([a['torso']], np.uint32))[0]
             if not covered(x): raise RuntimeError('move_detail: an agent is outside the new window')
-        held = {int(self.core.gripped(k, h)) for k in range(len(self.agents)) for h in (0, 1)}
+        held = {int(self.core.gripped(k, h)) for k in range(len(self.agents)) for h in (0, 1)}; beasts = self.animal_bodies()
         for b in self.core.active_ids():
-            if b in self.body_obj or b in held:
+            if (b in self.body_obj or b in held) and b not in beasts and not (freeze_awake and b not in held):   # 산 동물은 늘 깨어 있다: 창 밖이면 얼린다(아래)
                 x = self.core.poses64(np.array([b], np.uint32))[0]
                 if not covered(x): raise RuntimeError('move_detail: an awake body is outside the new window')
         if self.clock.tick % PERIODS['control']: raise RuntimeError('move_detail only at control tick boundary')
@@ -583,10 +589,10 @@ class World:
             r = self.objects[o]
             if r['body'] is None: continue
             X = self.core.poses64(np.array([r['body']], np.uint32))[0]
-            if inside(X) or self.core.is_active(r['body']) or any(self.in_window(X, o_) for o_ in sides): continue
+            if inside(X) or (self.core.is_active(r['body']) and r['body'] not in beasts and not freeze_awake) or any(self.in_window(X, o_) for o_ in sides): continue
             self.freeze_object(o)
         self.core.remove_body(self.terrain_body)
-        xs, H0 = terrain.generate(self.seed, center=self.origin, streams=self.streams); soil_m = materials.get('soil')
+        xs, H0 = terrain.generate(self.seed, center=self.origin, streams=self.streams, relief=self.relief); soil_m = materials.get('soil')
         self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*self.origin, 0.0]), np.array([1, 0, 0, 0], np.float32),
                                                ka.STATIC, ka.L_STATIC, soil_m['friction'], 0.0, soil_m['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
         self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs, self.origin)
@@ -595,7 +601,7 @@ class World:
         for sp in self.air.f:
             kg = float(self.air.f[sp].sum())
             if kg > 0: L.transfer(ext, self.air.account(sp), kg)
-        new_home = (self.detail_chunk[1] + CH, self.detail_chunk[0] + CH); B0 = float(self.chunks.B[new_home])   # 자연 채우기(A96)는 집계 생체량을 읽는다(상세로 바꾸면 0)
+        new_home = (self.detail_chunk[1] + CH, self.detail_chunk[0] + CH); B0, Hb0 = float(self.chunks.B[new_home]), float(self.chunks.Hb[new_home])   # 자연 채우기(A96)는 집계 생체량을 읽는다(상세로 바꾸면 0)
         if new_home in self.dormant:                                            # 보관한 청크로 돌아왔다: 그 격자를 그대로 되살린다
             d = self.dormant.pop(new_home); self.water = d['water']; self._rename_water(self.water, None); self.chunks.home = new_home
         else:
@@ -604,7 +610,7 @@ class World:
             self.chunks.home = new_home; self.chunks.to_detail(self)
         self._set_weather(self.clock.tick // PERIODS['aggregate'] * PERIODS['aggregate'])
         self._thaw_inside(self.origin)                                       # 새 창 안의 얼린 물체를 되살린다
-        self.plants.thawed(); self.nature.populate(self.detail_chunk, B0)
+        self.plants.thawed(); self.nature.populate(self.detail_chunk, B0, Hb0)
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check(); self._check_dormant()
         self.__dict__.pop('_torso_ids', None); self.scene_reset = True              # 렌더·관찰자는 전체 장면을 다시 받는다
 
@@ -786,7 +792,7 @@ class World:
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
         w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds')); w.nature.load(py.get('nature'))
         from .nature import stream_segments
-        w.streams = stream_segments(w.seed) if w.nature.enabled else None
+        w.relief = w.nature.enabled; w.streams = stream_segments(w.seed) if w.nature.enabled else None   # Chunks(w)는 아래에서 relief를 읽는다
         from .chunks import Chunks
         w.chunks = Chunks(w); w.chunks.load(py['chunks']); w.frozen = dict(py.get('frozen', {}))
         for ij, d in py.get('dormant', {}).items():                       # 보관 청크: 같은 계정 이름으로 물 모듈을 다시 만든다

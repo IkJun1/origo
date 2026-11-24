@@ -157,19 +157,20 @@ class Runner:
                 self.w.poke(b, J, np.asarray(m[3], float))
 
     def follow_camera(self):
-        """개체가 없는 세계: 상세 창이 자유 시점의 청크로 간다(A97). 깨어 있는 몸체가 있으면 잠들 때까지 다음 제어 틱에 다시 해 본다."""
+        """개체가 없는 세계: 상세 창이 자유 시점의 청크로 간다(A97). 창 밖에서 움직이던 물체는 그 자세로 언다(속도를 잃는다)."""
         w = self.w
         if self.cam_chunk is None or w.agents or tuple(self.cam_chunk) == tuple(w.detail_chunk): return
         from .chunks import HALF as CH
         if not all(0 <= c + CH < 2 * CH for c in self.cam_chunk): return
-        if any(b in w.body_obj for b in w.core.active_ids()) or w.clock.tick % 5: return
-        try: w.move_detail(self.cam_chunk)
+        if w.clock.tick % 5: return
+        try: w.move_detail(self.cam_chunk, freeze_awake=True)                   # 창 밖에서 움직이던 물체(동물이 건드린 돌 등)는 그 자세로 언다
         except RuntimeError: pass                                         # 옮길 수 없는 때(깨어 있는 물체 등): 다음에 다시
 
     def send_map(self):
         """관찰자에 세계 지도 PNG(모의 10초마다)."""
         import cv2
-        w = self.w; img = w.chunks.map_rgb(detail=[w.detail_chunk, *w.side], cam=self.cam_chunk)
+        from .nature import lake_chunks
+        w = self.w; img = w.chunks.map_rgb(detail=[w.detail_chunk, *w.side], cam=self.cam_chunk, streams=w.streams, lakes=lake_chunks(w.seed) if w.nature.enabled else ())
         self.oconn.send(('map', cv2.imencode('.png', cv2.cvtColor(img, cv2.COLOR_RGB2BGR))[1].tobytes()))
 
     def restore(self, blob):

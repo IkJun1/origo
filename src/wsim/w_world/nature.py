@@ -11,6 +11,7 @@ import numpy as np
 from .terrain import CAMP_R
 
 TREES_MAX = 120
+TREELINE = 350.0        # m: 이 높이 위로 나무가 드물어진다(산맥, A98)
 A_MIN = 30              # 물길이 되는 집수(위쪽 청크 수)
 Q_UNIT = 0.17           # kg/s: 청크 하나의 평균 유출(한 해 비 약 1,000 mm의 1/3, 128 m 청크)
 GRASS = (0.33, 0.45, 0.20)
@@ -26,22 +27,39 @@ def field(seed, k, X, Y, L):
     return np.clip(0.5 + f / 3.0, 0.0, 1.0)
 
 
-def stream_segments(seed):
-    """8 km 큰 규모 높이의 흐름 방향(청크 8방향 가장 가파른 아래)으로 집수를 세어, 집수 ≥ A_MIN인 청크에서 아래 청크 가운데까지 꺾은선 물길.
-    폭 hw = 1 + 0.12 √집수 m(반폭), 깊이 D = 0.4 + 0.03 √집수 m, 굽이(양 끝 0, 진폭 ≤ 10 m). 같은 시드 → 같은 물길."""
-    from .chunks import elevation, down, N, HALF as CH
-    from .terrain import coarse
-    z = elevation(seed); t = down(z).ravel(); acc = np.ones(N * N)
+from functools import lru_cache
+
+
+@lru_cache(maxsize=4)
+def drainage(seed, relief=True):
+    """8 km 큰 규모 높이, 흐름 방향(평탄 번호, −1 웅덩이, −2 세계 밖), 집수(위쪽 청크 수, 자기 포함)."""
+    from .chunks import elevation, down, N
+    z = elevation(seed, relief); t = down(z).ravel(); acc = np.ones(N * N)
     for k in np.argsort(-z.ravel(), kind='stable'):
         if t[k] >= 0: acc[t[k]] += acc[k]
+    return z, t, acc
+
+
+def lake_chunks(seed, relief=True):
+    """호수가 되는 웅덩이 청크 (i, j)(흐름의 끝, 집수 ≥ 3)."""
+    from .chunks import N, HALF as CH
+    _, t, acc = drainage(seed, relief); return [(int(k % N) - CH, int(k // N) - CH) for k in np.nonzero((t == -1) & (acc >= 3))[0]]
+
+
+def stream_segments(seed, relief=True):
+    """8 km 큰 규모 높이의 흐름 방향(청크 8방향 가장 가파른 아래)으로 집수를 세어, 집수 ≥ A_MIN인 청크에서 아래 청크 가운데까지 꺾은선 물길.
+    폭 hw = 1 + 0.2 √집수 m(반폭: 집수 400이면 강폭 약 10 m), 깊이 D = 0.4 + 0.04 √집수 m, 굽이(양 끝 0, 진폭 ≤ 10 m). 같은 시드 → 같은 물길."""
+    from .chunks import N, HALF as CH
+    from .terrain import coarse
+    z, t, acc = drainage(seed, relief)
     rng = np.random.default_rng([seed, 93]); out = []
     for k in np.nonzero((acc >= A_MIN) & (t >= 0))[0]:
         j, i = divmod(int(k), N); jt, it = divmod(int(t[k]), N)
         p0 = np.array([(i - CH) * SIZE, (j - CH) * SIZE]); p1 = np.array([(it - CH) * SIZE, (jt - CH) * SIZE])
         d = p1 - p0; L = np.linalg.norm(d); nrm = np.array([-d[1], d[0]]) / L; amp = min(10.0, 0.08 * L) * rng.uniform(0.5, 1.0); ph = rng.uniform(0, 2 * np.pi)
         u = np.linspace(0, 1, 33); P = p0 + u[:, None] * d + nrm * (amp * np.sin(np.pi * u) * np.sin(2 * np.pi * u + ph))[:, None]
-        z0, z1 = coarse(seed, np.array([p0[0]]), np.array([p0[1]]))[0], coarse(seed, np.array([p1[0]]), np.array([p1[1]]))[0]
-        out.append(dict(P=P, z0=float(z0), z1=float(min(z1, z0)), hw=1.0 + 0.12 * np.sqrt(acc[k]), D=0.4 + 0.03 * np.sqrt(acc[k]), acc=float(acc[k]), src=int(k), dst=int(t[k])))
+        z0, z1 = coarse(seed, np.array([p0[0]]), np.array([p0[1]]), relief)[0], coarse(seed, np.array([p1[0]]), np.array([p1[1]]), relief)[0]
+        out.append(dict(P=P, z0=float(z0), z1=float(min(z1, z0)), hw=1.0 + 0.2 * np.sqrt(acc[k]), D=0.4 + 0.04 * np.sqrt(acc[k]), acc=float(acc[k]), src=int(k), dst=int(t[k])))
     return out
 
 
@@ -50,19 +68,20 @@ class Nature:
         self.w = world; self.enabled = False; self.done = set(); self.counts = {}
 
     def enable(self):
-        self.enabled = True; self.populate(self.w.detail_chunk, float(self.w.chunks.B[self.w.chunks.home]))
+        c = self.w.chunks; self.enabled = True; self.populate(self.w.detail_chunk, float(c.B[c.home]), float(c.Hb[c.home]))
 
     def grass(self, xs, ys):
         """풀 덮임 0~1(세계 좌표 배열): 습기 잡음."""
         return field(self.w.seed, 3, xs, ys, 60.0)
 
-    def populate(self, chunk, B=0.3):
-        """청크 (i, j)에 자연물을 둔다(처음 한 번). B: 그 청크 집계 생체량(kg/m²)."""
+    def populate(self, chunk, B=0.3, Hb=0.002):
+        """청크 (i, j)에 자연물을 둔다(처음 한 번). B: 그 청크 집계 생체량(kg/m²), Hb: 집계 초식 동물(kg/m²)."""
         chunk = (int(chunk[0]), int(chunk[1]))
         if not self.enabled or chunk in self.done: return
         self.done.add(chunk); w = self.w; seed = w.seed
         rng = np.random.default_rng([seed, 91, chunk[0] + 10000, chunk[1] + 10000])
-        org = np.array([SIZE * chunk[0], SIZE * chunk[1]]); n = dict(tree=0, stick=0, resin=0, stone=0, boulder=0, flint=0, ochre=0)
+        org = np.array([SIZE * chunk[0], SIZE * chunk[1]]); n = dict(tree=0, stick=0, resin=0, stone=0, boulder=0, flint=0, ochre=0, bark=0, grass=0, seed=0, clay=0, hare=0, deer=0, lake=0)
+        zc = float(w.ground(*org))
         segs = [s for s in (w.streams or []) if np.abs(s['P'] - org).max(1).min() < 80]
         def free(x, y):
             if chunk == (0, 0) and np.hypot(x, y) < CAMP_R + 3.0 or not (abs(x - org[0]) < 62 and abs(y - org[1]) < 62): return False
@@ -78,7 +97,9 @@ class Nature:
         for (x, y), ok in zip(P, keep):
             if not ok or not free(x, y) or wet(x, y) or any(np.hypot(x - a, y - b) < 2.0 for a, b, _ in trees): continue
             if len(trees) >= TREES_MAX: break
-            r = rng.uniform(0.08, 0.22); Ht = rng.uniform(3.0, 8.0); g = w.ground(x, y)
+            g = w.ground(x, y)
+            if rng.uniform() > np.clip((TREELINE - g) / 150.0, 0.0, 1.0): continue              # 높은 곳은 나무가 드물다(나무 한계선)
+            r = rng.uniform(0.08, 0.22); Ht = rng.uniform(3.0, 8.0)
             ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
             V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7, np.full(8, Ht + 0.3)]])
             w.add_object('wood', 'hull', V, [x, y, g - 0.3], static=True, grain=[0, 0, 1])
@@ -100,7 +121,10 @@ class Nature:
             if rng.uniform() < 0.15:
                 t = rng.uniform(0, 2 * np.pi); x, y = a + (rr + 0.08) * np.cos(t), b + (rr + 0.08) * np.sin(t); s = rng.uniform(0.008, 0.015)
                 if free(x, y) and not wet(x, y): lay('resin', 'box', [s, s * 0.8, s * 0.5], x, y, s * 0.5); n['resin'] += 1
-        rocky = float(field(seed, 2, org[0], org[1], 400.0))
+            if rng.uniform() < 0.2:                                                          # 벗겨진 껍질(끈 재료)
+                t = rng.uniform(0, 2 * np.pi); d = rr + rng.uniform(0.3, 1.0); x, y = a + d * np.cos(t), b + d * np.sin(t)
+                if clear(x, y, 0.2): lay('bark', 'box', [rng.uniform(0.08, 0.18), 0.025, 0.003], x, y, 0.003); n['bark'] += 1
+        rocky = min(1.0, float(field(seed, 2, org[0], org[1], 400.0)) + max(0.0, zc) / 300.0)
         for _ in range(int(150 + 250 * rocky)):
             x, y = org + rng.uniform(-62, 62, 2)
             if not clear(x, y): continue
@@ -124,8 +148,46 @@ class Nature:
                 if not clear(x, y): continue
                 s = rng.uniform(0.015, 0.03); pts = rng.normal(0, s, (16, 3)) * [1, 0.8, 0.6]
                 lay('ochre', 'hull', pts, x, y, -pts[:, 2].min()); n['ochre'] += 1
-        if chunk == tuple(w.detail_chunk): self._springs(chunk, org, segs)
+        for _ in range(int(rng.integers(10, 26))):                                          # 마른 풀 다발(불쏘시개·꼰 끈)
+            x, y = org + rng.uniform(-62, 62, 2)
+            if clear(x, y) and self.grass(np.array([x]), np.array([y]))[0] > 0.5: lay('grass', 'box', [rng.uniform(0.08, 0.15), 0.025, 0.02], x, y, 0.02); n['grass'] += 1
+        from ..g_ecology.plants import seed_points
+        from ..m_matter import materials
+        sh = materials.get('seed')['plant']['seed_half']
+        for _ in range(int(rng.integers(8, 21)) if zc < TREELINE else 0):                    # 야생 콩 씨앗: 봄에 싹 터 자라 여문다(G02)
+            x, y = org + rng.uniform(-62, 62, 2)
+            if clear(x, y) and self.grass(np.array([x]), np.array([y]))[0] > 0.4:
+                w.add_object('seed', 'hull', seed_points(sh), [x, y, w.ground(x, y) + sh[2] + 0.002], active=False); n['seed'] += 1
+        for s in segs:                                                                      # 강가 점토
+            for k in rng.choice(len(s['P']), size=min(3, len(s['P'])), replace=False):
+                p = s['P'][k]; q = s['P'][min(k + 1, len(s['P']) - 1)] - s['P'][max(k - 1, 0)]; nn = np.array([-q[1], q[0]]) / (np.linalg.norm(q) + 1e-9)
+                x, y = p + nn * (s['hw'] + 1.5) * rng.choice([-1, 1])
+                if abs(x - org[0]) < 60 and abs(y - org[1]) < 60 and not (chunk == (0, 0) and np.hypot(x, y) < CAMP_R + 3):
+                    w.clay.add([x, y, w.ground(x, y) + 0.0005], R=0.04, H=0.05); n['clay'] += 1
+        kg = Hb * SIZE * SIZE                                                               # 집계 초식 동물을 개체로(토끼 2.3 kg, 사슴 약 80 kg)
+        for sp, share, m1, cap, key in (('hare_wild', 0.2, 2.3, 8, 'hare'), ('deer', 0.8, 80.0, 3, 'deer')):
+            if zc > TREELINE + 100: continue
+            r_home = 2 * (12.0 if sp == 'hare_wild' else 25.0)
+            for _ in range(min(cap, int(kg * share / m1 + rng.uniform()))):
+                for _try in range(20):
+                    x, y = org + rng.uniform(-(62 - r_home), 62 - r_home, 2)
+                    if clear(x, y, 1.0): w.animals.add(sp, [x, y, w.ground(x, y)], yaw=rng.uniform(0, 2 * np.pi)); n[key] += 1; break
+        if chunk == tuple(w.detail_chunk): self._springs(chunk, org, segs); n['lake'] = self._lake(chunk, org)
         self.counts[chunk] = n
+
+    def _lake(self, chunk, org):
+        """웅덩이 청크(큰 규모 흐름의 끝, 집수 ≥ 3)면 가운데에서 이어진 낮은 칸을 수면 = 가운데 땅 + 최대 min(2.5, 0.8 + 0.08 √집수) m까지 채운다
+        (창 가장자리에 닿으면 수면을 낮춘다, 첫 창만). 채운 kg."""
+        from scipy import ndimage
+        from .chunks import N, HALF as CH
+        w = self.w; _, t, acc = drainage(w.seed, True); me = (chunk[1] + CH) * N + (chunk[0] + CH)
+        if t[me] != -1 or acc[me] < 3: return 0.0
+        s = w.water.surf; g0 = w.ground(*org); j, i = s.ij(org[0], org[1])
+        for level in g0 + np.linspace(min(2.5, 0.8 + 0.08 * np.sqrt(acc[me])), 0.2, 12):   # 창 가장자리에 닿지 않는 가장 높은 수면(열린 경계로 빠지지 않게)
+            lab, _ = ndimage.label(s.z < level); m = (lab == lab[j, i]) & (lab[j, i] > 0)
+            if m.any() and not (m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any()):
+                before = s.mass(); w.water.fill(level, mask=m); return s.mass() - before
+        return 0.0
 
     def _springs(self, chunk, org, segs):
         """물길 샘(첫 창만): 위 청크에서 들어오는 물길은 창 안으로 들어서는 첫 점에 그 집수 × Q_UNIT, 이 청크에서 시작하는 물길은 가운데에
