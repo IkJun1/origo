@@ -100,6 +100,8 @@ MATERIALS['resin'] = dict(density=1070.0, friction=0.6, restitution=0.1, rolling
                           adhesive=dict(kind='melt', T_soft=343.15, soft_yield=1e4, tau=1e6),
                           source='송진(소나무 수지) 덩이(S06 접착, A95): 밀도 1.07 g/cm³, k 0.15 W/mK, c 1.8 kJ/kgK. 70 °C 위에서 무르고(연화점 60~80 °C) 무른 송진의 항복 응력 10 kPa, '
                                  '굳은 이음의 전단 강도 1 MPa(송진·밀랍 접착제 겹침 전단 0.5~2 MPa 어림). 모두 어림·미검증. 타지 않는다(shortcut: 송진은 잘 탄다)')
+MATERIALS['foliage'] = dict(density=80.0, friction=0.8, restitution=0.05, rolling=0.2, color=(0.22, 0.38, 0.16), youngs=1e6, poisson=0.3, k=0.1, c=2000.0, emissivity=0.95,
+                            source='나무 수관(잎·잔가지 덩이, A96 자연 채우기): 겉보기 밀도 80 kg/m³(잎 덩이 어림). 단단한 볼록 덩이로 둔다(타지 않는다: shortcut). 모두 어림·미검증')
 MATERIALS['bark'] = dict(MATERIALS['wood'], density=450.0, color=(0.42, 0.33, 0.24), tensile_strength=1.5e7, youngs=2e9, cut_strength=3e6, cut_energy=6e6,
                          source='나무껍질(속껍질 끈·불쏘시개, M01·S05): 밀도 0.45 g/cm³, 인장 강도 약 15 MPa(속껍질 섬유). 연소 값은 나무를 따른다(어림·미검증)')
 MATERIALS['grass'] = dict(MATERIALS['wood'], density=150.0, color=(0.70, 0.65, 0.40), youngs=5e8, cut_strength=1e6, cut_energy=1e6, tensile_strength=8e6,

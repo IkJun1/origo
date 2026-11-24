@@ -48,14 +48,14 @@ class _Dummy:
 
 
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), _core_world=None):
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), nature=False, _core_world=None):
         """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역).
         heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로). climate: 날씨 생성기 인자(sky.CLIMATE를 덮어씀).
-        detail_chunk: 상세 창(128 m)을 둘 청크 (i, j). 가운데 = (128 i, 128 j)(A75)."""
+        detail_chunk: 상세 창(128 m)을 둘 청크 (i, j). 가운데 = (128 i, 128 j)(A75). nature: 상세 창이 처음 여는 청크에 자연물을 둔다(A96)."""
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
         self.detail_chunk = tuple(int(c) for c in detail_chunk); self.origin = np.array([128.0 * self.detail_chunk[0], 128.0 * self.detail_chunk[1]])
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
-        self.posture = np.zeros(0, int); self.torso_shape = []; self.squatting = False; self.frozen = {}; self.dormant = {}; self.side = {}   # 얼린 물체, 보관 청크, 곁 창(A76·A83·A84)   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
+        self.posture = np.zeros(0, int); self.gaze = np.zeros(0); self.torso_shape = []; self.squatting = False; self.frozen = {}; self.dormant = {}; self.side = {}   # 얼린 물체, 보관 청크, 곁 창(A76·A83·A84)   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
         self.objects = {}            # 물체 id -> dict(body, kind, material)
         self.body_obj = {}
         self.agents = []             # 개체마다 몸체 id dict
@@ -86,7 +86,8 @@ class World:
         from ..f_fluids.ice import IceSheet
         self.food = Food(self); self.phase = Phase(self); self.wear = Wear(self); self.dig = Dig(self); self.ice = IceSheet(self)
         from ..s_solids.bond import Bonds
-        self.bonds = Bonds(self)
+        from .nature import Nature
+        self.bonds = Bonds(self); self.nature = Nature(self)
         from ..t_thermal.heat import Heat
         from ..c_chem.fire import Fire
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
@@ -102,7 +103,9 @@ class World:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
         self.core.set_params(bs.DRIVE)
-        xs, H0 = terrain.generate(seed, center=self.origin)
+        from .nature import stream_segments
+        self.streams = stream_segments(seed) if nature else None
+        xs, H0 = terrain.generate(seed, center=self.origin, streams=self.streams)
         if heights is not None: H0 = np.asarray(heights, np.float32).reshape(H0.shape)
         soil = materials.get('soil')
         self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*self.origin, 0.0]), np.array([1, 0, 0, 0], np.float32),
@@ -116,6 +119,7 @@ class World:
         from .chunks import Chunks
         self.chunks = Chunks(self)                                    # 8 km 집계 청크(A73)
         self._set_weather(0)
+        if nature: self.nature.enable()
 
     # ---- 한 시간 과정(날씨·해·식물, 6.3·6.4절): 상세와 빨리감기가 같은 함수를 부른다 ----
     def hour_wx(self, tick):
@@ -486,7 +490,7 @@ class World:
         return np.concatenate([self.terrain_tris] + [sd['tris'] for c, sd in sorted(self.side.items())]) if self.side else self.terrain_tris
 
     def _terrain_body(self, org):
-        xs, H0 = terrain.generate(self.seed, center=org); soil_m = materials.get('soil')
+        xs, H0 = terrain.generate(self.seed, center=org, streams=self.streams); soil_m = materials.get('soil')
         b = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*org, 0.0]), np.array([1, 0, 0, 0], np.float32),
                                ka.STATIC, ka.L_STATIC, soil_m['friction'], 0.0, soil_m['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
         T, H = terrain_truth(self.core, b, xs, org); return b, T, H
@@ -509,6 +513,7 @@ class World:
         from ..f_fluids.water import Water
         org = np.array([128.0 * chunk[0], 128.0 * chunk[1]]); home = (chunk[1] + CH, chunk[0] + CH)
         b, T, H = self._terrain_body(org)
+        B0 = float(self.chunks.B[home])
         if home not in self.dormant:                                            # 집계 값으로 1 m 격자를 채운다(보관 이름의 계정으로)
             wat = Water(self, H=H, origin=org); L = self.ledger
             for obj, attr, acc in zip((wat.surf, wat.soil, wat.soil), ('ACCOUNT', 'ACCOUNT', 'N_ACCOUNT'), self._dormant_names(home)):
@@ -517,7 +522,7 @@ class World:
             wat.soil.S[:] = 0.0; wat.soil.N[:] = 0.0; wat.soil.dormant = True
             self.chunks.to_detail(self, ij=home, wat=wat); self.dormant[home] = dict(water=wat, H=H, origin=org)
         self.side[tuple(chunk)] = dict(body=b, H=H, tris=T, origin=org, home=home)
-        self._thaw_inside(org); self.plants.thawed(); self.scene_reset = True
+        self._thaw_inside(org); self.plants.thawed(); self.nature.populate(chunk, B0); self.scene_reset = True
 
     def _drop_side(self, chunk):
         """곁 창을 거둔다: 안의 물체가 모두 잠들었고 개체가 없을 때만. 물체는 얼리고, 흙·물 격자는 보관(식물·용기·샘) 또는 집계로."""
@@ -581,7 +586,7 @@ class World:
             if inside(X) or self.core.is_active(r['body']) or any(self.in_window(X, o_) for o_ in sides): continue
             self.freeze_object(o)
         self.core.remove_body(self.terrain_body)
-        xs, H0 = terrain.generate(self.seed, center=self.origin); soil_m = materials.get('soil')
+        xs, H0 = terrain.generate(self.seed, center=self.origin, streams=self.streams); soil_m = materials.get('soil')
         self.terrain_body = self.core.add_body(ka.HF, np.concatenate([[terrain.N, xs[1] - xs[0]], H0.ravel()]).astype(np.float32), np.array([*self.origin, 0.0]), np.array([1, 0, 0, 0], np.float32),
                                                ka.STATIC, ka.L_STATIC, soil_m['friction'], 0.0, soil_m['rolling'], 0.0, np.zeros(9, np.float32), False, False, -1, False)
         self.terrain_tris, self.H = terrain_truth(self.core, self.terrain_body, xs, self.origin)
@@ -590,7 +595,7 @@ class World:
         for sp in self.air.f:
             kg = float(self.air.f[sp].sum())
             if kg > 0: L.transfer(ext, self.air.account(sp), kg)
-        new_home = (self.detail_chunk[1] + CH, self.detail_chunk[0] + CH)
+        new_home = (self.detail_chunk[1] + CH, self.detail_chunk[0] + CH); B0 = float(self.chunks.B[new_home])   # 자연 채우기(A96)는 집계 생체량을 읽는다(상세로 바꾸면 0)
         if new_home in self.dormant:                                            # 보관한 청크로 돌아왔다: 그 격자를 그대로 되살린다
             d = self.dormant.pop(new_home); self.water = d['water']; self._rename_water(self.water, None); self.chunks.home = new_home
         else:
@@ -599,7 +604,7 @@ class World:
             self.chunks.home = new_home; self.chunks.to_detail(self)
         self._set_weather(self.clock.tick // PERIODS['aggregate'] * PERIODS['aggregate'])
         self._thaw_inside(self.origin)                                       # 새 창 안의 얼린 물체를 되살린다
-        self.plants.thawed()
+        self.plants.thawed(); self.nature.populate(self.detail_chunk, B0)
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check(); self._check_dormant()
         self.__dict__.pop('_torso_ids', None); self.scene_reset = True              # 렌더·관찰자는 전체 장면을 다시 받는다
 
@@ -760,7 +765,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -779,7 +784,9 @@ class World:
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
-        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds'))
+        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds')); w.nature.load(py.get('nature'))
+        from .nature import stream_segments
+        w.streams = stream_segments(w.seed) if w.nature.enabled else None
         from .chunks import Chunks
         w.chunks = Chunks(w); w.chunks.load(py['chunks']); w.frozen = dict(py.get('frozen', {}))
         for ij, d in py.get('dormant', {}).items():                       # 보관 청크: 같은 계정 이름으로 물 모듈을 다시 만든다

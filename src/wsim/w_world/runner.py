@@ -33,7 +33,8 @@ def package(w):
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
-    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick))
+    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick),
+                **(dict(terrain_bins=w.nature.terrain_bins(w.all_terrain_tris(), materials.get('soil')['color']), far=w.chunks.far_mesh(), sky=True) if w.nature.enabled else {}))
 
 
 class Timers(dict):
@@ -61,7 +62,7 @@ class Runner:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
             p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); self.procs.append(p); self.rconn = a
             a.send(self.package())
-        self.oconn = None; self.paused = False; self.speed = None; self.saved = None
+        self.oconn = None; self.paused = False; self.speed = None; self.saved = None; self.cam_chunk = None; self.map_tick = -1
         if observer:
             a, b = self.ctx.Pipe(); from ..i_interface import observer as O
             p = self.ctx.Process(target=O.main, args=(self.bus.args(), b), kwargs=observer, daemon=True); p.start(); self.procs.append(p); self.oconn = a
@@ -88,7 +89,8 @@ class Runner:
         w = self.w; conns = [c for c in (self.rconn if self.render else None, self.oconn) if c is not None]
         self.gone |= w.removed
         if getattr(w, 'scene_reset', False):                     # 창을 옮겼다(A79): 전체 장면
-            w.scene_reset = False; pkg = self.package()
+            w.scene_reset = False; pkg = self.package(); self.first_frame = True      # 새 창의 잠든·움직이지 않는 몸체 자세도 다음 프레임에 쓴다
+            self.ids = np.array(w.core.ids(), np.uint32)
             for c in conns: c.send(('reset', pkg))
             return
         msgs = []
@@ -146,12 +148,29 @@ class Runner:
             elif m[0] == 'save': self.saved = self.w.save()
             elif m[0] == 'restore' and self.saved is not None:
                 self.restore(self.saved)
+            elif m[0] == 'cam': self.cam_chunk = (int(np.floor((m[1] + 64.0) / 128.0)), int(np.floor((m[2] + 64.0) / 128.0)))
             elif m[0] == 'poke':
                 b = int(self.ids[np.nonzero((self.ids & 0x7FFFFF) == m[1])[0][0]]) if (self.ids & 0x7FFFFF == m[1]).any() else None
                 if b is None: continue
                 J = np.asarray(m[2], np.float32); n = np.linalg.norm(J)
                 if n > POKE_N_S: J *= POKE_N_S / n
                 self.w.poke(b, J, np.asarray(m[3], float))
+
+    def follow_camera(self):
+        """개체가 없는 세계: 상세 창이 자유 시점의 청크로 간다(A97). 깨어 있는 몸체가 있으면 잠들 때까지 다음 제어 틱에 다시 해 본다."""
+        w = self.w
+        if self.cam_chunk is None or w.agents or tuple(self.cam_chunk) == tuple(w.detail_chunk): return
+        from .chunks import HALF as CH
+        if not all(0 <= c + CH < 2 * CH for c in self.cam_chunk): return
+        if any(b in w.body_obj for b in w.core.active_ids()) or w.clock.tick % 5: return
+        try: w.move_detail(self.cam_chunk)
+        except RuntimeError: pass                                         # 옮길 수 없는 때(깨어 있는 물체 등): 다음에 다시
+
+    def send_map(self):
+        """관찰자에 세계 지도 PNG(모의 10초마다)."""
+        import cv2
+        w = self.w; img = w.chunks.map_rgb(detail=[w.detail_chunk, *w.side], cam=self.cam_chunk)
+        self.oconn.send(('map', cv2.imencode('.png', cv2.cvtColor(img, cv2.COLOR_RGB2BGR))[1].tobytes()))
 
     def restore(self, blob):
         """세계를 스냅숏으로 바꾸고 렌더·관찰자에 전체 장면을 다시 보낸다(5절 복원 절차 7)."""
@@ -169,6 +188,9 @@ class Runner:
 
     def control_tick(self):
         self.observer_commands()
+        if self.oconn is not None:
+            self.follow_camera()
+            if self.w.clock.tick // 5000 != self.map_tick: self.map_tick = self.w.clock.tick // 5000; self.send_map()
         w = self.w; k = w.clock.tick; n = len(w.agents)
         t = time.perf_counter()
         # 1) 감각 묶음 S_k를 보낸다(B가 있으면). 청각은 앞 제어 틱 작업의 블록(소리 프로세스가 한 틱 동안 합성한다)
@@ -183,7 +205,7 @@ class Runner:
             self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)
-        rows = np.stack([contract.zero_row()] * n); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
+        rows = np.stack([contract.zero_row()] * n) if n else np.zeros((0, len(contract.zero_row())), np.float32); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
         if self.b_procs and len(self.queue) > self.delay_ctl:
             q, kk = self.queue.pop(0); self._wait_b(q)
             C = self.bus.cmd[q % RING].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]

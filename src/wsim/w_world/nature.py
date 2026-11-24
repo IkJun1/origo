@@ -1,0 +1,156 @@
+"""자연 채우기(W01·G02·M01 자원 분포, 위임 결정 A96): 상세 창이 처음 여는 청크에 시드로 정한 자연물을 둔다. `World(nature=True)`일 때만.
+- 나무: 숲 잡음(세계 좌표, 수백 m 규모) × 청크 식생 생체량(집계 B, 0.3 kg/m²가 보통)으로 밀도를 정한다(최대 120그루/청크). 줄기는 움직이지 않는
+  나무 8각 기둥(지름 16~44 cm, 높이 3~8 m, 땅에 30 cm 박힘), 수관은 그 위의 잎 덩이(재료 foliage, 볼록 껍질). 나무 둘레 2 m 안에 다른 나무가 없다.
+- 땅의 물체(잠든 채 만든다): 나무 밑 죽은 가지(나무 막대 0~2개), 송진 덩이(나무의 15%), 돌(화강암·현무암·사암 자갈 2~15 cm, 돌밭 잡음에 따라
+  150~400개), 큰 바위(움직이지 않는 0.4~1.2 m, 5~15개), 부싯돌 덩이(부싯돌 잡음이 높은 청크에 10~30개), 황토 덩이(드물게).
+- 풀: 1 m 칸마다 풀 덮임 0~1(습기 잡음 × 생체량). 시각 프록시(REQUIREMENTS 5절 '풀의 세부')로 땅 색에만 쓴다.
+- 같은 시드·청크 → 같은 자연물(청크마다 rng 씨앗 = (시드, 91, i, j)). 한 번 채운 청크는 다시 채우지 않는다(떠나면 얼리고 돌아오면 되살린다).
+shortcut: 원점 청크 야영지(반경 15 m)에는 두지 않는다. 나무는 베거나 쓰러뜨릴 수 없다(움직이지 않는 몸체). 수관은 단단한 덩이다(던진 돌이 튄다).
+나무 수·풀은 그 뒤 자라거나 줄지 않는다(집계 생체량과 따로). 강·호수는 여기서 만들지 않는다."""
+import numpy as np
+from .terrain import CAMP_R
+
+TREES_MAX = 120
+A_MIN = 30              # 물길이 되는 집수(위쪽 청크 수)
+Q_UNIT = 0.17           # kg/s: 청크 하나의 평균 유출(한 해 비 약 1,000 mm의 1/3, 128 m 청크)
+GRASS = (0.33, 0.45, 0.20)
+SIZE = 128.0
+
+
+def field(seed, k, X, Y, L):
+    """[0, 1] 매끈한 잡음(사인 겹, 규모 L m). 세계 좌표 함수라 청크 경계에서 잇는다."""
+    rng = np.random.default_rng([seed, 97, k]); f = np.zeros_like(np.asarray(X, float))
+    for s in (1.0, 0.43, 0.19):
+        a, b = rng.uniform(0.7, 1.3, 2); p = rng.uniform(0, 2 * np.pi, 3)
+        f = f + s * (np.sin(X / (L * s * a) + p[0]) * np.cos(Y / (L * s * b) + p[1]) + 0.5 * np.sin((X - Y) / (L * s) + p[2]))
+    return np.clip(0.5 + f / 3.0, 0.0, 1.0)
+
+
+def stream_segments(seed):
+    """8 km 큰 규모 높이의 흐름 방향(청크 8방향 가장 가파른 아래)으로 집수를 세어, 집수 ≥ A_MIN인 청크에서 아래 청크 가운데까지 꺾은선 물길.
+    폭 hw = 1 + 0.12 √집수 m(반폭), 깊이 D = 0.4 + 0.03 √집수 m, 굽이(양 끝 0, 진폭 ≤ 10 m). 같은 시드 → 같은 물길."""
+    from .chunks import elevation, down, N, HALF as CH
+    from .terrain import coarse
+    z = elevation(seed); t = down(z).ravel(); acc = np.ones(N * N)
+    for k in np.argsort(-z.ravel(), kind='stable'):
+        if t[k] >= 0: acc[t[k]] += acc[k]
+    rng = np.random.default_rng([seed, 93]); out = []
+    for k in np.nonzero((acc >= A_MIN) & (t >= 0))[0]:
+        j, i = divmod(int(k), N); jt, it = divmod(int(t[k]), N)
+        p0 = np.array([(i - CH) * SIZE, (j - CH) * SIZE]); p1 = np.array([(it - CH) * SIZE, (jt - CH) * SIZE])
+        d = p1 - p0; L = np.linalg.norm(d); nrm = np.array([-d[1], d[0]]) / L; amp = min(10.0, 0.08 * L) * rng.uniform(0.5, 1.0); ph = rng.uniform(0, 2 * np.pi)
+        u = np.linspace(0, 1, 33); P = p0 + u[:, None] * d + nrm * (amp * np.sin(np.pi * u) * np.sin(2 * np.pi * u + ph))[:, None]
+        z0, z1 = coarse(seed, np.array([p0[0]]), np.array([p0[1]]))[0], coarse(seed, np.array([p1[0]]), np.array([p1[1]]))[0]
+        out.append(dict(P=P, z0=float(z0), z1=float(min(z1, z0)), hw=1.0 + 0.12 * np.sqrt(acc[k]), D=0.4 + 0.03 * np.sqrt(acc[k]), acc=float(acc[k]), src=int(k), dst=int(t[k])))
+    return out
+
+
+class Nature:
+    def __init__(self, world):
+        self.w = world; self.enabled = False; self.done = set(); self.counts = {}
+
+    def enable(self):
+        self.enabled = True; self.populate(self.w.detail_chunk, float(self.w.chunks.B[self.w.chunks.home]))
+
+    def grass(self, xs, ys):
+        """풀 덮임 0~1(세계 좌표 배열): 습기 잡음."""
+        return field(self.w.seed, 3, xs, ys, 60.0)
+
+    def populate(self, chunk, B=0.3):
+        """청크 (i, j)에 자연물을 둔다(처음 한 번). B: 그 청크 집계 생체량(kg/m²)."""
+        chunk = (int(chunk[0]), int(chunk[1]))
+        if not self.enabled or chunk in self.done: return
+        self.done.add(chunk); w = self.w; seed = w.seed
+        rng = np.random.default_rng([seed, 91, chunk[0] + 10000, chunk[1] + 10000])
+        org = np.array([SIZE * chunk[0], SIZE * chunk[1]]); n = dict(tree=0, stick=0, resin=0, stone=0, boulder=0, flint=0, ochre=0)
+        segs = [s for s in (w.streams or []) if np.abs(s['P'] - org).max(1).min() < 80]
+        def free(x, y):
+            if chunk == (0, 0) and np.hypot(x, y) < CAMP_R + 3.0 or not (abs(x - org[0]) < 62 and abs(y - org[1]) < 62): return False
+            return all(np.hypot(*(s['P'] - [x, y]).T).min() > s['hw'] + 2.0 + 10.0 / 32 for s in segs)   # 물길 둑 밖(꺾은선 표본 간격 여유)
+        def wet(x, y):
+            s = w.water.surf if w.in_window((x, y)) else None
+            if s is None: return False
+            j, i = s.ij(x, y); return s.h[j, i] > 1e-3
+        # 나무
+        P = org + rng.uniform(-62, 62, (TREES_MAX * 3, 2)); forest = field(seed, 1, P[:, 0], P[:, 1], 180.0)
+        dens = np.clip(B / 0.3, 0.0, 2.0) * forest ** 2; keep = rng.uniform(0, 1, len(P)) < dens * (TREES_MAX / len(P)) * 3
+        trees = []
+        for (x, y), ok in zip(P, keep):
+            if not ok or not free(x, y) or wet(x, y) or any(np.hypot(x - a, y - b) < 2.0 for a, b, _ in trees): continue
+            if len(trees) >= TREES_MAX: break
+            r = rng.uniform(0.08, 0.22); Ht = rng.uniform(3.0, 8.0); g = w.ground(x, y)
+            ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
+            V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7, np.full(8, Ht + 0.3)]])
+            w.add_object('wood', 'hull', V, [x, y, g - 0.3], static=True, grain=[0, 0, 1])
+            Rc, hc = rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0
+            u = rng.normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True); C = u * [Rc, Rc, hc]
+            w.add_object('foliage', 'hull', C, [x, y, g + Ht], static=True)          # 줄기 끝이 수관 가운데
+            trees.append((x, y, r)); n['tree'] += 1
+        def lay(mat, kind, size, x, y, h):
+            """땅에 놓인 채 잠든 물체(바닥이 땅 높이 + 2 mm)."""
+            yaw = rng.uniform(0, 2 * np.pi); q = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+            return w.add_object(mat, kind, size, [x, y, w.ground(x, y) + h + 0.002], q=q, active=False)
+        def clear(x, y, d=0.3):
+            return free(x, y) and not wet(x, y) and all(np.hypot(x - a, y - b) > rr + d for a, b, rr in trees)
+        for a, b, rr in trees:
+            for _ in range(rng.integers(0, 3)):
+                t = rng.uniform(0, 2 * np.pi); d = rr + rng.uniform(0.6, 2.5); x, y = a + d * np.cos(t), b + d * np.sin(t)
+                L, rad = rng.uniform(0.25, 0.75), rng.uniform(0.012, 0.035)
+                if clear(x, y, 0.8): lay('wood', 'box', [L, rad, rad], x, y, rad); n['stick'] += 1
+            if rng.uniform() < 0.15:
+                t = rng.uniform(0, 2 * np.pi); x, y = a + (rr + 0.08) * np.cos(t), b + (rr + 0.08) * np.sin(t); s = rng.uniform(0.008, 0.015)
+                if free(x, y) and not wet(x, y): lay('resin', 'box', [s, s * 0.8, s * 0.5], x, y, s * 0.5); n['resin'] += 1
+        rocky = float(field(seed, 2, org[0], org[1], 400.0))
+        for _ in range(int(150 + 250 * rocky)):
+            x, y = org + rng.uniform(-62, 62, 2)
+            if not clear(x, y): continue
+            s = rng.uniform(0.01, 0.075) ** 1.0; mat = ('granite', 'basalt', 'sandstone')[int(rng.integers(0, 3))]
+            pts = rng.normal(0, s, (16, 3)) * [1, rng.uniform(0.6, 1), rng.uniform(0.4, 0.8)]
+            lay(mat, 'hull', pts, x, y, -pts[:, 2].min()); n['stone'] += 1
+        for _ in range(int(rng.integers(5, 16))):
+            x, y = org + rng.uniform(-60, 60, 2)
+            if not clear(x, y, 1.0): continue
+            s = rng.uniform(0.2, 0.6); pts = rng.normal(0, s, (20, 3)) * [1, rng.uniform(0.6, 1), rng.uniform(0.4, 0.7)]
+            w.add_object('granite', 'hull', pts, [x, y, w.ground(x, y) - pts[:, 2].min() * 0.4], static=True); n['boulder'] += 1
+        if field(seed, 4, org[0], org[1], 300.0) > 0.6:
+            for _ in range(int(rng.integers(10, 31))):
+                x, y = org + rng.uniform(-62, 62, 2)
+                if not clear(x, y): continue
+                s = rng.uniform(0.015, 0.04); pts = rng.normal(0, s, (16, 3)) * [1, 0.8, 0.6]
+                lay('flint', 'hull', pts, x, y, -pts[:, 2].min()); n['flint'] += 1
+        if rng.uniform() < 0.3:
+            for _ in range(int(rng.integers(1, 5))):
+                x, y = org + rng.uniform(-62, 62, 2)
+                if not clear(x, y): continue
+                s = rng.uniform(0.015, 0.03); pts = rng.normal(0, s, (16, 3)) * [1, 0.8, 0.6]
+                lay('ochre', 'hull', pts, x, y, -pts[:, 2].min()); n['ochre'] += 1
+        if chunk == tuple(w.detail_chunk): self._springs(chunk, org, segs)
+        self.counts[chunk] = n
+
+    def _springs(self, chunk, org, segs):
+        """물길 샘(첫 창만): 위 청크에서 들어오는 물길은 창 안으로 들어서는 첫 점에 그 집수 × Q_UNIT, 이 청크에서 시작하는 물길은 가운데에
+        (이 청크 집수 − 들어오는 물길 집수) × Q_UNIT(작은 지류와 이 청크 몫)."""
+        from .chunks import N, HALF as CH
+        w = self.w; me = (chunk[1] + CH) * N + (chunk[0] + CH); inflow = 0.0
+        for s in segs:
+            if s['dst'] == me:
+                inside = np.nonzero(np.abs(s['P'] - org).max(1) < 62.0)[0]
+                if len(inside): x, y = s['P'][inside[0]]; w.water.add_spring(x, y, s['acc'] * Q_UNIT); inflow += s['acc']
+        out = [s for s in segs if s['src'] == me]
+        if out:
+            q = (out[0]['acc'] - inflow) * Q_UNIT
+            if q > 0: w.water.add_spring(org[0], org[1], q)
+        self.springs = getattr(self, 'springs', 0) + 1
+
+    def terrain_bins(self, tris, soil, levels=5):
+        """지형 삼각형을 풀 덮임(시각 프록시)으로 색 단계에 나눈다: [(삼각형, 색)]."""
+        T = np.asarray(tris, np.float32).reshape(-1, 9); c = (T[:, 0:2] + T[:, 3:5] + T[:, 6:8]) / 3
+        g = np.floor(self.grass(c[:, 0].astype(float), c[:, 1].astype(float)) * (levels - 1) + 0.5) / (levels - 1)
+        out = []
+        for v in np.unique(g):
+            rgb = tuple(np.round(np.asarray(soil) * (1 - 0.8 * v) + np.array(GRASS) * 0.8 * v, 3)); out.append((T[g == v], rgb))
+        return out
+
+    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts))
+    def load(self, st):
+        st = st or {}; self.enabled = st.get('enabled', False); self.done = {tuple(c) for c in st.get('done', [])}; self.counts = dict(st.get('counts', {}))

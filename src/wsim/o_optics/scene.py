@@ -30,7 +30,12 @@ class RenderScene:
         self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([0.3, 0.2, -1], [1, 1, 1], shadow=False)
         if pkg.get('sun') is not None: self.set_sun(pkg['sun'])
         self.mats = {}; self.color = pkg.get('colors', {}); self.mat = self.material(pkg.get('terrain_color', (0.40, 0.33, 0.25)))
-        self.add_static(pkg['terrain'])
+        if pkg.get('terrain_bins'):                                    # 풀 덮임 색 단계(자연 세계, A96 시각 프록시)
+            for t, rgb in pkg['terrain_bins']: self.add_static(np.asarray(t, np.float32), self.material(rgb))
+        else: self.add_static(pkg['terrain'])
+        for t, rgb in pkg.get('far') or []: self.add_static(np.asarray(t, np.float32), self.material(rgb))   # 먼 경치(집계 청크 높이, 2 m 아래)
+        self.sky = None
+        if pkg.get('sky'): self.sky = self._sky_dome(); self.set_sun(pkg['sun']) if pkg.get('sun') is not None else None
         self.tris = {}; self.mesh_rev = np.full(n_slots, -1, np.int64)
         self.known = np.zeros(n_slots, bool); self.free_ = np.zeros(n_slots, bool); self.tile_of = {}   # slot -> 타일 열쇠
         self.ent = {}; self.asleep = np.zeros(n_slots, bool)
@@ -69,6 +74,15 @@ class RenderScene:
         else: return False
         return True
 
+    def _sky_dome(self, R=5000.0, n=24):
+        """하늘(관찰자의 먼 시야): 안쪽을 보는 반구, 스스로 빛나는 색(해 조명 세기에 따라 set_sun이 바꾼다)."""
+        th = np.linspace(0, np.pi / 2, n // 2 + 1); ph = np.linspace(0, 2 * np.pi, n + 1)
+        P = np.array([[[R * np.cos(t) * np.cos(p), R * np.cos(t) * np.sin(p), R * np.sin(t) - 200.0] for p in ph] for t in th])
+        a, b, c, d = P[:-1, :-1], P[:-1, 1:], P[1:, :-1], P[1:, 1:]
+        T = np.concatenate([np.concatenate([a, e, b], -1).reshape(-1, 9) for e in [d]] + [np.concatenate([a, c, d], -1).reshape(-1, 9)]).astype(np.float32)
+        self.sky_mat = self.sapien.render.RenderMaterial(emission=[0.55, 0.7, 0.9, 1.0], base_color=[0, 0, 0, 1])
+        return self.add_static(T, self.sky_mat)
+
     def set_sun(self, L):
         """해 조명(O03, Sky.light): 해 쪽 방향 dir의 반대로 비추는 평행광(세기 sun)과 하늘 주변광(sky). 해가 지면 평행광 0."""
         d = -np.asarray(L['dir'], float) if L['sun'] > 0 else np.array([0.0, 0.0, -1.0]); d /= np.linalg.norm(d)
@@ -76,6 +90,8 @@ class RenderScene:
         a = a / sn if sn > 1e-9 else np.array([0, 0, 1.0])
         self.sun.set_local_pose(self.sapien.Pose([0, 0, 0], [np.cos(ang / 2), *(np.sin(ang / 2) * a)]))
         self.sun.set_color([L['sun']] * 3); self.scene.set_ambient_light([L['sky']] * 3); self.light = dict(L)
+        if getattr(self, 'sky', None) is not None:
+            k = float(np.clip(L['sky'] / 0.33, 0.05, 1.2)); self.sky_mat.set_emission([0.55 * k, 0.70 * k, 0.92 * k, 1.0])
 
     def set_water(self, tris):
         """지표수 수면(물 모듈이 보낸 세계 좌표 삼각형). 없으면 지운다."""

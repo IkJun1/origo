@@ -43,6 +43,20 @@ def elevation(seed):
     return z
 
 
+def down(z):
+    """청크마다 물이 흐를 가장 낮은 이웃(8방향, 높이 차/거리 최대, 평탄 번호 j·N + i). 없으면 −1. 세계 끝 밖은 −2(그쪽이 낮다고 본다: 열린 경계)."""
+    best = np.zeros((N, N)); tgt = np.full((N, N), -1, np.int64)
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            if not (di or dj): continue
+            d = SIZE * np.hypot(di, dj); jj = np.arange(N)[:, None] + dj; ii = np.arange(N)[None, :] + di
+            inside = (jj >= 0) & (jj < N) & (ii >= 0) & (ii < N)
+            zn = np.where(inside, z[np.clip(jj, 0, N - 1), np.clip(ii, 0, N - 1)], z - 1.0)      # 밖은 1 m 낮다
+            s = (z - zn) / d; take = s > best; best = np.where(take, s, best)
+            tgt = np.where(take, np.where(inside, np.clip(jj, 0, N - 1) * N + np.clip(ii, 0, N - 1), -2), tgt)
+    return tgt
+
+
 class Chunks:
     SOIL, SURF, VEGA, NIT, HERBA = ('chunk', 'soil'), ('chunk', 'surface'), ('chunk', 'veg'), ('chunk', 'N'), ('chunk', 'herb')
 
@@ -64,17 +78,7 @@ class Chunks:
     def kg(self, depth): return float(np.sum(np.where(self.detail, 0.0, depth))) * self.A * RHO
 
     def _down(self):
-        """청크마다 물이 흐를 가장 낮은 이웃(8방향, 높이 차/거리 최대). 없으면 −1. 세계 끝 밖은 −2(그쪽이 낮다고 본다: 열린 경계)."""
-        z = self.z; best = np.zeros((N, N)); tgt = np.full((N, N), -1, np.int64)
-        for dj in (-1, 0, 1):
-            for di in (-1, 0, 1):
-                if not (di or dj): continue
-                d = SIZE * np.hypot(di, dj); jj = np.arange(N)[:, None] + dj; ii = np.arange(N)[None, :] + di
-                inside = (jj >= 0) & (jj < N) & (ii >= 0) & (ii < N)
-                zn = np.where(inside, z[np.clip(jj, 0, N - 1), np.clip(ii, 0, N - 1)], z - 1.0)      # 밖은 1 m 낮다
-                s = (z - zn) / d; take = s > best; best = np.where(take, s, best)
-                tgt = np.where(take, np.where(inside, np.clip(jj, 0, N - 1) * N + np.clip(ii, 0, N - 1), -2), tgt)
-        self.tgt = tgt
+        self.tgt = down(self.z)
 
     def mass(self):
         m = ~self.detail; a = self.A
@@ -165,6 +169,42 @@ class Chunks:
         if ev.any(): L.transfer(self.SOIL, atm, kgm(ev)); S -= ev
         if ew.any(): L.transfer(self.SURF, atm, kgm(ew)); W -= ew
         self.S, self.W, self.B, self.Nk = np.maximum(S, 0.0), np.maximum(W, 0.0), np.maximum(B, 0.0), np.maximum(Nk, 0.0)
+
+    def far_mesh(self, drop=2.0):
+        """먼 경치(시각): 청크 가운데 높이의 64 × 64 격자를 drop만큼 내려(상세 지형이 덮는다) 식생·눈 색 단계로: [(삼각형, 색)]."""
+        c = (np.arange(N) - HALF) * SIZE; X, Y = np.meshgrid(c, c); Z = self.z - drop
+        P = np.stack([X, Y, Z], -1); a, b, d, e = P[:-1, :-1], P[:-1, 1:], P[1:, :-1], P[1:, 1:]
+        T = np.concatenate([np.concatenate([a, b, e], -1).reshape(-1, 9), np.concatenate([a, e, d], -1).reshape(-1, 9)])
+        q = lambda A: 0.25 * (A[:-1, :-1] + A[:-1, 1:] + A[1:, :-1] + A[1:, 1:])
+        veg = np.tile(np.clip(q(self.B) / 0.6, 0, 1).ravel(), 2); sn = np.tile(q(self.Sn).ravel() > 0.002, 2)
+        lv = np.floor(veg * 3 + 0.5) / 3; out = []
+        soil = np.array(materials.get('soil')['color'])
+        for v in np.unique(lv):
+            m = (lv == v) & ~sn
+            if m.any(): out.append((T[m].astype(np.float32), tuple(np.round(soil * (1 - 0.7 * v) + np.array([0.30, 0.42, 0.20]) * 0.7 * v, 3))))
+        if sn.any(): out.append((T[sn].astype(np.float32), (0.93, 0.94, 0.96)))
+        return out
+
+    def map_rgb(self, detail=(), cam=None, px=8):
+        """세계 지도(행 = 북쪽 +y가 위): 높이 음영 + 식생 초록 + 고인 물 파랑 + 눈 흰색 + 불 빨강. detail: 상세·곁 창 청크 (i, j) 목록(노란 테두리),
+        cam: 자유 시점 청크(흰 점). uint8 (64 px, 64 px, 3)."""
+        z = self.z; gy, gx = np.gradient(z, SIZE); shade = np.clip(0.75 + 2.0 * (-gx - gy), 0.4, 1.1)
+        t = (z - z.min()) / max(np.ptp(z), 1e-9)
+        base = np.stack([0.55 + 0.25 * t, 0.50 + 0.2 * t, 0.40 + 0.15 * t], -1)
+        veg = np.clip(self.B / 0.6, 0, 1)[..., None]; img = base * (1 - 0.6 * veg) + np.array([0.20, 0.45, 0.15]) * 0.6 * veg
+        img = img * shade[..., None]
+        wat = np.clip(self.W / 0.01, 0, 1)[..., None]; img = img * (1 - wat) + np.array([0.15, 0.35, 0.75]) * wat
+        sn = np.clip(self.Sn / 0.005, 0, 1)[..., None]; img = img * (1 - sn) + np.array([0.95, 0.96, 0.98]) * sn
+        img[self.burning] = [0.9, 0.15, 0.05]
+        img = np.repeat(np.repeat(np.clip(img, 0, 1), px, 0), px, 1)
+        for (i, j) in detail:
+            r, c = (j + HALF) * px, (i + HALF) * px
+            if 0 <= r < N * px and 0 <= c < N * px:
+                img[r, c:c + px] = img[r + px - 1, c:c + px] = img[r:r + px, c] = img[r:r + px, c + px - 1] = [1.0, 0.85, 0.1]
+        if cam is not None:
+            r, c = (cam[1] + HALF) * px + px // 2, (cam[0] + HALF) * px + px // 2
+            if 0 <= r < N * px and 0 <= c < N * px: img[max(r - 2, 0):r + 3, max(c - 2, 0):c + 3] = 1.0
+        return (img[::-1] * 255).astype(np.uint8)
 
     def check(self):
         L = self.w.ledger; ms = self.mass()
