@@ -11,6 +11,8 @@ import numpy as np
 from .terrain import CAMP_R
 
 TREES_MAX = 120
+SAPLINGS = 0.25         # 어린나무 몫(지름 3~8 cm, 높이 1.2~2.5 m: 사람이 휘어 꺾거나 돌날로 자를 수 있다)
+G_TREE = 7000           # 나무 묶음 번호(줄기·수관이 서로 부딪치지 않게)
 TREELINE = 350.0        # m: 이 높이 위로 나무가 드물어진다(산맥, A98)
 A_MIN = 30              # 물길이 되는 집수(위쪽 청크 수)
 Q_UNIT = 0.17           # kg/s: 청크 하나의 평균 유출(한 해 비 약 1,000 mm의 1/3, 128 m 청크)
@@ -65,7 +67,7 @@ def stream_segments(seed, relief=True):
 
 class Nature:
     def __init__(self, world):
-        self.w = world; self.enabled = False; self.done = set(); self.counts = {}
+        self.w = world; self.enabled = False; self.done = set(); self.counts = {}; self.roots = {}; self.log = []
 
     def enable(self):
         c = self.w.chunks; self.enabled = True; self.populate(self.w.detail_chunk, float(c.B[c.home]), float(c.Hb[c.home]))
@@ -99,13 +101,17 @@ class Nature:
             if len(trees) >= TREES_MAX: break
             g = w.ground(x, y)
             if rng.uniform() > np.clip((TREELINE - g) / 150.0, 0.0, 1.0): continue              # 높은 곳은 나무가 드물다(나무 한계선)
-            r = rng.uniform(0.08, 0.22); Ht = rng.uniform(3.0, 8.0)
+            sap = rng.uniform() < SAPLINGS
+            r, Ht = (rng.uniform(0.015, 0.04), rng.uniform(1.2, 2.5)) if sap else (rng.uniform(0.08, 0.22), rng.uniform(3.0, 8.0))
             ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
-            V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7, np.full(8, Ht + 0.3)]])
-            w.add_object('wood', 'hull', V, [x, y, g - 0.3], static=True, grain=[0, 0, 1])
-            Rc, hc = rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0
+            gb = max(w.ground(x + a_, y + b_) for a_, b_ in ring) + 0.002                  # 밑면이 땅에 박히지 않게(뿌리 이음이 땅 접촉과 다투지 않게)
+            lean = np.tan(np.radians(rng.uniform(1.0, 4.0))) * Ht * np.array([np.cos(t_ := rng.uniform(0, 2 * np.pi)), np.sin(t_)])   # 나무는 조금 기운다(잘리면 그쪽으로 쓰러진다)
+            V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7 + lean, np.full(8, Ht)]])
+            tr = w.add_object('wood', 'hull', V, [x, y, gb], grain=[0, 0, 1], active=False)
+            Rc, hc = (rng.uniform(0.3, 0.6), rng.uniform(0.3, 0.6)) if sap else (rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0)
             u = rng.normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True); C = u * [Rc, Rc, hc]
-            w.add_object('foliage', 'hull', C, [x, y, g + Ht], static=True)          # 줄기 끝이 수관 가운데
+            cr = w.add_object('foliage', 'hull', C, [x + lean[0], y + lean[1], gb + Ht], active=False)          # 줄기 끝이 수관 가운데
+            self.root(tr, cr, np.array([x, y, gb]), r)
             trees.append((x, y, r)); n['tree'] += 1
         def lay(mat, kind, size, x, y, h):
             """땅에 놓인 채 잠든 물체(바닥이 땅 높이 + 2 mm)."""
@@ -135,7 +141,7 @@ class Nature:
             x, y = org + rng.uniform(-60, 60, 2)
             if not clear(x, y, 1.0): continue
             s = rng.uniform(0.2, 0.6); pts = rng.normal(0, s, (20, 3)) * [1, rng.uniform(0.6, 1), rng.uniform(0.4, 0.7)]
-            w.add_object('granite', 'hull', pts, [x, y, w.ground(x, y) - pts[:, 2].min() * 0.4], static=True); n['boulder'] += 1
+            lay('granite', 'hull', pts, x, y, -pts[:, 2].min()); n['boulder'] += 1                # 무겁고 잠든 바위(깨고 굴릴 수 있다)
         if field(seed, 4, org[0], org[1], 300.0) > 0.6:
             for _ in range(int(rng.integers(10, 31))):
                 x, y = org + rng.uniform(-62, 62, 2)
@@ -213,6 +219,84 @@ class Nature:
             rgb = tuple(np.round(np.asarray(soil) * (1 - 0.8 * v) + np.array(GRASS) * 0.8 * v, 3)); out.append((T[g == v], rgb))
         return out
 
-    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts))
+    # ---- 뿌리(A100): 줄기는 움직이는 나무 몸체이고 뿌리 자리에서 땅과 고정 이음으로 묶인다 ----
+    def root(self, tr, cr, base, r):
+        """줄기 tr(밑 가운데 base)을 땅에, 수관 cr을 줄기 끝에 묶는다. 뿌리 상한: 당김 = 나무 인장 강도 대신 휨 강도 × 단면(뽑히기),
+        토크 = 휨 강도 × 단면 계수 π r³ / 4(꺾이기). 수관 이음은 수관 무게의 50배·토크 같은 값(바람·사람이 흔들어도 그대로, 줄기와 함께 쓰러진다)."""
+        from ..m_matter import materials
+        w = self.w; fb = materials.get('wood')['bend_strength']
+        self.n_grp = getattr(self, 'n_grp', 0) + 1; g = G_TREE + self.n_grp
+        for o in (tr, cr): w.core.set_bind(w.objects[o]['body'], g)
+        R, x = w.body_frame(tr); m_c = w.ledger[('object', cr)]
+        rec = dict(crown=cr, base_local=R.T @ (np.asarray(base, float) - x), top_local=R.T @ (w.body_frame(cr)[1] - x),
+                   F=float(fb * np.pi * r * r), T=float(fb * np.pi * r ** 3 / 4), Fc=float(50 * m_c * 9.81), g=g, con=None, ccon=None)
+        self.roots[tr] = rec; self._bind(tr)
+
+    def _bind(self, tr):
+        w = self.w; rec = self.roots[tr]; R, x = w.body_frame(tr); tb = w.objects[tr]['body']
+        self.n_con = getattr(self, 'n_con', 0) + 1
+        rec['con'] = w.core.bind(tb, self._terrain_at(x), R @ rec['base_local'] + x, rec['F'], rec['T'], G_TREE + 100000 + self.n_con) if rec['base_local'] is not None else None
+        cr = rec['crown']
+        if cr is not None and w.objects[cr]['body'] is not None:
+            self.n_con += 1; rec['ccon'] = w.core.bind(tb, w.objects[cr]['body'], R @ rec['top_local'] + x, rec['Fc'], rec['Fc'] * 2.0, G_TREE + 100000 + self.n_con)
+
+    def _terrain_at(self, x):
+        w = self.w
+        if w.in_window(x): return w.terrain_body
+        for sd in w.side.values():
+            if w.in_window(x, sd['origin']): return sd['body']
+        return w.terrain_body
+
+    def release(self, o):
+        """o(줄기·수관)를 지우거나 얼리기 전에 이음을 푼다(구속이 지운 몸체를 가리키지 않게). 기록은 남긴다(되살리면 다시 묶는다)."""
+        w = self.w
+        for tr, rec in self.roots.items():
+            if o in (tr, rec['crown']):
+                for k in ('con', 'ccon'):
+                    if rec[k] is not None: w.core.remove_constraint(rec[k]); rec[k] = None
+                rec['loose'] = True
+
+    def reattach(self):
+        """되살린 나무(얼렸던 것)를 다시 묶는다."""
+        w = self.w
+        for tr, rec in self.roots.items():
+            if rec.get('loose') and w.objects[tr]['body'] is not None and (rec['crown'] is None or w.objects[rec['crown']]['body'] is not None):
+                rec['loose'] = False; self._bind(tr)
+
+    def on_split(self, obj, k):
+        """줄기가 잘렸다(S04): 뿌리는 그 자리(뿌리 점)에 더 가까운 조각이, 수관은 수관 이음 점에 더 가까운 조각이 갖는다.
+        잘린 윗부분은 뿌리 없이 쓰러지고 수관은 그 윗부분과 함께 간다."""
+        w = self.w; rec = self.roots.get(obj)
+        if rec is None: return
+        for key in ('con', 'ccon'):
+            if rec[key] is not None: w.core.remove_constraint(rec[key]); rec[key] = None
+        Ro, xo = w.body_frame(obj)
+        def near(p):                                                       # 세계 점 p에 더 가까운 조각
+            da = np.min(np.linalg.norm(w.mesh_world(obj)[0] - p, axis=1)); db = np.min(np.linalg.norm(w.mesh_world(k)[0] - p, axis=1))
+            return obj if da <= db else k
+        base_w = Ro @ rec['base_local'] + xo if rec['base_local'] is not None else None
+        top_w = Ro @ rec['top_local'] + xo
+        self.roots.pop(obj)
+        holders = {}
+        if base_w is not None: holders.setdefault(near(base_w), {})['base'] = base_w
+        if rec['crown'] is not None: holders.setdefault(near(top_w), {})['top'] = top_w
+        for piece, h in holders.items():
+            Rp, xp = w.body_frame(piece)
+            self.roots[piece] = dict(rec, base_local=Rp.T @ (h['base'] - xp) if 'base' in h else None,
+                                     top_local=Rp.T @ (h['top'] - xp) if 'top' in h else rec['top_local'],
+                                     crown=rec['crown'] if 'top' in h else None, con=None, ccon=None)
+            self._bind(piece)
+        self.log.append((w.clock.tick, 'cut', obj, k))
+
+    def watch(self):
+        """코어가 놓은 뿌리 이음(꺾이거나 뽑힘)을 거둔다."""
+        w = self.w
+        for tr, rec in list(self.roots.items()):
+            if rec['con'] is not None and not w.core.constraint_alive(rec['con']):
+                rec['con'] = None; rec['base_local'] = None; self.log.append((w.clock.tick, 'uprooted', tr))
+
+    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts), roots={k: dict(v) for k, v in self.roots.items()},
+                                 n_grp=getattr(self, 'n_grp', 0), n_con=getattr(self, 'n_con', 0), log=list(self.log))
     def load(self, st):
         st = st or {}; self.enabled = st.get('enabled', False); self.done = {tuple(c) for c in st.get('done', [])}; self.counts = dict(st.get('counts', {}))
+        self.roots = {k: dict(v) for k, v in st.get('roots', {}).items()}; self.n_grp = st.get('n_grp', 0); self.n_con = st.get('n_con', 0); self.log = list(st.get('log', []))

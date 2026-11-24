@@ -113,7 +113,7 @@ def test_live_animals_do_not_dig_and_digging_sends_only_terrain():
     """A99: 산 동물의 미끄러지는 몸(다리 대신)은 땅을 파지 않고 마찰열을 내지 않는다(사슴이 있는 청크 20초: 판 부피 0, 땅 마찰열 0).
     지형을 고치면(파기) 관찰자에 전체 장면 대신 지형만 보낸다(전체 장면은 관찰자를 약 2초 멈췄다)."""
     w = World(seed=0, threads=2, nature=True, detail_chunk=(1, 0))
-    assert any(st['sp'] == 'deer' for st in w.animals.a.values())
+    if not any(st['sp'] == 'deer' for st in w.animals.a.values()): w.animals.add('deer', [140.0, 20.0, w.ground(140.0, 20.0)])   # 시험이 사슴을 둔다(자연 채우기의 난수에 기대지 않게)
     for _ in range(2000): w.control_tick()
     assert w.dig.dug == 0.0
     assert all(w.heat.bodies[o].mean_T() < 300.0 for o in w.animals.a if o in w.heat.bodies)
@@ -129,3 +129,59 @@ def test_live_animals_do_not_dig_and_digging_sends_only_terrain():
         kinds = [m[0] for m in c.m]; assert 'terrain' in kinds and 'reset' not in kinds and not getattr(w, 'scene_reset', False)
     finally:
         r.oconn = None; r.close()
+
+
+def sapling(w, x, y, r=0.025, H=2.0):
+    """평지에 어린나무 하나(자연 채우기와 같은 꼴): 줄기 8각 기둥 + 수관, 뿌리 이음."""
+    ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
+    g = max(w.ground(x + a, y + b) for a, b in ring) + 0.002
+    lean = np.array([np.tan(np.radians(3.0)) * H, 0.0])                       # 3° 기운 나무(자연 채우기는 1~4°)
+    tr = w.add_object('wood', 'hull', np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7 + lean, np.full(8, H)]]), [x, y, g], grain=[0, 0, 1])
+    u = np.random.default_rng(0).normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True)
+    cr = w.add_object('foliage', 'hull', u * [0.4, 0.4, 0.4], [x + lean[0], y, g + H]); w.nature.root(tr, cr, np.array([x, y, g]), r)
+    return tr, cr, g
+
+
+def top_z(w, o): return float(w.mesh_world(o)[0][:, 2].max())
+
+
+def test_trees_stand_fall_when_cut_and_break_when_bent():
+    """A100: 줄기는 움직이는 나무 몸체이고 뿌리 이음으로 서 있다. 기준은 돌리기 전에 적었다:
+    - 어린나무(지름 5 cm, 2 m, 3° 기욺)가 5초 동안 1 mm 넘게 기울지 않는다.
+    - 땅 위 0.3 m에서 잘리면(자르기 모형이 나누는 것과 같은 평면 나누기) 밑동은 그대로(1 cm 안), 윗부분과 수관은 3초 안에 0.5 m 넘게 쓰러진다.
+    - 수관 높이에서 옆으로 미는 힘의 토크가 뿌리 상한(휨 강도 × π r³/4)의 1.3배면 뿌리가 꺾이고, 0.5배면 서 있다.
+    - 저장 → 복원 → 계속이 비트 동일(뿌리 이음 포함). 장부 닫힘."""
+    w = World(seed=0, threads=2)
+    a, ca, ga = sapling(w, 20.0, 5.0); b, cb, gb = sapling(w, 24.0, 5.0); c, cc, gc = sapling(w, 28.0, 5.0)
+    z = {o: top_z(w, o) for o in (a, b, c)}
+    for _ in range(500): w.control_tick()
+    assert all(abs(top_z(w, o) - z[o]) < 1e-3 for o in (a, b, c))
+    blob = w.save()
+    for _ in range(50): w.control_tick()
+    h = w.state_hash(); w2 = World.restore(blob, 2)
+    for _ in range(50): w2.control_tick()
+    assert w2.state_hash() == h
+    pieces = w.split_object(a, np.array([0, 0, 1.0]), ga + 0.3, gap=0.003); assert len(pieces) == 2
+    stump = next(o for o in pieces if w.mesh_world(o)[0][:, 2].min() < ga + 0.05); top = next(o for o in pieces if o != stump)
+    zs = top_z(w, stump); zc = top_z(w, ca)
+    for _ in range(300): w.control_tick()
+    assert abs(top_z(w, stump) - zs) < 0.01 and zc - top_z(w, ca) > 0.5, (top_z(w, stump), zs, zc, top_z(w, ca))
+    T = w.nature.roots[b]['T']; H = 2.0
+    for o, k in ((c, 0.5), (b, 1.3)):                                       # 약한 쪽 먼저, 뿌리가 꺾이면 밀기를 멈춘다(쓰러진 나무가 이웃을 치지 않게)
+        cb_ = w.nature.roots[o]['crown']; body = w.objects[cb_]['body']
+        for _ in range(50):
+            X = w.core.poses64(np.array([body], np.uint32))[0]; w.core.push(body, np.array([k * T / H, 0, 0], np.float32), X[:3]); w.control_tick()
+            if w.nature.roots[o]['con'] is None: break
+    assert w.nature.roots[b]['con'] is None and w.nature.roots[c]['con'] is not None, w.nature.log
+    w.ledger.check_closed()
+
+
+def test_boulders_are_heavy_movable_rocks():
+    """A100: 큰 바위는 잠든 무거운 물체다(움직이지 않는 몸체가 아니다: 깨짐·불·자르기 모형이 다룬다). 세게 밀면 움직인다."""
+    w = World(seed=0, threads=2, nature=True)
+    bo = [o for o, r in w.objects.items() if r['material'] == 'granite' and not r.get('static') and w.ledger[('object', o)] > 50.0]
+    assert len(bo) >= 3 and not any(w.core.is_active(w.objects[o]['body']) for o in bo)
+    o = bo[0]; b = w.objects[o]['body']; m = w.ledger[('object', o)]; x0 = w.core.poses64(np.array([b], np.uint32))[0][:3].copy()
+    for _ in range(100):
+        X = w.core.poses64(np.array([b], np.uint32))[0]; w.core.push(b, np.array([2.0 * m * 9.81, 0, 0], np.float32), X[:3]); w.control_tick()
+    assert np.linalg.norm(w.core.poses64(np.array([b], np.uint32))[0][:3] - x0) > 0.05

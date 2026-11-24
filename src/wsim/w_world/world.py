@@ -93,7 +93,7 @@ class World:
         self.heat = Heat(self); self.fire = Fire(self); self.recolor = set()
         from ..a_acoustics.acoustics import Acoustics
         self.acoustics = Acoustics(self); self.voice_in = None   # voice_in: (개체, 160) 이 제어 틱의 발성(B 명령)
-        self.split_hooks += [self.heat.on_split, self.fire.on_split]
+        self.split_hooks += [self.heat.on_split, self.fire.on_split, lambda o, k: self.nature.on_split(o, k)]
         self.air_args = dict(air or {}); self.air_args.setdefault('center', (float(self.origin[0]), float(self.origin[1])))
         self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick), (PERIODS['aggregate'], self._hour_tick)]
         from .sky import Sky
@@ -355,7 +355,7 @@ class World:
         o = self.objects[obj]; b = o['body']
         self.ledger.transfer(('object', obj), to, self.ledger[('object', obj)])
         if b is None: self.frozen.pop(obj, None); return                  # 얼린 물체(보관 청크의 씨앗이 싹 틈)
-        self.bonds.drop_obj(obj)
+        self.bonds.drop_obj(obj); self.nature.release(obj)
         self.core.remove_body(b); self.body_obj.pop(b, None); s = b & 0x7FFFFF
         self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; self.slot_pig[s] = False; self.slot_adh[s] = False; self.slot_wear[s] = 0.0; self.slot_abr[s] = 1.0; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
 
@@ -450,6 +450,8 @@ class World:
         self.core.set_velocity(b, (v + np.cross(wv, R @ com + x - c0)).astype(np.float32), wv.astype(np.float32))
         out = [obj]
         for V1, F1, (m1, com1, _) in meshes[1:]:
+            short = float(m1) - self.ledger[dust]
+            if 0 < short <= 1e-9 * max(float(m1), 1.0): self.ledger.absorb_rounding(dust, short)   # 조각 질량 합의 반올림(무거운 돌에서 1e-13 kg 꼴, A13 규칙)
             k = self.add_object(o['material'], 'hull', V1, X[:3], X[3:7], fund_from=dust, grain=o.get('grain'))   # 조각은 부모 몸체 좌표로 만든다: 결을 그대로 잇는다
             self.core.set_velocity(self.objects[k]['body'], (v + np.cross(wv, R @ com1 + x - c0)).astype(np.float32), wv.astype(np.float32))
             for f in self.split_hooks: f(obj, k)
@@ -527,7 +529,7 @@ class World:
             wat.soil.S[:] = 0.0; wat.soil.N[:] = 0.0; wat.soil.dormant = True
             self.chunks.to_detail(self, ij=home, wat=wat); self.dormant[home] = dict(water=wat, H=H, origin=org)
         self.side[tuple(chunk)] = dict(body=b, H=H, tris=T, origin=org, home=home)
-        self._thaw_inside(org); self.plants.thawed(); self.nature.populate(chunk, B0, Hb0); self.scene_reset = True
+        self._thaw_inside(org); self.plants.thawed(); self.nature.reattach(); self.nature.populate(chunk, B0, Hb0); self.scene_reset = True
 
     def _drop_side(self, chunk):
         """곁 창을 거둔다: 안의 물체가 모두 잠들었고 개체가 없을 때만. 물체는 얼리고, 흙·물 격자는 보관(식물·용기·샘) 또는 집계로."""
@@ -610,7 +612,7 @@ class World:
             self.chunks.home = new_home; self.chunks.to_detail(self)
         self._set_weather(self.clock.tick // PERIODS['aggregate'] * PERIODS['aggregate'])
         self._thaw_inside(self.origin)                                       # 새 창 안의 얼린 물체를 되살린다
-        self.plants.thawed(); self.nature.populate(self.detail_chunk, B0, Hb0)
+        self.plants.thawed(); self.nature.reattach(); self.nature.populate(self.detail_chunk, B0, Hb0)
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check(); self._check_dormant()
         self.__dict__.pop('_torso_ids', None); self.scene_reset = True              # 렌더·관찰자는 전체 장면을 다시 받는다
 
@@ -654,7 +656,7 @@ class World:
     def freeze_object(self, o):
         """몸체를 지우고 기록(자세, 몸체 표 행)으로 얼린다(A76). 질량 장부·형상·물성 상태는 그대로다."""
         r = self.objects[o]; b = r['body']; X = self.core.poses64(np.array([b], np.uint32))[0]
-        self.frozen[o] = dict(pose=X[:7].copy(), spec=self.core.spec(b)); self.bonds.drop_obj(o)
+        self.frozen[o] = dict(pose=X[:7].copy(), spec=self.core.spec(b)); self.bonds.drop_obj(o); self.nature.release(o)
         self.core.remove_body(b); self.body_obj.pop(b, None); self.slot_obj[b & 0x7FFFFF] = -1; r['body'] = None; self.removed.add(int(b & 0x7FFFFF))
 
     def follow_agents(self):
@@ -750,6 +752,7 @@ class World:
             self.heat.add_friction(Pw[Pw[:, 3] > FRICTION_MIN], DT)
         self.ice.consume(P if prs else np.zeros((0, 18)), DT)   # 개체 무게는 접촉 쌍이 없어도 싣는다
         self.bonds.consume(P if prs else np.zeros((0, 18)), DT)
+        if self.nature.roots: self.nature.watch()
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
         t0 = time.perf_counter()
         if self.agents: self.acoustics.step(self.clock.tick, self.voice_in, np.concatenate(imp) if imp else ())
