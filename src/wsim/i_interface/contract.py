@@ -2,7 +2,7 @@
 import numpy as np
 from . import body_spec as bs
 
-VERSION = 0
+VERSION = 1                                                          # 1: 몸과 물 감각 water(A102)
 SENSE = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('frame_tick', '<i8'),         # 시각 프레임 영상은 공유 메모리 고리(프레임 번호 % 3, 개체 번호)에 있고 여기에는 그 시각만(−1 = 아직 없음)
     ('torso_vel', '<f4', 3), ('posture', '<u1'),                          # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기
@@ -12,6 +12,7 @@ SENSE = np.dtype([
     ('touch', '<f4', (bs.TOUCH_CELLS, 3)),                                # 칸마다 법선 압력 Pa, 접선 힘 N, 표면 온도 K
     ('audio', '<f4', (2, 160)),                                           # 두 귀 16 kHz 10 ms
     ('smell', '<f4', 4), ('smoke', '<f4'), ('oxygen', '<f4'), ('eaten', '<f4', 4), ('taste', '<f4', 4), ('air_temp', '<f4'),
+    ('water', '<f4', 2),                                                  # 발밑 수심(m), 수면 높이 − 눈 높이(m, 양수 = 눈이 물속. 마른 땅이면 땅 − 눈)
 ])
 CMD = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('torso', '<f4', 3), ('hand_x', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_v', '<f4', (2, 3)),
@@ -24,13 +25,13 @@ FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 �
 AMBIENT_K = 293.15
 
 
-def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0):
+def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0, eat=0):
     c = np.zeros((), CMD); c['version'] = VERSION; c['tick'] = tick
     c['torso'] = row31[0:3]; c['hand_x'] = row31[3:9].reshape(2, 3); c['hand_q'] = row31[9:17].reshape(2, 4); c['hand_v'] = row31[17:23].reshape(2, 3)
     c['stiff'] = row31[23:25]; c['ff'] = row31[25:31].reshape(2, 3); c['grip'] = grips
     if voice is not None: c['voice'] = voice
     if wrap is not None: c['wrap'] = wrap
-    c['gaze'] = gaze; c['posture'] = posture
+    c['gaze'] = gaze; c['posture'] = posture; c['eat'] = eat
     return c.tobytes()
 
 
@@ -75,6 +76,11 @@ def unpack_gaze(c):
     """검사를 통과한 명령 배열(CMD)의 고개 숙임(rad). 비정상 값은 0."""
     g = np.asarray(c['gaze'], float)
     return np.where(np.isfinite(g), np.clip(g, *GAZE), 0.0)
+
+
+def unpack_eat(c):
+    """검사를 통과한 명령 배열의 먹기(0/1). 지금은 마시기만 한다(A102)."""
+    return np.asarray(c['eat'], int) > 0
 
 
 def unpack_posture(c):
@@ -139,6 +145,8 @@ def build_senses(world, tick, frame_tick, out=None):
     for name, m in PROPRIO:
         out[name] = X[:, c:c + m].reshape(out[name].shape); c += m
     out['posture'] = [world.core.squat_depth(k) > 0 for k in range(n)] if world.posture.any() or world.squatting else 0
+    bw = world.bodywater
+    if len(bw.depth) == n: out['eaten'] = bw.eaten; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
     air = world.air
     if not hasattr(world, '_torso_ids'): world._torso_ids = np.array([a['torso'] for a in world.agents], np.uint32)
     Xt = world.core.poses64(world._torso_ids)[:, :3]

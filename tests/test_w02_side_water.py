@@ -41,3 +41,17 @@ def test_side_window_water_spreads():
     J0 = (s.h > 1e-4).sum(); run(w, 5.0)
     assert (s.h > 1e-4).sum() >= J0 + 9, ((s.h > 1e-4).sum(), J0)
     w.ledger.check_closed(); w.water.check(); w._check_dormant()
+
+
+def test_side_window_streams_run():
+    """A102: 물길이 지나는 청크를 곁 창으로 열면 그 창 물에 샘이 생기고 10초 뒤 그 창 지표수가 0보다 많다(전에는 첫 창만 샘을 가졌다). 장부 닫힘."""
+    from wsim.w_world.nature import stream_segments
+    from wsim.w_world.chunks import N, HALF as CH
+    w = World(seed=0, threads=2, nature=True); me = lambda c: (c[1] + CH) * N + (c[0] + CH)
+    segs = stream_segments(0); near = [(i, j) for i in range(-3, 4) for j in range(-3, 4) if (i, j) != (0, 0) and abs(i) + abs(j) <= 3]
+    c = next(c for c in near if any(s['src'] == me(c) or s['dst'] == me(c) for s in segs))
+    w._add_side(c); wat = w.dormant[w.side[c]['home']]['water']
+    assert wat.springs, c
+    for _ in range(1000): w.control_tick()
+    assert wat.surf.mass() > 0
+    w.ledger.check_closed()

@@ -142,7 +142,8 @@ class Water:
 
     def side_tick(self, dt):
         """곁 창의 물(A94): 고인 물 흐름·깨우기를 첫 창과 같은 40 ms로 하고 부력 평면 행을 돌려준다(코어에는 첫 창 물이 한 번에 넣는다).
-        흙은 보관 청크처럼 한 시간마다(_dormant_hour). 샘·용기는 첫 창 물만 갖는다."""
+        흙은 보관 청크처럼 한 시간마다(_dormant_hour). 샘(물길, A101)도 흐른다. 용기는 첫 창 물만 갖는다."""
+        for x, y, q in self.springs: self.surf.add(x, y, q * dt, ('external', 'world'))
         b_old = self.surf.box; self.surf.step(dt); self._wake(b_old)
         return self._surface_rows(self.surf, (np.zeros(0, np.uint32), np.zeros((0, 12), np.float32)))
 

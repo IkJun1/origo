@@ -205,36 +205,38 @@ class Nature:
                 for _try in range(20):
                     x, y = org + rng.uniform(-(62 - r_home), 62 - r_home, 2)
                     if clear(x, y, 1.0): w.animals.add(sp, [x, y, w.ground(x, y)], yaw=rng.uniform(0, 2 * np.pi)); n[key] += 1; break
-        if chunk == tuple(w.detail_chunk): self._springs(chunk, org, segs); n['lake'] = self._lake(chunk, org)
+        wat = w.water if chunk == tuple(w.detail_chunk) else next((w.dormant[sd['home']]['water'] for c, sd in w.side.items() if tuple(c) == chunk), None)
+        if wat is not None: self._springs(chunk, org, segs, wat); n['lake'] = self._lake(chunk, org, wat)   # 첫 창과 곁 창(A101) 모두. 보관 청크(창 밖)는 집계 물
+
         self.counts[chunk] = n
 
-    def _lake(self, chunk, org):
+    def _lake(self, chunk, org, wat):
         """웅덩이 청크(큰 규모 흐름의 끝, 집수 ≥ 3)면 가운데에서 이어진 낮은 칸을 수면 = 가운데 땅 + 최대 min(2.5, 0.8 + 0.08 √집수) m까지 채운다
-        (창 가장자리에 닿으면 수면을 낮춘다, 첫 창만). 채운 kg."""
+        (창 가장자리에 닿으면 수면을 낮춘다). wat: 그 청크 창의 물. 채운 kg."""
         from scipy import ndimage
         from .chunks import N, HALF as CH
         w = self.w; _, t, acc = drainage(w.seed, True); me = (chunk[1] + CH) * N + (chunk[0] + CH)
         if t[me] != -1 or acc[me] < 3: return 0.0
-        s = w.water.surf; g0 = w.ground(*org); j, i = s.ij(org[0], org[1])
+        s = wat.surf; g0 = w.ground(*org); j, i = s.ij(org[0], org[1])
         for level in g0 + np.linspace(min(2.5, 0.8 + 0.08 * np.sqrt(acc[me])), 0.2, 12):   # 창 가장자리에 닿지 않는 가장 높은 수면(열린 경계로 빠지지 않게)
             lab, _ = ndimage.label(s.z < level); m = (lab == lab[j, i]) & (lab[j, i] > 0)
             if m.any() and not (m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any()):
-                before = s.mass(); w.water.fill(level, mask=m); return s.mass() - before
+                before = s.mass(); wat.fill(level, mask=m); return s.mass() - before
         return 0.0
 
-    def _springs(self, chunk, org, segs):
-        """물길 샘(첫 창만): 위 청크에서 들어오는 물길은 창 안으로 들어서는 첫 점에 그 집수 × Q_UNIT, 이 청크에서 시작하는 물길은 가운데에
+    def _springs(self, chunk, org, segs, wat):
+        """물길 샘(wat: 그 청크 창의 물): 위 청크에서 들어오는 물길은 창 안으로 들어서는 첫 점에 그 집수 × Q_UNIT, 이 청크에서 시작하는 물길은 가운데에
         (이 청크 집수 − 들어오는 물길 집수) × Q_UNIT(작은 지류와 이 청크 몫)."""
         from .chunks import N, HALF as CH
         w = self.w; me = (chunk[1] + CH) * N + (chunk[0] + CH); inflow = 0.0
         for s in segs:
             if s['dst'] == me:
                 inside = np.nonzero(np.abs(s['P'] - org).max(1) < 62.0)[0]
-                if len(inside): x, y = s['P'][inside[0]]; w.water.add_spring(x, y, s['acc'] * Q_UNIT); inflow += s['acc']
+                if len(inside): x, y = s['P'][inside[0]]; wat.add_spring(x, y, s['acc'] * Q_UNIT); inflow += s['acc']
         out = [s for s in segs if s['src'] == me]
         if out:
             q = (out[0]['acc'] - inflow) * Q_UNIT
-            if q > 0: w.water.add_spring(org[0], org[1], q)
+            if q > 0: wat.add_spring(org[0], org[1], q)
         self.springs = getattr(self, 'springs', 0) + 1
 
     def terrain_bins(self, tris, soil, levels=5):

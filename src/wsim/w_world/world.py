@@ -115,6 +115,8 @@ class World:
         from ..f_fluids.air import Air
         from ..f_fluids.water import Water
         self.air = Air(self, **self.air_args); self.water = Water(self)
+        from ..f_fluids.wading import BodyWater
+        self.bodywater = BodyWater(self)                                     # 개체 몸과 물: 물속 걷기·뜨기·마시기(A102)
         self.ledger.open(('external', 'atmosphere'))                 # 식물 탄소(CO2 − O2)가 오가는 바깥(G02)
         from .chunks import Chunks
         self.chunks = Chunks(self)                                    # 8 km 집계 청크(A73)
@@ -694,12 +696,14 @@ class World:
     def _apply_posture(self):
         """자세 명령(M9): 코어가 몸통을 스텝마다 낮추거나 올리고, 여기서는 이 제어 틱이 끝날 때의 깊이로 몸통 캡슐을 맞춘다
         (내려갈 때는 먼저 줄이고 올라갈 때는 늦게 늘려 맨 아래가 땅에 닿지 않는다). 쪼그린 동안 걷는 속도 상한은 0.3 m/s."""
-        q = bs.SQUAT; dmax = q['rate'] * PERIODS['control'] * DT
+        q = bs.SQUAT; dmax = q['rate'] * PERIODS['control'] * DT; bw = self.bodywater
         for k, a in enumerate(self.agents):
             goal = q['depth'] if self.posture[k] else 0.0; d = self.core.squat_depth(k)
+            if len(bw.lift) > k and bw.lift[k] > 0: goal = -float(bw.lift[k])   # 깊은 물: 몸통을 들어 뜬다(A102, 쪼그림보다 먼저)
+            wcap = float(min(bs.RUN, bw.cap[k])) if len(bw.lift) > k else bs.RUN   # 물속 걷기 상한
             if goal == d and self.torso_shape[k] is None and not self.posture[k]:
-                self.core.set_vmax(k, bs.RUN); continue                      # 다 일어섰다: 쪼그림 상한을 푼다(처음 꼴은 여기서 빠져 0.3 m/s가 남았다)
-            self.core.set_squat(k, goal); self.core.set_vmax(k, q['walk'] if goal or d else bs.RUN)
+                self.core.set_vmax(k, wcap); continue                        # 다 일어섰다: 쪼그림 상한을 푼다(처음 꼴은 여기서 빠져 0.3 m/s가 남았다)
+            self.core.set_squat(k, goal); self.core.set_vmax(k, min(wcap, q['walk'] if goal > 0 or d > 0 else bs.RUN))
             p = bs.torso_capsule(d + float(np.clip(goal - d, -dmax, dmax)))
             if p != (self.torso_shape[k] or bs.torso_capsule(0.0)):
                 self.core.reshape(a['torso'], ka.CAPSULE, np.asarray(p, np.float32)); self.changed.add(a['torso'])
@@ -714,7 +718,8 @@ class World:
     def control_tick(self, commands=None):
         """한 제어 틱(5 스텝). 시각 경계(16틱)에서 나눠 돌려 프레임 시각이 정확하다."""
         if commands is not None: self.core.set_commands(np.asarray(commands, np.float32))
-        if self.squatting or self.posture.any(): self._apply_posture()
+        wading = self.bodywater.step(PERIODS['control'] * DT) if self.agents else False
+        if self.squatting or self.posture.any() or wading: self._apply_posture()
         due = [p for p in self.pending if p[0] <= self.clock.tick]; self.pending = [p for p in self.pending if p[0] > self.clock.tick]
         for _, b, J, P in due:
             self.core.add_impulse(b, J, P); self.inputs.append((self.clock.tick, b, J, P))
@@ -779,7 +784,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), bodywater=self.bodywater.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -798,7 +803,9 @@ class World:
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
-        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds')); w.nature.load(py.get('nature'))
+        from ..f_fluids.wading import BodyWater
+        w.bodywater = BodyWater(w)
+        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds')); w.nature.load(py.get('nature')); w.bodywater.load(py.get('bodywater'))
         from .nature import stream_segments
         w.relief = w.nature.enabled; w.streams = stream_segments(w.seed) if w.nature.enabled else None   # Chunks(w)는 아래에서 relief를 읽는다
         from .chunks import Chunks

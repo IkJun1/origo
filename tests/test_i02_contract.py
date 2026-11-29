@@ -7,7 +7,7 @@ from wsim.w_world.world import World
 from wsim.w_world.runner import Runner
 
 SENSE_FIELDS = ('version', 'tick', 'frame_tick', 'torso_vel', 'posture', 'shoulder_q', 'elbow', 'wrist_q', 'hand_pos', 'hand_q', 'hand_vel', 'grip', 'saturated',
-                'grip_force', 'grip_torque', 'touch', 'audio', 'smell', 'smoke', 'oxygen', 'eaten', 'taste', 'air_temp')
+                'grip_force', 'grip_torque', 'touch', 'audio', 'smell', 'smoke', 'oxygen', 'eaten', 'taste', 'air_temp', 'water')
 CMD_FIELDS = ('version', 'tick', 'torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'wrap', 'eat', 'voice', 'gaze', 'posture')
 
 

@@ -223,6 +223,7 @@ class Runner:
             C = self.bus.cmd[q % RING].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
             w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
+            bw = w.bodywater; bw.eat = np.resize(bw.eat, len(why)); bw.eat[:] = np.where([y is None for y in why], contract.unpack_eat(C), bw.eat)
             self.rejected += sum(y is not None for y in why)
         elif self.driver is not None:                     # B 없이 스크립트 제어기(관찰자로 실험 보기): 같은 B 명령 꼴
             rows = self.driver()
