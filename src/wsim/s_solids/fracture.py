@@ -12,6 +12,8 @@
 - 결이 있는 재료(물성 split_energy, 물체 grain)는 쐐기 쪼개기다(S01 축약 '나무 결은 방향별 강도', EXP02): 날이 있는 도구(δ0 단면 폭 ≤ WEDGE_W)가
   치면 균열 평면은 날과 타격 방향을 품고, 결과 거의 나란하면 결을 따라 돈다. 파괴 에너지 G = G_결 + (G_끊음 − G_결)·(평면 법선·결)².
   균열 넓이 η_s·E_i / G는 같은 평면에 쌓이고(타격마다 깊어진다), 쌓인 넓이가 그 평면의 단면에 닿으면 둘로 갈라진다. 무딘 도구는 쪼개지 못한다.
+  결을 끊는 찍기(벌목)는 물성 chop_energy(잘린 단면 넓이당 타격 에너지, V 홈 깎기 포함)로 쌓인다. 홈 입구는 깊이만큼 넓어 흩어진 타격을 받는다(A101).
+- 상대가 눌려 무너지는 재료(물성 cut_strength: 나무·흙덩이·뼈)면 이 물체에 저장되는 탄성 에너지는 p²/2Y × 부피를 넘지 않는다(돌도끼가 나무를 쳐도 깨지지 않는다, A101).
   shortcut: 덜 갈라진 균열은 형상에 없다(보이지 않는다). 결은 곧다(옹이·뒤틀림 없음)."""
 import math
 import numpy as np
@@ -84,23 +86,39 @@ class Fracture:
         R0 = quat_mat(np.asarray(X0[3:7])[None])[0]
         g = w.objects[obj]['grain']; pl = R0.T @ (p - X0[:3]); nl = R0.T @ n_in; el = R0.T @ e0
         m = np.cross(el, nl); m /= np.linalg.norm(m) + 1e-300
-        c2 = float(m @ g) ** 2; G = mat['split_energy'] + (mat['fracture_energy'] - mat['split_energy']) * c2
-        if c2 < 0.5: m = m - (m @ g) * g; m /= np.linalg.norm(m)            # 결과 거의 나란한 균열은 결을 따라 돈다
-        A_add = ETA_SPLIT * Ei / G
-        if A_add < A_FLOOR: return True                                   # 톱질·가벼운 접촉의 작은 충돌은 균열을 열지 않는다(쌓이지도 않는다)
+        c2 = float(m @ g) ** 2; Gs = mat['split_energy'] / ETA_SPLIT                # 넓이당 타격 에너지: 결 따라 G_결/η_s, 결 끊는 찍기는 chop_energy(V 홈 깎기 포함)
+        if c2 < 0.5: m = m - (m @ g) * g; m /= np.linalg.norm(m); c2 = 0.0   # 결과 거의 나란한 균열은 결을 따라 돈다(결을 따른 파괴 에너지)
+        Ge = Gs + (mat.get('chop_energy', mat['fracture_energy'] / ETA_SPLIT) - Gs) * c2
+        A_add = Ei / Ge                                                   # 결 끊는 찍기는 한 번이 작아도 쌓인다(가벼운 접촉은 위 문턱에서 걸렀다)
         gg = w.geom.get(obj); Eo = gg.get('E')
         if Eo is None: Eo = gg['E'] = edges(gg['F'])
         cr = self.cracks.get(obj)
-        if cr is not None and abs(cr[0] @ pl - cr[1]) < KEEP_SPLIT: m, c, acc = cr[0], cr[1], cr[2] + A_add
+        keep = max(KEEP_SPLIT, np.sqrt(cr[2])) if cr is not None and float(cr[0] @ g) ** 2 >= 0.5 else KEEP_SPLIT   # 결 끊는 V 홈은 입구가 깊이만큼 넓다(shortcut: 깊이 ≈ √쌓인 넓이, 둥근 줄기 어림)
+        if cr is not None and abs(cr[0] @ pl - cr[1]) < keep: m, c, acc = cr[0], cr[1], cr[2] + A_add
+        elif cr is not None and A_add < cr[2]: return True                 # 다른 자리의 작은 타격은 더 깊은 균열을 지우지 않는다(물체마다 균열 하나)
         else: c, acc = float(m @ pl), A_add
         full = section(gg['V'], Eo, m, c)[0]
         self.log.append((w.clock.tick, obj, Ei, A_add, acc, full))
         if full <= 0: return True
         if acc < full: self.cracks[obj] = (m, c, acc); return True
         self.cracks.pop(obj, None)
-        R, x = w.body_frame(obj); mw = R @ m
-        w.split_object(obj, mw, float(mw @ (R @ (m * c) + x)))
+        R, x = w.body_frame(obj); mw = R @ m; cw = float(mw @ (R @ (m * c) + x))
+        Vm = w.mesh_world(obj)[0].mean(0); p0 = Vm - (mw @ Vm - cw) * mw           # 단면 가운데(둥근 줄기의 축)
+        out = w.split_object(obj, mw, cw)
+        if float(m @ g) ** 2 >= 0.5 and 'chop_energy' in mat and len(out) == 2: self.notch(out, mw, p0, -n_in)
         return True
+
+    def notch(self, pieces, mw, p0, s):
+        """찍어 끊은 자리의 V 홈(A101): 두 조각 끝에서 친 쪽(s) 45° 쐐기를 덜어 낸다(나무 부스러기 → 분진). 홈 꼭짓점은 단면 가운데.
+        윗조각은 등 쪽 반만 그루터기에 얹혀 홈 쪽으로 기울었으면 쓰러진다(등 쪽으로 기운 나무는 밀어야 한다).
+        shortcut: 부스러기는 물체가 아니라 분진이다. 홈은 끊어질 때 한 번에 생긴다(덜 찍힌 홈은 보이지 않는다, 쪼개기와 같음)."""
+        w = self.w; s = s - (s @ mw) * mw; s /= np.linalg.norm(s) + 1e-300
+        for o in pieces:
+            if o not in w.objects or w.objects[o]['body'] is None: continue
+            sg = 1.0 if (w.mesh_world(o)[0].mean(0) - p0) @ mw > 0 else -1.0
+            nb = (s - sg * mw) / np.sqrt(2.0); cb = float(nb @ p0)
+            for k in w.split_object(o, nb, cb):
+                if k in w.objects and (w.mesh_world(k)[0].mean(0) @ nb) > cb: w.remove_object(k, w.dust(w.objects[k]['material']))
 
     def consume(self, rows):
         w = self.w
@@ -117,6 +135,8 @@ class Fracture:
             for bid, mat, share, n_in, d, X0 in ((a, ma, ca / (ca + cb), -n, vrel, r[16:23]), (b, mb, cb / (ca + cb), n, -vrel, r[23:30])):
                 obj = w.body_obj.get(bid)
                 if obj is None or 'fracture_energy' not in mat or w.objects[obj].get('static') or 'V' not in w.geom.get(obj): continue
+                po = mb if bid == a else ma                                 # 상대가 눌려 무너지는 재료(절삭 강도)면 이 물체는 그 압력 이상으로 눌리지 않는다:
+                if 'cut_strength' in po: share = min(share, po['cut_strength'] ** 2 / (2 * mat['youngs']) * w.ledger[('object', obj)] / mat['density'] / E)   # 저장 탄성 에너지 ≤ p²/2Y × 부피
                 if 'split_energy' in mat and w.objects[obj].get('grain') is not None:          # 결이 있는 재료: 쐐기 쪼개기
                     other = b if bid == a else a; Xo = r[23:30] if bid == a else r[16:23]
                     self.wedge(obj, other, Xo, E * share, mat, n_in, p, X0); continue

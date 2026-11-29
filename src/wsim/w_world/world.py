@@ -587,11 +587,12 @@ class World:
         self.detail_chunk = tuple(int(c) for c in chunk); self.origin = np.array([128.0 * self.detail_chunk[0], 128.0 * self.detail_chunk[1]])
         half = terrain.HALF
         def inside(p): return abs(p[0] - self.origin[0]) < half and abs(p[1] - self.origin[1]) < half
+        awake = set(self.core.active_ids())                                 # 얼리기 전에 본다: 나무 이음을 풀면 수관·가지가 깨어난다(A101)
         for o in sorted(self.objects):                                       # 새 창 밖의 몸체는 기록으로
             r = self.objects[o]
             if r['body'] is None: continue
             X = self.core.poses64(np.array([r['body']], np.uint32))[0]
-            if inside(X) or (self.core.is_active(r['body']) and r['body'] not in beasts and not freeze_awake) or any(self.in_window(X, o_) for o_ in sides): continue
+            if inside(X) or (r['body'] in awake and r['body'] not in beasts and not freeze_awake) or any(self.in_window(X, o_) for o_ in sides): continue
             self.freeze_object(o)
         self.core.remove_body(self.terrain_body)
         xs, H0 = terrain.generate(self.seed, center=self.origin, streams=self.streams, relief=self.relief); soil_m = materials.get('soil')
@@ -752,7 +753,7 @@ class World:
             self.heat.add_friction(Pw[Pw[:, 3] > FRICTION_MIN], DT)
         self.ice.consume(P if prs else np.zeros((0, 18)), DT)   # 개체 무게는 접촉 쌍이 없어도 싣는다
         self.bonds.consume(P if prs else np.zeros((0, 18)), DT)
-        if self.nature.roots: self.nature.watch()
+        if self.nature.roots or self.nature.detached: self.nature.watch()
         self.t_mod['shape_events'] = self.t_mod.get('shape_events', 0.0) + time.perf_counter() - t0
         t0 = time.perf_counter()
         if self.agents: self.acoustics.step(self.clock.tick, self.voice_in, np.concatenate(imp) if imp else ())

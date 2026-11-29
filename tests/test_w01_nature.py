@@ -185,3 +185,86 @@ def test_boulders_are_heavy_movable_rocks():
     for _ in range(100):
         X = w.core.poses64(np.array([b], np.uint32))[0]; w.core.push(b, np.array([2.0 * m * 9.81, 0, 0], np.float32), X[:3]); w.control_tick()
     assert np.linalg.norm(w.core.poses64(np.array([b], np.uint32))[0][:3] - x0) > 0.05
+
+
+def swing(w, tr, x, y, z, side, n, v=10.0, seed=0):
+    """1 kg 부싯돌 쐐기(날 수평, 줄기 접선 방향)를 줄기 옆 side 쪽에서 v m/s로 n번까지 던진다(높이 ±2 cm 흩어짐). 줄기가 끊기면 멈춘다. 반환: (친 횟수, 도끼)."""
+    from wsim.experiments.exp02 import axe_pts
+    c = np.sqrt(0.5); q = np.array((c, 0, -c, 0) if side < 0 else (c, 0, c, 0), np.float32); rng = np.random.default_rng(seed)
+    ax = w.add_object('flint', 'hull', axe_pts(H=0.15, T=0.07), [x, y, z + 3], q=q, sleep_allowed=False); n0 = len(w.nature.roots)
+    for i in range(n):
+        b = w.objects[ax]['body']
+        w.core.set_pose(b, np.array([x + side * 0.17, y, z + rng.uniform(-0.02, 0.02)]), q)
+        w.core.set_velocity(b, np.array([-side * v, 0, 0], np.float32), np.zeros(3, np.float32))
+        for _ in range(20): w.control_tick()
+        if len(w.nature.roots) > n0: return i + 1, ax
+    return n, ax
+
+
+def test_stone_axe_fells_tree_by_chopping():
+    """A101 찍기. 기준은 돌리기 전에 적었다:
+    - 1 kg 돌도끼 10 m/s(약 48 J) 수평 타격을 지름 10 cm 줄기 땅 위 1 m에 기운 쪽에서 하면 40~200번 안에 끊긴다
+      (찍기 에너지 0.5 MJ/m² × 단면 약 64 cm² / 48 J ≈ 70번 예측). 끊기면 V 홈 부스러기가 분진으로 가고 윗부분은 3초 안에 0.5 m 넘게 쓰러진다.
+      밑동은 뿌리가 남는다. 도끼는 한 조각, 질량 그대로다(나무는 돌을 깨뜨릴 만큼 누르지 못한다).
+    - 지름 20 cm 줄기를 반대쪽(등 쪽)에서 찍으면 130~520번(예측 약 260번)에 끊기고, 윗부분은 그루터기 등 쪽 반에 얹혀 3초 동안 서 있다(10 cm 안:
+      질량 중심이 기욺 3°로 약 8 cm 비켜도 반지름 9 cm 안). 수관을 옆으로 20 N으로 밀면 쓰러진다.
+    - 장부 닫힘."""
+    w = World(seed=0, threads=2)
+    a, ca, ga = sapling(w, 20.0, 5.0, r=0.05, H=4.0); b, cb, gb = sapling(w, 26.0, 5.0, r=0.1, H=4.0)
+    for _ in range(50): w.control_tick()
+    m_ax = None
+    for tr, cr, g, side, x, lo, hi in ((a, ca, ga, 1, 20.0, 40, 200), (b, cb, gb, -1, 26.0, 130, 520)):
+        zc = top_z(w, cr); n, ax = swing(w, tr, x, 5.0, g + 1.0, side, hi + 1)
+        assert lo <= n <= hi, n
+        assert sum(1 for o in w.objects.values() if o['material'] == 'flint' and o['body'] is not None) == 1 and abs(w.ledger[('object', ax)] - 0.9555) < 1e-3
+        w.remove_object(ax, w.dust('flint'))
+        for _ in range(300): w.control_tick()
+        stump = next(o for o, r in w.nature.roots.items() if r['con'] is not None and abs(w.body_frame(o)[1][0] - x) < 0.3 and w.mesh_world(o)[0][:, 2].max() < g + 1.3)
+        if side > 0: assert zc - top_z(w, cr) > 0.5 and top_z(w, stump) < g + 1.2, (zc, top_z(w, cr))
+        else:
+            assert abs(zc - top_z(w, cr)) < 0.1, (zc, top_z(w, cr))
+            body = w.objects[cr]['body']
+            for _ in range(200):
+                X = w.core.poses64(np.array([body], np.uint32))[0]; w.core.push(body, np.array([20.0, 0, 0], np.float32), X[:3]); w.control_tick()
+            assert zc - top_z(w, cr) > 0.5, (zc, top_z(w, cr))
+    w.ledger.check_closed()
+
+
+def test_branches_break_off_and_follow_the_cut():
+    """A101 산 가지. 기준은 돌리기 전에 적었다:
+    - 자연 세계 원점 청크의 큰 나무에 가지 ≥ 50개, 만든 뒤 잠들어 있다(자연 첫 시험과 같이 깨어 있는 몸체는 동물뿐).
+    - 가지 끝을 아래로 미는 힘의 토크가 이음 상한(휨 강도 × π r³/4)의 1.3배면 꺾여 떨어지고(기록 'branch_off', 1초 뒤 붙은 점보다 0.3 m 넘게 아래),
+      0.5배면 붙어 있다(끝이 2 cm 안).
+    - 가지 아래에서 줄기를 끊으면 가지는 윗조각이 갖고, 윗조각을 밀어 쓰러뜨리면 붙은 채 따라 내려간다(0.5 m 넘게). 장부 닫힘."""
+    w = World(seed=0, threads=2, nature=True)
+    assert w.nature.counts[(0, 0)]['branch'] >= 50
+    assert not [x for x in w.core.active_ids() if x in w.body_obj and x not in w.animal_bodies()]
+    v = World(seed=0, threads=2); trs = []
+    for x in (20.0, 24.0, 28.0):
+        tr, cr, g = sapling(v, x, 5.0, r=0.12, H=5.0)
+        for s in range(50):
+            lean = np.array([np.tan(np.radians(3.0)) * 5.0, 0.0])
+            if v.nature.branches([dict(tr=tr, base=np.array([x, 5.0, g]), lean=lean, Ht=5.0, r=0.12, c=np.array([x + lean[0], 5.0, g + 5.0]), Rc=0.4, hc=0.4)], np.random.default_rng(s)): break
+        trs.append(tr)
+    for _ in range(50): v.control_tick()
+    def tip(p):
+        V = v.mesh_world(p['obj'])[0]; R, x = v.body_frame(p['obj']); d = R @ v.objects[p['obj']]['grain']; e = V @ d; return V[e > e.max() - 1e-3].mean(0)   # 끝 고리 가운데
+    for tr, k in ((trs[0], 0.5), (trs[1], 1.3)):
+        p = v.nature.roots[tr]['parts'][0]; R, x = v.body_frame(tr); at = R @ p['local'] + x; t0 = tip(p); b = v.objects[p['obj']]['body']
+        F = k * p['T'] / max(np.hypot(*(t0 - at)[:2]), 0.1)
+        for _ in range(60):
+            v.core.push(b, np.array([0, 0, -F], np.float32), tip(p)); v.control_tick()
+            if p not in v.nature.roots[tr]['parts']: break
+        for _ in range(100): v.control_tick()
+        if k < 1: assert p in v.nature.roots[tr]['parts'] and np.linalg.norm(tip(p) - t0) < 0.02, (tip(p), t0)
+        else: assert any(l[1] == 'branch_off' and l[3] == p['obj'] for l in v.nature.log) and v.mesh_world(p['obj'])[0][:, 2].max() < at[2] - 0.3
+    tr = trs[2]; p = v.nature.roots[tr]['parts'][0]; R, x = v.body_frame(tr); at = R @ p['local'] + x
+    pieces = v.split_object(tr, np.array([0, 0, 1.0]), at[2] - 0.5, gap=0.003)
+    top = next(o for o in pieces if v.mesh_world(o)[0][:, 2].min() > at[2] - 0.6)
+    assert p['obj'] in [q['obj'] for q in v.nature.roots[top]['parts']]
+    cb = v.objects[v.nature.roots[top]['crown']]['body']                    # 평평하게 자른 굵은 줄기는 그루터기에 얹혀 선다: 수관을 밀어 쓰러뜨린다
+    for _ in range(300):
+        X = v.core.poses64(np.array([cb], np.uint32))[0]; v.core.push(cb, np.array([200.0, 0, 0], np.float32), X[:3]); v.control_tick()
+    assert p['obj'] in [q['obj'] for q in v.nature.roots[top]['parts']]       # 가지는 쓰러진 윗조각에 붙은 채
+    assert v.mesh_world(p['obj'])[0][:, 2].max() < at[2] - 0.5
+    w.ledger.check_closed(); v.ledger.check_closed()

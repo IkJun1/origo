@@ -65,9 +65,31 @@ def stream_segments(seed, relief=True):
     return out
 
 
+def axis_at(t, z):
+    """기운 줄기 t의 높이 z(세계)에서 축 점(x, y)."""
+    return t['base'][:2] + t['lean'] * (z - t['base'][2]) / t['Ht']
+
+
+def clash(p, t, m):
+    """세계 점 p가 나무 t의 줄기나 수관(타원체)에서 m 안인가."""
+    if t['base'][2] <= p[2] <= t['base'][2] + t['Ht'] and np.hypot(*(p[:2] - axis_at(t, p[2]))) < t['r'] + m: return True
+    d = p - t['c']; return (np.hypot(d[0], d[1]) / (t['Rc'] + m)) ** 2 + (d[2] / (t['hc'] + m)) ** 2 < 1.0
+
+
+def fit_crown(t, placed, m=0.1, r_min=0.15):
+    """새 나무 t의 수관 반지름을 이웃 수관·줄기에 겹치지 않게 줄인다(A101: 수관은 속이 찬 몸체라 겹치면 깨어날 때 서로 민다).
+    새 줄기가 이웃 수관을 뚫거나 반지름이 r_min보다 작아야 하면 None."""
+    Rc = t['Rc']; c = t['c']; z0, z1 = c[2] - t['hc'], c[2] + t['hc']
+    for o in placed:
+        if abs(c[2] - o['c'][2]) < t['hc'] + o['hc']: Rc = min(Rc, np.hypot(*(c[:2] - o['c'][:2])) - o['Rc'] - m)
+        if z0 < o['base'][2] + o['Ht'] and z1 > o['base'][2]: Rc = min(Rc, min(np.hypot(*(c[:2] - axis_at(o, z))) for z in (z0, c[2], z1)) - o['r'] - m)
+        if t['base'][2] + t['Ht'] > o['c'][2] - o['hc'] and np.hypot(*(axis_at(t, o['c'][2]) - o['c'][:2])) < o['Rc'] + t['r'] + m: return None
+    return Rc if Rc >= r_min else None
+
+
 class Nature:
     def __init__(self, world):
-        self.w = world; self.enabled = False; self.done = set(); self.counts = {}; self.roots = {}; self.log = []
+        self.w = world; self.enabled = False; self.done = set(); self.counts = {}; self.roots = {}; self.log = []; self.detached = {}
 
     def enable(self):
         c = self.w.chunks; self.enabled = True; self.populate(self.w.detail_chunk, float(c.B[c.home]), float(c.Hb[c.home]))
@@ -95,7 +117,7 @@ class Nature:
         # 나무
         P = org + rng.uniform(-62, 62, (TREES_MAX * 3, 2)); forest = field(seed, 1, P[:, 0], P[:, 1], 180.0)
         dens = np.clip(B / 0.3, 0.0, 2.0) * forest ** 2; keep = rng.uniform(0, 1, len(P)) < dens * (TREES_MAX / len(P)) * 3
-        trees = []
+        trees = []; trunks = []
         for (x, y), ok in zip(P, keep):
             if not ok or not free(x, y) or wet(x, y) or any(np.hypot(x - a, y - b) < 2.0 for a, b, _ in trees): continue
             if len(trees) >= TREES_MAX: break
@@ -106,13 +128,18 @@ class Nature:
             ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
             gb = max(w.ground(x + a_, y + b_) for a_, b_ in ring) + 0.002                  # 밑면이 땅에 박히지 않게(뿌리 이음이 땅 접촉과 다투지 않게)
             lean = np.tan(np.radians(rng.uniform(1.0, 4.0))) * Ht * np.array([np.cos(t_ := rng.uniform(0, 2 * np.pi)), np.sin(t_)])   # 나무는 조금 기운다(잘리면 그쪽으로 쓰러진다)
+            Rc, hc = (rng.uniform(0.3, 0.6), rng.uniform(0.3, 0.6)) if sap else (rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0)
+            u = rng.normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True)
+            t_new = dict(base=np.array([x, y, gb]), lean=lean, Ht=Ht, r=r, c=np.array([x + lean[0], y + lean[1], gb + Ht]), Rc=Rc, hc=hc)
+            Rc = fit_crown(t_new, trunks)
+            if Rc is None: continue                                                         # 줄기가 이웃 수관을 뚫는다
             V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7 + lean, np.full(8, Ht)]])
             tr = w.add_object('wood', 'hull', V, [x, y, gb], grain=[0, 0, 1], active=False)
-            Rc, hc = (rng.uniform(0.3, 0.6), rng.uniform(0.3, 0.6)) if sap else (rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0)
-            u = rng.normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True); C = u * [Rc, Rc, hc]
-            cr = w.add_object('foliage', 'hull', C, [x + lean[0], y + lean[1], gb + Ht], active=False)          # 줄기 끝이 수관 가운데
+            t_new['Rc'] = Rc; C = u * [Rc, Rc, hc]
+            cr = w.add_object('foliage', 'hull', C, t_new['c'], active=False)          # 줄기 끝이 수관 가운데
             self.root(tr, cr, np.array([x, y, gb]), r)
-            trees.append((x, y, r)); n['tree'] += 1
+            trees.append((x, y, r)); n['tree'] += 1; trunks.append(dict(t_new, tr=tr, sap=sap))
+        n['branch'] = self.branches(trunks, np.random.default_rng([seed, 92, chunk[0] + 10000, chunk[1] + 10000]))
         def lay(mat, kind, size, x, y, h):
             """땅에 놓인 채 잠든 물체(바닥이 땅 높이 + 2 mm)."""
             yaw = rng.uniform(0, 2 * np.pi); q = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
@@ -170,7 +197,7 @@ class Nature:
                 x, y = p + nn * (s['hw'] + 1.5) * rng.choice([-1, 1])
                 if abs(x - org[0]) < 60 and abs(y - org[1]) < 60 and not (chunk == (0, 0) and np.hypot(x, y) < CAMP_R + 3):
                     w.clay.add([x, y, w.ground(x, y) + 0.0005], R=0.04, H=0.05); n['clay'] += 1
-        kg = Hb * SIZE * SIZE                                                               # 집계 초식 동물을 개체로(토끼 2.3 kg, 사슴 약 80 kg)
+        kg = Hb * SIZE * SIZE; rng = np.random.default_rng([seed, 93, chunk[0] + 10000, chunk[1] + 10000])   # 집계 초식 동물을 개체로(토끼 2.3 kg, 사슴 약 80 kg). 동물은 제 난수 줄(나무가 바뀌어도 그대로)
         for sp, share, m1, cap, key in (('hare_wild', 0.2, 2.3, 8, 'hare'), ('deer', 0.8, 80.0, 3, 'deer')):
             if zc > TREELINE + 100: continue
             r_home = 2 * (12.0 if sp == 'hare_wild' else 25.0)
@@ -232,13 +259,47 @@ class Nature:
                    F=float(fb * np.pi * r * r), T=float(fb * np.pi * r ** 3 / 4), Fc=float(50 * m_c * 9.81), g=g, con=None, ccon=None)
         self.roots[tr] = rec; self._bind(tr)
 
+    def branches(self, trunks, rng):
+        """큰 나무마다 손이 닿는 높이(1.3~2.3 m)에 산 가지 0~3개(A101). 가지는 줄기에 고정 이음으로 붙은 나무 몸체이고
+        이음 상한은 뿌리와 같은 꼴(휨 강도 × 가지 단면·단면 계수): 매달리거나 세게 당기면 꺾여 떨어진 막대가 된다."""
+        w = self.w; k = 0
+        for t in trunks:
+            if t.get('sap'): continue
+            tr, base, lean, Ht, r = t['tr'], t['base'], t['lean'], t['Ht'], t['r']
+            near = [o for o in trunks if o['tr'] != tr and np.hypot(*(o['c'][:2] - base[:2])) < o['Rc'] + 2.0]   # 가지 끝은 축에서 1.2 m 안
+            for _ in range(rng.integers(0, 4)):
+                h = rng.uniform(1.3, min(2.3, Ht - 0.8)); ph = rng.uniform(0, 2 * np.pi); th = np.radians(rng.uniform(15, 40))
+                L = rng.uniform(0.5, 0.9); rh = r * (1 - 0.3 * h / Ht); rb = min(0.4 * rh, rng.uniform(0.012, 0.03))
+                axis = base + np.array([*(lean * h / Ht), h]); d = np.array([np.cos(ph) * np.cos(th), np.sin(ph) * np.cos(th), np.sin(th)])
+                if any(clash(axis + d * (rh + L * f), o, 0.1) for o in near for f in (0.25, 0.5, 0.75, 1.0)): continue   # 이웃 나무(줄기·수관)에 닿지 않게
+                e1 = np.cross(d, [0, 0, 1.0]); e1 /= np.linalg.norm(e1); e2 = np.cross(d, e1)
+                ang = np.linspace(0, 2 * np.pi, 7)[:6]; ring = np.cos(ang)[:, None] * e1 + np.sin(ang)[:, None] * e2
+                V = np.concatenate([ring * rb, ring * rb * 0.5 + d * (L + 0.5 * rh)])        # 밑은 줄기 속 반지름 절반 깊이부터
+                br = w.add_object('wood', 'hull', V, axis + d * 0.5 * rh, grain=d, active=False)
+                self.attach(tr, br, axis + d * rh, rb); k += 1
+        return k
+
+    def attach(self, tr, br, p, rb):
+        """가지 br을 줄기 tr의 점 p(세계)에 묶는다(상한: 휨 강도 × π rb², × π rb³/4)."""
+        from ..m_matter import materials
+        w = self.w; fb = materials.get('wood')['bend_strength']; rec = self.roots[tr]
+        w.core.set_bind(w.objects[br]['body'], rec['g']); R, x = w.body_frame(tr)
+        rec.setdefault('parts', []).append(dict(obj=br, local=R.T @ (np.asarray(p, float) - x), F=float(fb * np.pi * rb * rb), T=float(fb * np.pi * rb ** 3 / 4), con=None))
+        self._bind(tr)
+
     def _bind(self, tr):
+        """tr의 풀린 이음(뿌리·수관·가지)을 묶는다. 이미 묶인 것은 그대로."""
         w = self.w; rec = self.roots[tr]; R, x = w.body_frame(tr); tb = w.objects[tr]['body']
-        self.n_con = getattr(self, 'n_con', 0) + 1
-        rec['con'] = w.core.bind(tb, self._terrain_at(x), R @ rec['base_local'] + x, rec['F'], rec['T'], G_TREE + 100000 + self.n_con) if rec['base_local'] is not None else None
+        self.n_con = getattr(self, 'n_con', 0)
+        if rec['con'] is None and rec['base_local'] is not None:
+            self.n_con += 1; rec['con'] = w.core.bind(tb, self._terrain_at(x), R @ rec['base_local'] + x, rec['F'], rec['T'], G_TREE + 100000 + self.n_con)
         cr = rec['crown']
-        if cr is not None and w.objects[cr]['body'] is not None:
+        if rec['ccon'] is None and cr is not None and w.objects[cr]['body'] is not None:
             self.n_con += 1; rec['ccon'] = w.core.bind(tb, w.objects[cr]['body'], R @ rec['top_local'] + x, rec['Fc'], rec['Fc'] * 2.0, G_TREE + 100000 + self.n_con)
+        rec['parts'] = [p for p in rec.get('parts', []) if p['obj'] in w.objects]   # 지워진 가지(탔다)는 뺀다
+        for p in rec['parts']:
+            if p['con'] is None and w.objects[p['obj']]['body'] is not None:
+                self.n_con += 1; p['con'] = w.core.bind(tb, w.objects[p['obj']]['body'], R @ p['local'] + x, p['F'], p['T'], G_TREE + 100000 + self.n_con)
 
     def _terrain_at(self, x):
         w = self.w
@@ -251,17 +312,25 @@ class Nature:
         """o(줄기·수관)를 지우거나 얼리기 전에 이음을 푼다(구속이 지운 몸체를 가리키지 않게). 기록은 남긴다(되살리면 다시 묶는다)."""
         w = self.w
         for tr, rec in self.roots.items():
+            parts = rec.get('parts', [])
             if o in (tr, rec['crown']):
                 for k in ('con', 'ccon'):
                     if rec[k] is not None: w.core.remove_constraint(rec[k]); rec[k] = None
+                for p in parts:
+                    if p['con'] is not None: w.core.remove_constraint(p['con']); p['con'] = None
                 rec['loose'] = True
+            for p in parts:
+                if p['obj'] == o and p['con'] is not None: w.core.remove_constraint(p['con']); p['con'] = None; rec['loose'] = True
 
     def reattach(self):
         """되살린 나무(얼렸던 것)를 다시 묶는다."""
         w = self.w
         for tr, rec in self.roots.items():
             if rec.get('loose') and w.objects[tr]['body'] is not None and (rec['crown'] is None or w.objects[rec['crown']]['body'] is not None):
-                rec['loose'] = False; self._bind(tr)
+                rec['loose'] = False
+                for o in [tr, rec['crown'], *(p['obj'] for p in rec.get('parts', []))]:   # 녹인 몸체는 묶음(서로 부딪치지 않음)이 없다
+                    if o is not None and o in w.objects and w.objects[o]['body'] is not None: w.core.set_bind(w.objects[o]['body'], rec['g'])
+                self._bind(tr)
 
     def on_split(self, obj, k):
         """줄기가 잘렸다(S04): 뿌리는 그 자리(뿌리 점)에 더 가까운 조각이, 수관은 수관 이음 점에 더 가까운 조각이 갖는다.
@@ -270,6 +339,8 @@ class Nature:
         if rec is None: return
         for key in ('con', 'ccon'):
             if rec[key] is not None: w.core.remove_constraint(rec[key]); rec[key] = None
+        for p in rec.get('parts', []):
+            if p['con'] is not None: w.core.remove_constraint(p['con']); p['con'] = None
         Ro, xo = w.body_frame(obj)
         def near(p):                                                       # 세계 점 p에 더 가까운 조각
             da = np.min(np.linalg.norm(w.mesh_world(obj)[0] - p, axis=1)); db = np.min(np.linalg.norm(w.mesh_world(k)[0] - p, axis=1))
@@ -280,11 +351,14 @@ class Nature:
         holders = {}
         if base_w is not None: holders.setdefault(near(base_w), {})['base'] = base_w
         if rec['crown'] is not None: holders.setdefault(near(top_w), {})['top'] = top_w
+        for p in rec.get('parts', []):                                     # 가지는 붙은 점에 더 가까운 조각이 갖는다
+            pw = Ro @ p['local'] + xo; holders.setdefault(near(pw), {}).setdefault('parts', []).append((p, pw))
         for piece, h in holders.items():
             Rp, xp = w.body_frame(piece)
             self.roots[piece] = dict(rec, base_local=Rp.T @ (h['base'] - xp) if 'base' in h else None,
                                      top_local=Rp.T @ (h['top'] - xp) if 'top' in h else rec['top_local'],
-                                     crown=rec['crown'] if 'top' in h else None, con=None, ccon=None)
+                                     crown=rec['crown'] if 'top' in h else None, con=None, ccon=None,
+                                     parts=[dict(p, local=Rp.T @ (pw - xp), con=None) for p, pw in h.get('parts', [])])
             self._bind(piece)
         self.log.append((w.clock.tick, 'cut', obj, k))
 
@@ -294,9 +368,18 @@ class Nature:
         for tr, rec in list(self.roots.items()):
             if rec['con'] is not None and not w.core.constraint_alive(rec['con']):
                 rec['con'] = None; rec['base_local'] = None; self.log.append((w.clock.tick, 'uprooted', tr))
+            for p in [p for p in rec.get('parts', []) if p['con'] is not None and not w.core.constraint_alive(p['con'])]:
+                rec['parts'].remove(p); self.detached[p['obj']] = tr                    # 꺾여 떨어진 가지: 이제 막대다. 줄기 속에 박혔던 밑이 빠져나간 뒤 줄기와도 부딪친다
+                self.log.append((w.clock.tick, 'branch_off', tr, p['obj']))
+        for o, tr in list(self.detached.items()):
+            if o not in w.objects or w.objects[o]['body'] is None or tr not in w.objects or w.objects[tr]['body'] is None: self.detached.pop(o); continue
+            Vt = w.mesh_world(tr)[0]; F = w.geom.get(tr)['F']; nf = np.cross(Vt[F[:, 1]] - Vt[F[:, 0]], Vt[F[:, 2]] - Vt[F[:, 0]])
+            nf /= np.linalg.norm(nf, axis=1, keepdims=True) + 1e-300; d = w.mesh_world(o)[0][:, None, :]
+            if not ((np.einsum('pfk,fk->pf', d - Vt[F[:, 0]][None], nf) < 0.01).all(1)).any():   # 가지 꼭짓점이 하나도 줄기(1 cm 여유) 안에 없다
+                w.core.set_bind(w.objects[o]['body'], 0); self.detached.pop(o)
 
-    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts), roots={k: dict(v) for k, v in self.roots.items()},
-                                 n_grp=getattr(self, 'n_grp', 0), n_con=getattr(self, 'n_con', 0), log=list(self.log))
+    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts), roots={k: dict(v, parts=[dict(p) for p in v.get('parts', [])]) for k, v in self.roots.items()},
+                                 n_grp=getattr(self, 'n_grp', 0), n_con=getattr(self, 'n_con', 0), log=list(self.log), detached=dict(self.detached))
     def load(self, st):
         st = st or {}; self.enabled = st.get('enabled', False); self.done = {tuple(c) for c in st.get('done', [])}; self.counts = dict(st.get('counts', {}))
-        self.roots = {k: dict(v) for k, v in st.get('roots', {}).items()}; self.n_grp = st.get('n_grp', 0); self.n_con = st.get('n_con', 0); self.log = list(st.get('log', []))
+        self.roots = {k: dict(v, parts=[dict(p) for p in v.get('parts', [])]) for k, v in st.get('roots', {}).items()}; self.n_grp = st.get('n_grp', 0); self.n_con = st.get('n_con', 0); self.log = list(st.get('log', [])); self.detached = dict(st.get('detached', {}))

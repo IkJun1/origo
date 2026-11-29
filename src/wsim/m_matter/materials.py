@@ -16,13 +16,13 @@ MATERIALS = {
                   source='부싯돌(처트). Y 70~90 GPa, K_Ic 1.2~1.8 MPa√m → G_c ≈ 24 J/m2(어림, 미검증). 밀도 2.6 g/cm3'),
     'wood': dict(density=600.0, friction=0.5, restitution=0.3, rolling=0.03, color=(0.55, 0.40, 0.25),
                  youngs=10e9, poisson=0.35, cut_strength=7e6, cut_energy=2e7, impact_modes='wood_hard',
-                 cut_strength_rip=3e6, cut_energy_rip=8e6, split_energy=300.0, fracture_energy=1.5e4, bend_strength=6e7, contact_modulus=1e9,
+                 cut_strength_rip=3e6, cut_energy_rip=8e6, split_energy=300.0, fracture_energy=1.5e4, bend_strength=6e7, contact_modulus=1e9, chop_energy=5e5,
                  k=0.12, c=1700.0, emissivity=0.9, abrasive=0.1, ignition_T=600.0, char_ignition_T=650.0, char_onset_T=550.0, flame_spread=0.004,
                  burn_flux=0.012, char_flux=0.0025, char_yield=0.25, ash_frac=0.04, o2_vol=1.2, hc_vol=14e6, hc_char=30e6, smoke_yield=0.01,
                  source='건조 침엽수 어림(미검증). 절삭 강도: 결 직각 압축·전단 강도 4~10 MPa 어림. 절삭 에너지 20 J/cm3 어림(미검증). '
                         '결(S01 축약, 물체의 grain): 결을 품는 홈(켜기)은 절삭 강도·에너지가 결을 끊는 홈(자르기)의 약 0.4~0.5배(어림). '
                         '결을 따라 쪼개는 파괴 에너지 G_TL 약 300 J/m2(침엽수 모드 I 150~400), 결을 끊는 파괴 약 15 kJ/m2(어림). '
-                        '휨 강도(파괴 계수) 60 MPa(건조 침엽수 40~100). 영률은 결 방향 값. 접촉 강성 1 GPa: 결 직각 영률·국소 눌림(0.5~1 GPa, 어림), 충돌 에너지 나눔에 쓴다'
+                        '휨 강도(파괴 계수) 60 MPa(건조 침엽수 40~100). 찍기(결 끊기) 0.5 MJ/m²: 잘린 단면 넓이당 돌도끼 타격 에너지(Chalain 지름 20 cm 버드나무 30~60분·덴마크 30 cm 참나무 30분, 타격 약 40 J·분당 약 40번 어림 → 0.1~3 MJ/m², 강철 도끼는 2~4.5배 빠름). 영률은 결 방향 값. 접촉 강성 1 GPa: 결 직각 영률·국소 눌림(0.5~1 GPa, 어림), 충돌 에너지 나눔에 쓴다'
                         '열: k 0.12 W/mK, c 1,700 J/kgK. 연소: 발화(불씨) 약 600 K, 숯 발화 650 K, 탄화 시작 550 K, 불꽃 질량 유속 12 g/m²s, 숯 2.5 g/m²s, '
                         '숯 수율 25%, 숯의 재 4%, 휘발분 연소열 14 MJ/kg(나무 18 MJ/kg − 숯 몫), 숯 30 MJ/kg, 산소 1.2 kg/kg 휘발분, 연기 1%. '
                         '불꽃 확산 4 mm/s. 모두 사전 지식 어림(미검증, C 등급은 문헌 확인 뒤)'),
