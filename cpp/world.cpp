@@ -112,6 +112,9 @@ void World::set_shape(uint32 id, const std::vector<float> &hull, float mass, con
 	MassProperties mp; mp.mMass = mass; mp.mInertia = Mat44::sIdentity();
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = inertia[r * 3 + c];
 	lk.GetBody().GetMotionProperties()->SetMassProperties(dofs(bodies.at(id)), mp);
+	lk.ReleaseLock();
+	for (auto &ag : agents) for (int h = 0; h < 2; ++h)   // 쥔 물체(그 감기 묶음 포함)는 쥔 관성 하한을 다시 건다: 덮어쓰면 복원(하한을 다시 건다)과 어긋났다(A103)
+		if (ag.grip[h] >= 0) { uint32 g = cons[ag.grip[h]].b; int bd = bodies.at(g).bind; if (g == id || (bd != 0 && bd == s.bind)) held_inertia(id, true); }
 	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});   // 작아진 형상 위의 잠든 몸체(J-6)
 }
 

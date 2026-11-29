@@ -35,7 +35,7 @@ SWIM = wade_speed(FLOAT_D)
 class BodyWater:
     def __init__(self, world):
         self.w = world; self.depth = np.zeros(0); self.lift = np.zeros(0); self.eye = np.zeros(0); self.eaten = np.zeros((0, 4))
-        self.eat = np.zeros(0, bool)
+        self.eat = np.zeros(0, bool); self.next_bite = np.zeros(0, np.int64)      # 먹기(A103): 다음 입을 물 수 있는 틱
 
     @staticmethod
     def account(k): return ('body', 'water', int(k))
@@ -62,6 +62,7 @@ class BodyWater:
         if len(self.depth) != n:
             self.depth = np.zeros(n); self.lift = np.zeros(n); self.eye = np.zeros(n); self.eaten = np.zeros((n, 4))
             e = np.zeros(n, bool); m = min(n, len(self.eat)); e[:m] = self.eat[:m]; self.eat = e
+            nb = np.zeros(n, np.int64); m = min(n, len(self.next_bite)); nb[:m] = self.next_bite[:m]; self.next_bite = nb
         self.eaten[:] = 0.0
         if not n: return False
         if not hasattr(w, '_torso_ids') or len(w._torso_ids) != n: w._torso_ids = np.array([a['torso'] for a in w.agents], np.uint32)
@@ -81,7 +82,10 @@ class BodyWater:
             g = w.ground(x[0], x[1]); d = 0.0 if c is None else max(0.0, c[3] - g)
             self.depth[k] = d; self.lift[k] = max(0.0, d - FLOAT_D); cap[k] = wade_speed(min(d, FLOAT_D), 0.0 if c is None else c[5])
             if c is not None: self.eye[k] = c[3] - (x[2] + bs.EYE_Z - bs.TORSO['z'])
-            if self.eat[k]: self._drink(k, x, quat(X[k, 3:7]), g, c, dt)
+            if self.eat[k]:
+                Rk = quat(X[k, 3:7]); self._drink(k, x, Rk, g, c, dt)
+                from ..c_chem.eating import bite
+                e, self.next_bite[k] = bite(w, k, x + Rk @ MOUTH, self.next_bite[k]); self.eaten[k] += e
         self.cap = cap; was = getattr(self, 'capped', np.zeros(n, bool))
         self.capped = np.isfinite(cap) | (self.lift > 0)
         return bool(self.capped.any() or (len(was) == n and was.any()))        # 물에서 나온 틱에도 한 번 더(상한을 되돌린다)
@@ -106,10 +110,11 @@ class BodyWater:
             f = R[:, 0].copy(); f[2] = 0.0; f /= np.linalg.norm(f) + 1e-12
             p = x + f * LEAN; cp = self._cell(p)
             if cp is not None and cp[4] > WET and cp[3] >= g - BANK: got += cp[0].surf.take(cp[1], cp[2], want - got, acc)
-        if got > 0: self.eaten[k] = (got, got, 0.0, 0.0)
+        if got > 0: self.eaten[k] += (got, got, 0.0, 0.0)
 
-    def state(self): return dict(eat=self.eat.copy())
-    def load(self, st): self.eat = np.asarray((st or {}).get('eat', np.zeros(0, bool)), bool).copy()
+    def state(self): return dict(eat=self.eat.copy(), next_bite=self.next_bite.copy())
+    def load(self, st):
+        st = st or {}; self.eat = np.asarray(st.get('eat', np.zeros(0, bool)), bool).copy(); self.next_bite = np.asarray(st.get('next_bite', np.zeros(0, np.int64)), np.int64).copy()
 
 
 def seg_dist(p, a, b):

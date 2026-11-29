@@ -115,9 +115,14 @@ def load(sc, rec, stone, key, h=1, settle=3.0):
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.15], q=q, T=0.6)
     Vb, _ = w.mesh_world(rec['beam']); end = Vb[np.argmax(Vb[:, 0])]
     Vs, _ = w.mesh_world(stone); cs = Vs.mean(0); x, _, _ = p.hand_pose(h)
-    goal = np.array([end[0] - 0.02, SUPPORT[1], Vb[:, 2].max() + (cs[2] - Vs[:, 2].min()) + 0.004])
+    yb = float(Vb[Vb[:, 0] > end[0] - 0.05, 1].mean())                                   # 내민 끝의 실제 y(놓인 토막은 받침 줄에서 몇 cm 비킬 수 있다)
+    goal = np.array([end[0] - 0.02, yb, Vb[:, 2].max() + (cs[2] - Vs[:, 2].min()) + 0.001])
     yield from p.goto(h, goal + [0, 0, 0.06] - (cs - x), q=q, T=0.8)
     yield from p.goto(h, goal - (cs - x), q=q, T=0.6)
+    sb = w.objects[stone]['body']
+    for _ in range(100):                                                                # 쥔 돌의 흔들림(±1 cm)이 잦아든 순간에 놓는다: 움직이는 채 놓으면 4.5 cm 폭 토막에서 굴러떨어졌다
+        yield
+        if np.linalg.norm(w.core.poses64(np.array([sb], np.uint32))[0][7:10]) < 0.02: break
     p.release(h); yield from p.wait(0.3)
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.05, 0, 0.12], q=q, T=0.5)
     yield from p.wait(settle)
