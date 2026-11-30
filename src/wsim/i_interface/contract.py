@@ -2,7 +2,7 @@
 import numpy as np
 from . import body_spec as bs
 
-VERSION = 1                                                          # 1: 몸과 물 감각 water(A102)
+VERSION = 2                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리)
 SENSE = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('frame_tick', '<i8'),         # 시각 프레임 영상은 공유 메모리 고리(프레임 번호 % 3, 개체 번호)에 있고 여기에는 그 시각만(−1 = 아직 없음)
     ('torso_vel', '<f4', 3), ('posture', '<u1'),                          # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기
@@ -13,6 +13,7 @@ SENSE = np.dtype([
     ('audio', '<f4', (2, 160)),                                           # 두 귀 16 kHz 10 ms
     ('smell', '<f4', 4), ('smoke', '<f4'), ('oxygen', '<f4'), ('eaten', '<f4', 4), ('taste', '<f4', 4), ('air_temp', '<f4'),
     ('water', '<f4', 2),                                                  # 발밑 수심(m), 수면 높이 − 눈 높이(m, 양수 = 눈이 물속. 마른 땅이면 땅 − 눈)
+    ('body', '<f4', 8),                                                   # 몸 안: 배고픔, 목마름(0~1), 체온 K, 졸림(0~1), 피로, 아픔, 의식, 살아 있음(B 생리, 1초마다 바뀐다)
 ])
 CMD = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('torso', '<f4', 3), ('hand_x', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_v', '<f4', (2, 3)),
@@ -147,6 +148,7 @@ def build_senses(world, tick, frame_tick, out=None):
     out['posture'] = [world.core.squat_depth(k) > 0 for k in range(n)] if world.posture.any() or world.squatting else 0
     bw = world.bodywater
     if len(bw.depth) == n: out['eaten'] = bw.eaten; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
+    if len(world.physio.sig) == n: out['body'] = world.physio.sig
     air = world.air
     if not hasattr(world, '_torso_ids'): world._torso_ids = np.array([a['torso'] for a in world.agents], np.uint32)
     Xt = world.core.poses64(world._torso_ids)[:, :3]

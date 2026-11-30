@@ -68,7 +68,8 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 		bool moving = ag.depth != ag.squat;
 		if (moving) { float dm = prm.squat_rate * dt; ag.depth += std::clamp(ag.squat - ag.depth, -dm, dm); }   // 다리 힘은 재지 않는다(위치 구동, 7.2절)
 		if (moving || tick % 5 == 0) apply_squat(ag);   // 쪼그림은 스텝마다, 지형 추종은 제어 틱마다(10 ms에 1.4 cm 걷는다)
-		Vec3 vc = qt * Vec3(ag.cmd.v[0], ag.cmd.v[1], 0); float sp = vc.Length();
+		static const Command still; const Command &cm = ag.limp ? still : ag.cmd;   // 축 늘어짐: 영 명령(힘 0, 강성 0)
+		Vec3 vc = qt * Vec3(cm.v[0], cm.v[1], 0); float sp = vc.Length();
 		if (tick % 5 == 0) {   // 비탈·짐 속도 상한(I05, A82): Tobler 꼴 exp(−3.5|tanθ + 0.05|)(최댓값으로 정규화) × max(0, 1 − 짐/40 kg). 비탈은 가려는 쪽 0.5 m 앞 땅 높이 차
 			float load = 0; for (int h = 0; h < 2; ++h) if (ag.grip[h] >= 0) { auto it = bodies.find(cons[ag.grip[h]].b); if (it != bodies.end()) load += it->second.mass; }
 			float tn = 0; RVec3 c = T.GetTranslation();
@@ -76,23 +77,24 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			ag.vlim = prm.run * std::min(1.0f, std::exp(-3.5f * std::fabs(tn + 0.05f)) / std::exp(-3.5f * 0.05f)) * std::max(0.0f, 1.0f - load / prm.load_limit);
 		}
 		float vm = std::min(ag.vmax, ag.vlim); if (sp > vm) vc *= vm / sp;
-		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, ag.cmd.v[2]));
+		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, cm.v[2]));
 		for (int h = 0; h < 2; ++h) {
 			Body *hand = L.TryGetBody(BodyID(ag.hand[h])), *fore = L.TryGetBody(BodyID(ag.fore[h])), *upper = L.TryGetBody(BodyID(ag.upper[h]));
 			RVec3 sh = T * V(ag.shoulder[h]);
 			// 자기 팔 무게는 A가 받친다(근육이 팔을 드는 몫). 쥔 물체 무게는 받치지 않는다(3.5절)
 			float m = 0; for (Body *l : {upper, fore, hand}) { float ml = 1.0f / l->GetMotionProperties()->GetInverseMass(); l->AddForce(-ml * g); m += ml; }
 			torso->AddForce(m * g, sh);
-			float s = std::clamp(ag.cmd.stiff[h], 0.0f, 1.0f);
-			Vec3 x = Vec3(hand->GetCenterOfMassPosition() - T * V(ag.cmd.x[h])), v = hand->GetLinearVelocity();
-			Vec3 vstar = vt + qt * V(ag.cmd.xv[h]);
-			Vec3 F = s * (-prm.K * x + prm.D * (vstar - v)) + qt * V(ag.cmd.ff[h]);   // 감쇠도 강성 비율을 곱한다: s = 0이면 앞먹임 힘만 남는다
+			float s = std::clamp(cm.stiff[h], 0.0f, 1.0f);
+			Vec3 x = Vec3(hand->GetCenterOfMassPosition() - T * V(cm.x[h])), v = hand->GetLinearVelocity();
+			Vec3 vstar = vt + qt * V(cm.xv[h]);
+			Vec3 F = s * (-prm.K * x + prm.D * (vstar - v)) + qt * V(cm.ff[h]);   // 감쇠도 강성 비율을 곱한다: s = 0이면 앞먹임 힘만 남는다
 			float fn = F.Length(); if (fn > prm.Fmax) { F *= prm.Fmax / fn; ag.sat[h] = 1; }
 			float P = F.Dot(v - vt); if (P > prm.Pmax) { F *= prm.Pmax / P; ag.sat[h] = 1; }
 			hand->AddForce(F); torso->AddForce(-F, sh);   // 작용·반작용(A11)
+			ag.work += std::max(0.0f, F.Dot(v - vt)) * dt;
 			F.StoreFloat3(reinterpret_cast<Float3 *>(ag.force[h]));
 			// 손목: 명시적 회전 PD 토크(J-10과 같은 이유로 구속 모터 대신), 토크 상한
-			Quat qe = (qt * Quat(ag.cmd.q[h][1], ag.cmd.q[h][2], ag.cmd.q[h][3], ag.cmd.q[h][0]).Normalized()) * hand->GetRotation().Conjugated();
+			Quat qe = (qt * Quat(cm.q[h][1], cm.q[h][2], cm.q[h][3], cm.q[h][0]).Normalized()) * hand->GetRotation().Conjugated();
 			if (qe.GetW() < 0) qe = -qe;
 			Vec3 ax; float ang; qe.GetAxisAngle(ax, ang);
 			float Imin = 1.0f / hand->GetMotionProperties()->GetInverseInertiaDiagonal().ReduceMax();

@@ -36,6 +36,7 @@ def bite(w, k, mouth, next_tick):
             s = w.food.st.get(o)
             if s is not None: s['m0'] *= (m0 - got) / m0                   # 썩음 손실은 남은 몫에서
         out += (got, got * fd['water'], got * fd['E'], got * r)
+        w.physio.ingest(k, got * fd['water'], got * fd['E'])
         return out, w.clock.tick + int(round(CHEW / 0.002))
     return out, next_tick
 

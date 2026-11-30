@@ -50,9 +50,10 @@ class Air:
         self.relax(dt); dx = self.cell
         buoy = np.clip(0.5 * np.sqrt(np.maximum(self.T - self.T_bg, 0.0) / self.T_bg * 9.81 * dx), 0, 2.0)
         vel = [np.full(self.shape, self.wind[0]), np.full(self.shape, self.wind[1]), self.wind[2] + buoy]
-        K = len(SPECIES)
-        q = np.stack([self.f[s] for s in SPECIES] + [self.T * RHO * CP * self.V])
-        qa = np.array([self.O2_REF * self.V if s == 'O2' else 0.0 for s in SPECIES] + [self.T_bg * RHO * CP * self.V])
+        SP = [s for s in SPECIES if s == 'O2' or self.f[s].any()]          # 빈 종은 건너뛴다: 바깥 공기에도 없어 밀고 퍼뜨려도 0이다(비트 그대로)
+        K = len(SP)
+        q = np.stack([self.f[s] for s in SP] + [self.T * RHO * CP * self.V])
+        qa = np.array([self.O2_REF * self.V if s == 'O2' else 0.0 for s in SP] + [self.T_bg * RHO * CP * self.V])
         qa4 = qa[:, None, None, None]
         fluxv = np.zeros(K + 1)                           # 경계로 나간 양 − 들어온 양
         def padq(x, ax):                                  # 경계 밖은 보통 공기
@@ -80,11 +81,11 @@ class Air:
             qp = padq(q, ax); lap += qp[S(ax, 0, -2)] + qp[S(ax, 2, 0)]
             fluxv += D * ((q[F(ax, 0)] - qa4[:, :, :, 0]).sum((1, 2)) + (q[F(ax, -1)] - qa4[:, :, :, 0]).sum((1, 2)))
         q = q + D * lap
-        for i, s in enumerate(SPECIES): self.f[s] = q[i]
+        for i, s in enumerate(SP): self.f[s] = q[i]
         self.T = q[K] / (RHO * CP * self.V)
-        flux = {s: float(fluxv[i]) for i, s in enumerate(SPECIES)}
+        flux = {s: float(fluxv[i]) for i, s in enumerate(SP)}
         led = self.w.ledger
-        for s in SPECIES:                                  # 경계 교환을 장부에: 장부 계정이 배열 합과 같게(경계 유량 flux[s]와 반올림까지 같다)
+        for s in SP:                                       # 경계 교환을 장부에: 장부 계정이 배열 합과 같게(경계 유량 flux[s]와 반올림까지 같다)
             d = led[self.account(s)] - float(self.f[s].sum())
             if abs(d - flux[s]) > 1e-9 * max(led[self.account(s)], 1e-6):   # 칸 사이 이동이 닫혀 있는지(경계 유량과 합의 변화가 같아야 한다)
                 raise RuntimeError(f'air {s}: array change {d} != boundary flux {flux[s]}')
@@ -95,6 +96,21 @@ class Air:
         """바탕 공기가 날씨 기온 T_out을 따른다(시간 상수 TAU): 창 공기 전체를 같은 만큼 옮긴다(불 기둥 같은 칸 차이는 그대로).
         shortcut: 창 공기의 높이별 기온(밤 역전층)이 없다. 밤 복사 냉각으로 땅이 공기보다 더 차가워지는 것도 없다."""
         d = (self.T_out - self.T_bg) * (1.0 - np.exp(-dt / TAU)); self.T_bg += d; self.T += d
+
+    def flush(self):
+        """창 공기를 바깥 보통 공기로 바꾼다(빨리감기 한 시간마다): 바람 1 m/s면 128 m 창을 2분에 지나므로 한 시간이면 창 공기는 바깥 공기다.
+        종마다 차이를 바깥 계정과 이체하고 온도는 바탕 온도로. 이것이 없으면 빨리감기 동안 흙 증발이 땅 위 칸에 며칠치 쌓였다가 상세로 돌아올 때
+        한꺼번에 응결해 잠열로 칸 온도가 수만 K가 됐다(EXP06, B 생리가 그 공기 온도를 읽어 드러났다)."""
+        led = self.w.ledger
+        for s in SPECIES:
+            d = float(self.f[s].sum()) - (self.O2_REF * self.V * self.f[s].size if s == 'O2' else 0.0)
+            self.f[s][:] = self.O2_REF * self.V if s == 'O2' else 0.0
+            if d > 0: led.transfer(self.account(s), ('external', 'world'), min(d, led[self.account(s)]))
+            elif d < 0: led.transfer(('external', 'world'), self.account(s), -d)
+            r = led[self.account(s)] - float(self.f[s].sum())                          # 합의 반올림을 맞춘다
+            if r > 0: led.transfer(self.account(s), led.ROUNDING, r)
+            elif r < 0: led.absorb_rounding(self.account(s), -r)
+        self.T[:] = self.T_bg
 
     def check(self):
         """배열 합 = 장부 계정(상대 1e-9)."""

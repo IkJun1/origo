@@ -47,9 +47,9 @@ def test_drink_at_bank_and_from_bowl():
     w = World(seed=0, threads=2); k = w.add_agent(0.0, 0.0, 0.0); g = w.ground(0.0, 0.0); s = w.water.surf
     x0 = s.o[0] + np.arange(s.h.shape[1]) + 0.5
     w.water.fill(g + 0.1, mask=np.broadcast_to(x0 > 0.3, s.h.shape))
-    w.bodywater.eat = np.array([True]); acc = w.bodywater.account(k)
+    w.bodywater.eat = np.array([True]); acc = w.bodywater.account(k); m_stand = w.ledger[acc]
     walk(w, k, 0.0, 200)
-    assert acc not in w.ledger.index or w.ledger[acc] == 0.0                # 서서는 입이 닿지 않는다
+    assert w.ledger[acc] <= m_stand                                         # 서서는 입이 닿지 않는다(몸 물은 숨·피부로 줄기만 한다, B 생리)
     w.posture[:] = 1; walk(w, k, 0.0, 120)                                  # 쪼그려 앉는다(0.75 m, 약 1.1 s)
     m0 = w.ledger[acc] if acc in w.ledger.index else 0.0
     blob = w.save(); walk(w, k, 0.0, 200); got = w.ledger[acc] - m0

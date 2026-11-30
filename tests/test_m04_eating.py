@@ -41,9 +41,10 @@ def test_bite_meat_swallow_seed_skip_wood():
     s = hold(w, p, k, 'seed', 'box', [0.005, 0.007, 0.01]); ms = w.ledger[('object', s)]; f0 = w.ledger[account(k)]
     E = eat_for(w, p, k, 8.0)                                              # 앞 고기 한 입을 다 씹은 뒤(12초)
     assert w.objects[s]['body'] is None or s not in w.objects or ('object', s) not in w.ledger.index or w.ledger[('object', s)] == 0
-    assert abs(w.ledger[account(k)] - f0 - ms) < 1e-9 and abs(E[0][2] - ms * 1.37e7) < 1.0, E
+    assert abs(sum(e[0] for e in E) - ms) < 1e-9 and abs(E[0][2] - ms * 1.37e7) < 1.0, E
+    assert ms - 1e-4 < w.ledger[account(k)] - f0 <= ms                  # 위에 든 것은 생리가 소화한다(B, 반감 2시간)
     st = hold(w, p, k, 'wood', 'box', [0.1, 0.01, 0.01]); f1 = w.ledger[account(k)]
-    assert eat_for(w, p, k, 13.0) == [] and w.ledger[account(k)] == f1
+    assert eat_for(w, p, k, 13.0) == [] and w.ledger[account(k)] <= f1
     w.ledger.check_closed()
 
 

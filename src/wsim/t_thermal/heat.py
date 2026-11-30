@@ -79,6 +79,8 @@ class Heat:
             water = w.ledger[('water', obj)] if ('water', obj) in w.ledger.index else 0.0
             L = float(abs(tm.volume)) / A                       # 판 반두께 = 부피 / 겉넓이(판이면 반두께, 막대면 r/2): 열용량이 맞는다
             b = self.bodies[obj] = Body(obj, max(L, 2e-4), A, water / mass if mass > 0 else 0.0, mass)
+            air = getattr(w, 'air', None)
+            if air is not None: b.T[:] = air.T_at(w.centroids([obj])[0])     # 열 상태가 없던 물체는 둘레 공기 온도다(전에는 늘 20 °C: 데워진·날씨 공기에서 COOL_K 안으로 오래 못 들어왔다)
         return b
 
     def T_surface(self, obj):
@@ -190,7 +192,7 @@ class Heat:
         for i, (o, b) in enumerate(zip(objs, B)):                # 식은 물체는 주변 온도로(열 상태를 지운다)
             if b.spot or (burning and o in burning.burn and (burning.burn[o].flaming or burning.burn[o].glowing)): continue
             if np.abs(b.T - T_air[i]).max() < COOL_K and (q_ext[i] == 0):
-                self.bodies.pop(o); w.core.set_temps(np.array([w.objects[o]['body']], np.uint32), np.array([AMBIENT], np.float32))
+                self.bodies.pop(o); w.core.set_temps(np.array([w.objects[o]['body']], np.uint32), np.array([T_air[i]], np.float32))
 
     def _boil(self, T, W, h, rc, B, area=None):
         """끓는점을 넘은 칸: 넘친 에너지로 물을 증발시킨다(잠열). W는 칸 물 질량(kg, 판 전체 넓이 기준)."""
