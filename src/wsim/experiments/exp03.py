@@ -67,9 +67,10 @@ def grip_end(sc, rec, overlap=0.03, h=1):
     rec['gripped'] = p.held(h) == w.objects[sc['stick']]['body']
 
 
-def plough(sc, rec, seconds=60.0, press=0.02, amp=0.04, period=0.8, pitch=0.6, h=1):
-    """불 쟁기(L2 누르며 움직이기): 손을 y축 둘레로 pitch만큼 숙여 막대 끝을 불판 윗면 가운데에 대고, press만큼 아래 목표로 x를 따라 왕복한다.
-    막대 끝에 불이 붙으면(rec['ember_s']) 멈춘다. 막대 끝 위치는 틱마다 되먹임한다(눈으로 보며 맞춤)."""
+def plough(sc, rec, seconds=60.0, force=50.0, amp=0.04, period=0.8, pitch=0.6, h=1):
+    """불 쟁기(L2 누르며 움직이기, B 실행기): 손을 y축 둘레로 pitch만큼 숙여 막대 끝을 불판 윗면 가운데에 대고, force N으로 누르며 x를 따라 왕복한다.
+    막대 끝에 불이 붙으면(rec['ember_s']) 멈춘다. force 50 N: 옛 스크립트의 평균 법선 힘(29 N)인 30 N으로는 불씨까지 45초가 걸려 그동안 막대가 불쏘시개
+    더미를 8~12 cm 밀었다. 50 N이면 10초이고 더미가 2 cm만 밀린다(쥐기 토크 상한 안, BM3)."""
     w, p = sc['world'], sc['puppet']
     x, q, _ = p.hand_pose(h)
     yield from p.goto(h, x + [0, 0, 0.12], q=q, T=0.6)
@@ -78,13 +79,13 @@ def plough(sc, rec, seconds=60.0, press=0.02, amp=0.04, period=0.8, pitch=0.6, h
     Vh, _ = w.mesh_world(sc['hearth']); target = np.array([HEARTH_AT[0], HEARTH_AT[1], Vh[:, 2].max()])
     x, _, _ = p.hand_pose(h); off = tip(w, sc['stick']) - x
     yield from p.goto(h, target + [0, 0, 0.03] - off, q=q1, T=0.8)
-    rec['ember_s'] = None; n = int(round(seconds / 0.01))
-    for i in range(n):
-        ph = 2 * np.pi * i * 0.01 / period
-        x, _, _ = p.hand_pose(h); off = 0.8 * off + 0.2 * (tip(w, sc['stick']) - x)
-        p.set_hand(h, target + [amp * np.sin(ph), 0, -press * min(1.0, i / 50)] - off, [amp * 2 * np.pi / period * np.cos(ph), 0, 0], q1)
-        yield
-        if burning(w, sc['stick']): rec['ember_s'] = (i + 1) * 0.01; return
+    rec['ember_s'] = None; i = 0
+    # 비비기는 B 누르며 움직이기 실행기(BM3): 막대 끝(손 기준 어림)을 불판 가운데에 대고 힘 force로 x를 따라 왕복한다
+    from ..b_body import l2 as L2
+    args = [*p.to_body(target), *p.dir_body([amp, 0, 0]), force, period, int(round(seconds / period)), *p.in_hand(tip(w, sc['stick']), h)]
+    for _ in p.l2(L2.PRESS, args, h):
+        yield; i += 1
+        if burning(w, sc['stick']): rec['ember_s'] = i * 0.01; return
 
 
 def light_tinder(sc, rec, hold_s=60.0, h=1):

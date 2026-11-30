@@ -55,11 +55,10 @@ def press(sc, rec, depth=0.04, strokes=12, push=0.035, h=1):
         o = pot(w); st = w.clay.p[o]
         if st['d'] >= depth: break
         R_, xo = w.body_frame(o); floor = xo + R_ @ [0, 0, st['H'] - st['d']]
-        x, q, _ = p.hand_pose(h); off = lowest_point(w, sc['pestle']) - x
-        yield from p.goto(h, floor + [0, 0, 0.03] - off, q=q, T=0.6)
         d0 = st['d']
-        for i in range(60):                                                       # 0.6 s 누른다
-            p.set_hand(h, floor - [0, 0, push * min(1.0, (i + 1) / 20)] - off, q_world=q); yield
+        from ..b_body import l2 as L2                                        # 누르기는 B 실행기(BM3): 공이 끝(손 기준 어림)을 바닥에 대고 K × push 힘으로 0.6 s
+        for _ in p.l2(L2.PRESS, [*p.to_body(floor), 0, 0, 0, L2.K * push, 0.6, 1, *p.in_hand(lowest_point(w, sc['pestle']), h)], h):
+            yield
             if pot(w) in w.clay.p and w.clay.p[pot(w)]['d'] >= depth: break
         x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.06], q=q, T=0.4)
         rec.setdefault('press_d', []).append((d0, w.clay.p[pot(w)]['d']))

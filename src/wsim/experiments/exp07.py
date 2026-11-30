@@ -53,7 +53,7 @@ def hunt(sc, rec, tries=8, speed=6.0):
         def watch():
             Y = w.core.poses64(np.array([sb], np.uint32))[0]
             if not land and p.held(1) is None and Y[2] < TOP + 0.04 + 0.025 and Y[9] < 0: land.append(Y[:2].copy())   # 놓은 뒤에만
-        for _ in throw(p, 1, X, R, tgt, speed=speed, run=0.25):
+        for _ in throw(p, 1, X, R, tgt, speed=speed, run=0.25, executor=False):   # BM3: 아직 C 대용의 L1(15.12절)
             yield; watch()
         for _ in range(100):
             yield; watch()
@@ -84,7 +84,7 @@ def butcher(sc, rec):
     n0 = sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values())
     V, _ = w.mesh_world(sc['hare']); top = np.array([V[:, 0].mean(), 0, V[:, 2].max()])
     for k in range(4):
-        yield from stroke(sc, rec, 0, sc['knife'], top, V[:, 1].mean() - 0.07, V[:, 1].mean() + 0.07, press=0.025, speed=0.05, passes=4, key='knife')
+        yield from stroke(sc, rec, 0, sc['knife'], top, V[:, 1].mean() - 0.07, V[:, 1].mean() + 0.07, press=0.025, speed=0.05, passes=4, key='knife', executor=False)
         if sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values()) > n0: break
     rec['parts'] = sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values())
 

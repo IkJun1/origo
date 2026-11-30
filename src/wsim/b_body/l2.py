@@ -3,22 +3,28 @@
 실행 중에는 자기 몸 감각(손 위치·자세)만 쓴다. 손 자세는 시작할 때 C가 준 hand_q로 고정한다.
 
   1 휘두르기 swing  : args = 겨냥 점 3, 방향 3, 속도, 가속 거리 run(0이면 0.30 m), 도구 점 3      (EXP01 치기)
-  2 누르며 움직이기 press: args = 시작 점 3, 왕복 진폭 벡터 3, 누르는 힘 N, 주기 s, 횟수, 도구 점 3   (EXP03 비비기·EXP05 누르기)
+  2 누르며 움직이기 press: args = 시작 점 3, 움직임 벡터 3, 누르는 힘 N, 주기 s, 횟수, 도구 점 3, 누르는 방향 3(0이면 아래), 모양
+                      모양 0: 시작 점 둘레 ±움직임 벡터로 사인 왕복(비비기·톱질), 주기 하나가 한 번.
+                      모양 1: 시작 점 → 시작 점 + 움직임 벡터를 일정 속도로 긋고 다음 번은 되돌아온다(긋기), 한 번에 주기 s.
+                      움직임 벡터가 0이면 누르기만(번마다 들었다 다시 누른다: EXP05 누르기)
   3 감기 wrap       : args = 감을 점(손 기준) 3, 감은 수, 당기는 힘 N                              (EXP11 묶기, A의 wrap 명령 하나)
   4 던지기 throw    : args = 놓는 점 3, 방향 3, 속도, 가속 거리 run(0이면 0.35 m), 물체 점 3      (EXP07 던지기)
 
 궤적은 구간 목록(최소 저크, 멈춤, 일정 가속, 등속, 누르며 왕복)이고 시작 뒤 지난 시간의 함수다. 그래서 상태가 작다(state/load).
-실행 잡음(BM4): 시작할 때 겨냥 점에 표준편차 5 mm + 이동 거리의 2%, 속도에 5%를 한 번 건다(계수기 난수: 시드, 개체, 시작 틱).
+실행 잡음(BM4): 시작할 때 겨냥 점에 표준편차 5 mm × min(1, 거리 / 10 cm) + 이동 거리의 2%, 속도에 5%를 한 번 건다(계수기 난수: 시드, 개체, 시작 틱).
+  일정 몫을 짧은 움직임에서 줄인 까닭: 톱질처럼 홈에 날을 2 cm 고쳐 댈 때마다 5 mm가 새로 걸려 자르는 높이가 흩어져 홈이 깊어지지 않았다(EXP01).
 누르기는 손 높이 되먹임으로 힘을 맞춘다(step). shortcut: 누르는 방향은 몸통 −z(아래)다. 실행 중 새 L2 명령은 무시한다(끝나야 다음을 받는다). L1 손 목표에는 잡음을 걸지 않는다(L1은 직접 조종)."""
 import numpy as np
 
 SWING, PRESS, WRAP, THROW = 1, 2, 3, 4
-N_ARGS = 12
+N_ARGS = 16
 DT = 0.01
 K = 3000.0                                # 손 최대 강성 N/m(7.3절): 누르는 힘 = K × 목표가 표면 아래로 들어간 깊이
 RAMP = 0.5                                # s: 누르기를 천천히 시작한다(EXP03 비비기와 같다)
-SEEK = 0.05                               # 누르기: 계획한 면보다 이만큼 아래까지 면을 찾아 내려간다
-NOISE = dict(pos=0.005, frac=0.02, speed=0.05)
+SEEK = 0.05                               # 누르기: 계획한 면보다 이만큼 아래까지 면을 찾아 내려간다(처음 닿기 전)
+SEEK_AFTER = 0.01                         # 처음 닿은 뒤: 마지막으로 닿은 깊이보다 이만큼만 더(가장자리 밖 허공으로 따라 떨어지지 않게: EXP07 도살)
+CORR_MAX = 0.02                           # 손목 휨 보정 상한 m
+NOISE = dict(pos=0.005, frac=0.02, speed=0.05, full=0.10)   # 일정 몫 5 mm는 10 cm 이상 움직일 때 다 걸리고 그보다 짧으면 거리에 비례(2026-11-30 위임 결정)
 
 
 def minjerk(s):
@@ -29,17 +35,21 @@ def qrot(q, v):
     w, x, y, z = q; u = np.array([x, y, z]); t = 2 * np.cross(u, v); return v + w * t + np.cross(u, t)
 
 
-def plan(kind, a, hand0, q, rng=None):
-    """구간 목록과 사건(놓기·감기 틱 오프셋)을 만든다. a: 인자 12, hand0: 지금 손 위치(몸통 기준), q: 손 자세(몸통 기준)."""
+def plan(kind, a, hand0, q, rng=None, q_now=None):
+    """구간 목록과 사건(놓기·감기 틱 오프셋)을 만든다. a: 인자 16, hand0: 지금 손 위치(몸통 기준), q: 명령한 손 자세(몸통 기준),
+    q_now: 지금 손 자세(고유 감각). 휘두르기·던지기의 시작 자리는 지금 손 자세로 도구 점을 놓아 잡는다(무거운 도구에 손목이 처지면
+    명령 자세로 잡은 도구 점이 실제와 달라 날이 계획보다 일찍 닿았다: EXP02 쪼개기에서 6 m/s 명령이 1~5 m/s로 맞음)."""
     a = np.asarray(a, float); hand0 = np.asarray(hand0, float); segs = []; ev = []
+    tool = a[9:12] if kind == PRESS else a[8:11]; qt = q if q_now is None else np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9)
+    tip0 = hand0 + qrot(qt, tool)   # 지금 도구 점(손 기준 도구 점을 지금 손에 붙인 것)
     def noisy(p, sp):
         if rng is None: return p, sp
-        sd = NOISE['pos'] + NOISE['frac'] * float(np.linalg.norm(p - hand0))
+        dist = float(np.linalg.norm(p - tip0)); sd = NOISE['pos'] * min(1.0, dist / NOISE['full']) + NOISE['frac'] * dist   # 짧게 고쳐 대는 움직임은 잡음도 작다
         return p + sd * rng.standard_normal(3), sp * (1 + NOISE['speed'] * rng.standard_normal())
     if kind in (SWING, THROW):
         tgt, d, sp, run = a[0:3], a[3:6], float(a[6]), float(a[7]) or (0.30 if kind == SWING else 0.35)
         d = d / max(np.linalg.norm(d), 1e-9); tgt, sp = noisy(tgt, sp); sp = max(sp, 0.1)
-        start = tgt - d * run - qrot(q, a[8:11])                          # 손이 설 자리: 도구 점이 겨냥 점 앞 run에(인자 8~10 = 도구 점)
+        start = tgt - d * run - qrot(qt, a[8:11])                         # 손이 설 자리: 도구 점이 겨냥 점 앞 run에(인자 8~10 = 도구 점, 지금 손 자세로)
         segs += [('mj', 0.5 if kind == SWING else 0.6, hand0, start), ('hold', 0.6 if kind == SWING else 0.3, start)]
         acc = min(0.12, run / 2) if kind == SWING else run
         t_acc = 2 * acc / sp; segs.append(('acc', t_acc, start, d, sp))
@@ -51,14 +61,17 @@ def plan(kind, a, hand0, q, rng=None):
             segs += [('cruise', 0.07, end, d, sp), ('mj', 0.4, end + d * sp * 0.07, end + d * sp * 0.07 - d * 0.1)]
     elif kind == PRESS:
         p0, amp, F, T, n = a[0:3], a[3:6], float(a[6]), float(a[7]) or 0.8, max(1, int(round(a[8])))
-        p0, _ = noisy(p0, 1.0); base = p0 - qrot(q, a[9:12]); up = base + [0, 0, 0.03]; depth = max(F, 0.0) / K
+        nd = a[12:15] if np.any(a[12:15]) else np.array([0.0, 0.0, -1.0]); nd = nd / np.linalg.norm(nd); shape = int(round(a[15]))
+        p0, _ = noisy(p0, 1.0); base = p0 - qrot(qt, a[9:12]); up = base - nd * 0.03; depth = max(F, 0.0) / K   # 도구 점은 지금 손 자세로
         segs.append(('mj', 0.6, hand0, up))
         for i in range(n):
-            segs.append(('press', T, base, amp, depth, i == 0 or not np.any(amp)))   # 천천히 누르기 시작(0.2 s)은 첫 주기에만(왕복은 이어진다)
-            if not np.any(amp): segs.append(('mj', 0.4, base - [0, 0, depth], up))   # 누르기만: 들었다 다시
-        segs.append(('mj', 0.4, base if np.any(amp) else up, up + [0, 0, 0.03]))
+            if shape == 1: seg_base, seg_amp = (base, amp) if i % 2 == 0 else (base + amp, -amp)
+            else: seg_base, seg_amp = base, amp
+            segs.append(('press', T, seg_base, seg_amp, depth, i == 0 or not np.any(amp), nd, base, shape))   # 천천히 누르기 시작은 첫 번에만(이어 움직이면)
+            if not np.any(amp) and i < n - 1: segs.append(('mj', 0.4, base + nd * depth, up))   # 누르기만: 들었다 다시
+        # 끝에서 들지 않는다: 누른 자리에서 끝나고 그 다음은 C가 정한다(EXP12: 날을 누른 채 놓는다)
     elif kind == WRAP:
-        ev.append(('wrap', 0.0)); segs.append(('hold', 0.3, hand0))
+        ev.append(('wrap', 0.0)); segs.append(('hold', DT / 2, hand0))           # 감기는 A 명령 하나: 그 틱에 끝난다
     return segs, ev
 
 
@@ -73,8 +86,10 @@ def evaluate(segs, t):
             if k == 'acc': a = s[4] / T; return s[2] + s[3] * 0.5 * a * t * t, s[3] * a * t, None
             if k == 'cruise': return s[2] + s[3] * s[4] * t, s[3] * s[4], None
             if k == 'press':
-                base, amp, depth = s[2], s[3], s[4]; w = 2 * np.pi / T; ramp = min(1.0, t / RAMP) if s[5] else 1.0
-                return base + amp * np.sin(w * t) - np.array([0, 0, depth * ramp]), amp * w * np.cos(w * t), (depth * ramp, float(base[2]))
+                base, amp, depth, nd, surf, shape = s[2], s[3], s[4], s[6], s[7], s[8]; ramp = min(1.0, t / RAMP) if s[5] else 1.0
+                if shape == 1: pos, vel = base + amp * (t / T), amp / T
+                else: w = 2 * np.pi / T; pos, vel = base + amp * np.sin(w * t), amp * w * np.cos(w * t)
+                return pos + nd * depth * ramp, vel, (depth * ramp, nd, surf)
         t -= T
     return None
 
@@ -84,11 +99,12 @@ class L2:
     def __init__(self, n, seed=0, noise=True):
         self.run = [None] * n; self.seed, self.noise = int(seed), noise
 
-    def start(self, k, kind, hand, args, hand0, q, tick):
+    def start(self, k, kind, hand, args, hand0, q, tick, q_now=None):
         rng = np.random.Generator(np.random.Philox(key=[self.seed, 100 + k], counter=[int(tick), 0, 0, 0])) if self.noise else None
-        segs, ev = plan(kind, args, hand0, q, rng)
+        segs, ev = plan(kind, args, hand0, q, rng, q_now)
         self.run[k] = dict(kind=int(kind), hand=int(hand), t=0.0, segs=segs, ev=ev, q=np.asarray(q, float), args=np.asarray(args, float),
-                           tool=np.asarray(args[9:12] if kind == PRESS else args[8:11], float))
+                           tool=np.asarray(args[9:12] if kind == PRESS else args[8:11], float),
+                           q0=np.asarray(q if q_now is None else np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9), float))   # q0: 시작 자리를 잡은 손 자세
 
     def step(self, k, hand_now=None, q_now=None):
         """한 제어 틱: (손, 목표 위치, 목표 속도, 손 자세, 사건 목록) 또는 None(끝남·없음). hand_now: 그 손의 지금 위치(몸통 기준, 고유 감각).
@@ -103,10 +119,16 @@ class L2:
         r['t'] += DT
         if out is None: self.run[k] = None; return None
         x, v, press = out
-        if press is not None and hand_now is not None:
-            d, z0 = press; x = x.copy(); x[2] = min(z0 + 0.03, max(z0 - d - SEEK, float(hand_now[2]) - d)); v = v.copy(); v[2] = 0.0
-            if q_now is not None:                                             # 끝 경로(계획 자세로 잡은 손 경로 + 도구) − 지금 자세의 도구
-                q1 = np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9); x[:2] += (qrot(r['q'], r['tool']) - qrot(q1, r['tool']))[:2]
+        if press is not None and hand_now is not None:                       # 누르는 방향 nd의 좌표 s = x·nd 로 힘을 맞춘다
+            d, nd, surf = press; x = x.copy(); v = v - (v @ nd) * nd
+            s_now, s_surf, s_x = float(np.asarray(hand_now) @ nd), float(surf @ nd), float(x @ nd)
+            prev = r.get('s_t')
+            if prev is not None and prev - s_now > 0.5 * d and d > 0: r['s_c'] = max(r.get('s_c', -np.inf), s_now)   # 닿아 있다(손 용수철이 눌림): 닿은 깊이
+            lim = s_surf + d + SEEK if 's_c' not in r else r['s_c'] + d + SEEK_AFTER   # 처음 닿기 전에는 계획 면 아래 SEEK까지, 그 뒤로는 마지막 닿은 깊이 + 1 cm까지
+            s_t = max(s_surf - 0.03, min(lim, s_now + d)); r['s_t'] = s_t; x += (s_t - s_x) * nd
+            if q_now is not None:                                             # 끝 경로(계획 자세로 잡은 손 경로 + 도구) − 지금 자세의 도구(누르는 방향에 수직 몫)
+                q1 = np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9); c = qrot(r['q0'], r['tool']) - qrot(q1, r['tool']); c -= (c @ nd) * nd
+                x += c * min(1.0, CORR_MAX / max(float(np.linalg.norm(c)), 1e-12))   # 손목 보정은 2 cm까지(지나치면 도구를 길 밖으로 민다)
         return r['hand'], x, v, r['q'], fired
 
     def active(self): return np.array([r is not None for r in self.run], bool)

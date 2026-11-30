@@ -70,7 +70,7 @@ class BBody:
         bad = act['version'] != CC.VERSION
         for f in ('l2_args', 'voice'): bad |= ~np.isfinite(act[f].reshape(n, -1)).all(1)
         bad |= (act['l2'] > CC.L2_MAX) | (act['l2_hand'] > 1)
-        why = A.unpack_cmds(C.copy(), int(S['tick'][0]))[4]
+        why = A.unpack_cmds(C.copy(), int(S['tick'][0]))[4]; self.why = why
         bad |= np.array([y is not None for y in why]) | (S['body'][:, 7] < 0.5)    # 죽은 개체의 행동은 버린다(거부로 세지 않는다)
         self.rejected = (bad & (S['body'][:, 7] > 0.5)).astype(np.uint8)
         if bad.any():
@@ -80,12 +80,13 @@ class BBody:
         for k in range(n):                                                    # L2: 시작하고 진행한다(자기 손 위치·자세만 쓴다)
             if self.l2.run[k] is None and not bad[k] and act['l2'][k] != CC.L2_NONE:
                 h = int(act['l2_hand'][k]); q = np.asarray(act['hand_q'][k, h], float); q = q / max(np.linalg.norm(q), 1e-9)
-                self.l2.start(k, int(act['l2'][k]), h, act['l2_args'][k], np.asarray(S['hand_pos'][k, h], float), q, tick)
+                self.l2.start(k, int(act['l2'][k]), h, act['l2_args'][k], np.asarray(S['hand_pos'][k, h], float), q, tick, np.asarray(S['hand_q'][k, h], float))
             hh = self.l2.run[k]['hand'] if self.l2.run[k] is not None else 0
             out = self.l2.step(k, np.asarray(S['hand_pos'][k, hh], float), np.asarray(S['hand_q'][k, hh], float)) if self.l2.run[k] is not None else None
             if out is None: continue
             h, x, v, q, fired = out
-            C['hand_x'][k, h] = x; C['hand_v'][k, h] = v; C['hand_q'][k, h] = q; C['stiff'][k, h] = 1.0; C['ff'][k, h] = 0.0
+            if self.l2.run[k] is None or self.l2.run[k]['kind'] != 3:          # 감기는 손 목표를 건드리지 않는다(C가 끈을 이음매에 눌러 둔 채 감는다: EXP11)
+                C['hand_x'][k, h] = x; C['hand_v'][k, h] = v; C['hand_q'][k, h] = q; C['stiff'][k, h] = 1.0; C['ff'][k, h] = 0.0
             if C['grip'][k, h] == 1: C['grip'][k, h] = 0                       # 실행 중에는 그 손의 쥐기 명령을 받지 않는다(놓기 사건만)
             for e in fired:
                 if e == 'release': C['grip'][k, h] = 2

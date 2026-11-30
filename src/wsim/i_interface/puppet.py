@@ -106,6 +106,48 @@ class Puppet:
             self.set_hand(h, xs, vs, qs); yield
         self.set_hand(h, np.asarray(x, float) - quat_mat(q1[None])[0] @ off, q_world=q1)
 
+    def l2(self, kind, args, h=1, noise=True):
+        """L2 동작 형태를 B 실행기(b_body/l2.py)로 한다(B_REQUIREMENTS BM3): 인자는 몸통 기준(도구 점은 손 기준). 실행기가 낸 그 손의 명령을
+        틱마다 이 꼭두각시 명령에 옮긴다. 실행기는 자기 몸 감각만 쓴다(정답 되먹임 없음). 끝나면 손을 그 자리에 둔다."""
+        from ..b_body.bbody import BBody, act_from_rows
+        from ..b_body import contract_c as CC
+        w, k = self.w, self.k; n = len(w.agents)
+        if getattr(self, 'b', None) is None or self.b.n != n: self.b = BBody(n, seed=w.seed, motor_noise=noise)
+        self.b.l2.noise = noise; first = True
+        try:
+            yield from self._l2_loop(kind, args, h, k, n)
+        finally:
+            self.b.l2.run[k] = None                                       # 부른 쪽이 중간에 끊으면(널이 잘림 등) 실행기를 멈춘다
+        if kind != 3: self.hold(h)                                        # 감기는 C의 손 목표(끈을 눌러 둠)를 그대로 둔다
+
+    def _l2_loop(self, kind, args, h, k, n):
+        from ..b_body.bbody import act_from_rows
+        from ..b_body import contract_c as CC
+        w = self.w; first = True
+        while True:
+            a = CC.still(n); a[k] = act_from_rows([self.row], [(0, 0)])[0]
+            if first: a['l2'][k] = kind; a['l2_hand'][k] = h; a['l2_args'][k] = 0; a['l2_args'][k, :len(args)] = args
+            C = self.b.act(a, contract.build_senses(w, w.clock.tick, -1))
+            if self.b.rejected[k]: raise ValueError(f'L2 command rejected: {self.b.why[k]}, l2 {a["l2"][k]} args {np.round(a["l2_args"][k], 3)} row {np.round(self.row, 3)}')
+            if not first and self.b.l2.run[k] is None and not C['grip'][k, h] == 2: break
+            self.row[3 + 3 * h:6 + 3 * h] = C['hand_x'][k, h]; self.row[9 + 4 * h:13 + 4 * h] = C['hand_q'][k, h]; self.row[17 + 3 * h:20 + 3 * h] = C['hand_v'][k, h]
+            self.row[23 + h] = C['stiff'][k, h]; self.row[25 + 3 * h:28 + 3 * h] = C['ff'][k, h]
+            if C['grip'][k, h] == 2: self.release(h)
+            if C['wrap'][k, 3] >= 1: self.wrap(h, C['wrap'][k, :3].astype(float), int(C['wrap'][k, 3]), float(C['wrap'][k, 4]))
+            first = False
+            yield
+
+    def to_body(self, p_world):
+        """세계 점 → 몸통 기준(C 대용이 겨냥 점을 넘길 때)."""
+        c, qt = self.torso(); return quat_mat(np.asarray(qt)[None])[0].T @ (np.asarray(p_world, float) - c)
+
+    def dir_body(self, d_world):
+        return quat_mat(np.asarray(self.torso()[1])[None])[0].T @ np.asarray(d_world, float)
+
+    def in_hand(self, p_world, h=1):
+        """세계 점 → 손 기준(쥔 도구의 점: C가 눈으로 어림한 값의 대용)."""
+        x, q, _ = self.hand_pose(h); return quat_mat(np.asarray(q)[None])[0].T @ (np.asarray(p_world, float) - x)
+
     def walk_to(self, x, y, yaw, vmax=0.8, wmax=1.2, tol=0.01, carry=()):
         """L1 걷기: 몸통 목표 속도(몸 기준)와 회전 속도만 낸다. 손은 몸통 기준 자리를 유지한다(carry: 그대로 둘 손)."""
         rel = {h: self.row[3 + 3 * h:6 + 3 * h].copy() for h in range(2)}

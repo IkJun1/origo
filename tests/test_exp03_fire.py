@@ -183,7 +183,7 @@ def test_exp03_friction_fire_spreads_and_goes_out(exp03_runs):
 
 def test_exp03_wet_fuel_does_not_catch(exp03_runs):
     sc, rec = exp03_runs[True]; w = sc['world']
-    assert rec['tinder_s'] is None
+    assert rec.get('tinder_s') is None                                                 # 불씨부터 생기지 않으면 불쏘시개 단계가 없다
     assert not any(o in rec.get('ignited', set()) for o in sc['tinder'] + sc['kindling'])
     assert ('ash',) not in w.ledger.index or w.ledger[('ash',)] == 0
     assert w.ledger[w.air.account('vapor')] > 0                                         # 데워진 자리의 물은 증기가 됐다(T02)

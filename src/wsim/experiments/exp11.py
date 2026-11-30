@@ -53,7 +53,8 @@ def lash(sc, rec, h=1):
     yield from p.goto(h, x - [0, 0, gap], q=q, T=0.6)                    # 끈을 이음매 위에 얹듯 내린다(감긴 끈이 이음매에 남는다)
     x, q, _ = p.hand_pose(h)
     from ..o_optics.scene import quat_mat
-    p.wrap(h, quat_mat(np.asarray(q)[None])[0].T @ (P - x), sc['turns'], sc['pull']); yield
+    from ..b_body import l2 as L2                                          # 감기는 B 실행기(BM3)
+    yield from p.l2(L2.WRAP, [*(quat_mat(np.asarray(q)[None])[0].T @ (P - x)), sc['turns'], sc['pull']], h)
     rec['binding'] = getattr(p, 'last_wrap', None)
     yield from p.wait(0.3)
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.1, 0.1, 0.1], q=q, T=0.6)
@@ -114,7 +115,7 @@ def script(sc, rec):
     x, q, _ = p.hand_pose(1); yield from p.goto(1, x + [0, 0, 0.12], q=q, T=0.5)
     tx = p.torso()[0]; yield from p.goto(1, [tx[0] + 0.15, x[1], x[2] + 0.12], q=q, T=0.8)   # 도구를 몸 쪽으로 당겨 들고 걷는다(긴 도구가 널을 쓸지 않게)
     yield from exp01.route(p, (BENCH[0] - 0.34, STICK_AT[1] + 0.18, 0.0))     # 널 앞 뒤로 물러선 자리: 도구 길이만큼 손이 날보다 뒤에 있다
-    yield from exp01.saw(sc, rec, sc['blade'], strokes=300, press=0.03, amp=0.03)     # 자루 끝을 쥐어 손이 날에서 멀다: 손 목표를 더 깊이(미는 힘 약 45 N)
+    yield from exp01.saw(sc, rec, sc['blade'], strokes=300, press=0.03, amp=0.03, executor=False)     # 자루 끝을 쥐어 손이 날에서 멀다: 옛 스크립트는 손 목표를 3 cm 깊이(실제 미는 힘 약 45 N). B 실행기는 힘을 바로 준다
     rec['bound_after_cut'] = w.binding_alive(rec['binding']); rec['held_after_cut'] = p.held(1) == w.objects[sc['handle']]['body']
     if rec.get('cut_s') is None: return
     yield from overload(sc, rec)

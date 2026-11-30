@@ -101,7 +101,8 @@ def lash(sc, rec, h=1):
     yield from p.goto(h, P + [0, -0.03, 0.12], q=q, T=1.0)
     x, q, _ = p.hand_pose(h)
     from ..o_optics.scene import quat_mat
-    p.wrap(h, quat_mat(np.asarray(q)[None])[0].T @ (P - x), sc['turns'], sc['pull']); yield
+    from ..b_body import l2 as L2                                          # 감기는 B 실행기(BM3)
+    yield from p.l2(L2.WRAP, [*(quat_mat(np.asarray(q)[None])[0].T @ (P - x)), sc['turns'], sc['pull']], h)
     rec['binding'] = getattr(p, 'last_wrap', None)
     yield from p.wait(0.3)
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.1, 0.1, 0.1], q=q, T=0.6)

@@ -30,21 +30,15 @@ def lowest_point(w, obj):
     V, _ = w.mesh_world(obj); return V[np.argmin(V[:, 2])]
 
 
-def strike(p, h, tool_point, target, d=(0, 0, -1), speed=3.0, run=0.30, acc=0.12, settle=0.6):
-    """L2 휘두르기: 쥔 도구의 점 tool_point(세계, 지금)를 target으로 방향 d, 속도 speed로 친다(MANIPULATION_LEVELS 2절).
-    도구 점의 손 기준 위치를 고정으로 보고 손 목표 궤적을 B 명령으로 낸다."""
-    d = np.asarray(d, float); d /= np.linalg.norm(d)
-    x, q, _ = p.hand_pose(h); off = np.asarray(tool_point, float) - x
-    start = np.asarray(target, float) - d * run - off
-    yield from p.goto(h, start, q=q, T=0.5)
-    yield from p.wait(settle)
-    t_acc = 2 * acc / speed; T = t_acc + (run - acc) / speed + 0.05 / speed; t = 0.0
-    while t < T:
-        sd, sv = (0.5 * speed / t_acc * t * t, speed / t_acc * t) if t < t_acc else (acc + speed * (t - t_acc), speed)
-        p.set_hand(h, start + d * sd, d * sv, q); yield; t += 0.01
-    p.set_hand(h, start + d * (run - 0.05), q_world=q)       # 맞힌 뒤 손을 되돌린다(새 조각을 짓누르지 않는다)
+def strike(p, h, tool_point, target, d=(0, 0, -1), speed=3.0, run=0.30):
+    """L2 휘두르기(B 실행기, B_REQUIREMENTS BM3): 쥔 도구의 점 tool_point(세계, 지금)를 target으로 방향 d, 속도 speed로 친다.
+    이 함수는 C 대용이다: 정답에서 겨냥 점·방향(몸통 기준)과 도구 점(손 기준)을 어림해 넘기고, 궤적은 B가 자기 몸 감각으로 만든다."""
+    from ..b_body import l2 as L2
+    d = np.asarray(d, float); d /= np.linalg.norm(d); off = p.in_hand(tool_point, h); _, q, _ = p.hand_pose(h)
+    yield from p.goto(h, np.asarray(target, float) - d * run, q=q, T=0.5, tool_point=tool_point)   # C 대용이 눈으로 보며 날을 준비 자리에(L1)
     yield from p.wait(0.3)
-
+    yield from p.l2(L2.SWING, [*p.to_body(target), *p.dir_body(d), speed, run, *off], h)          # 휘두르기는 B(준비 이동이 거의 0)
+    yield from p.wait(0.3)
 
 def box_bowl(a=0.28, H=0.14, t=0.01):
     """네모 그릇: 속 a × a × H(바닥 두께 t, 벽 두께 t). (볼록 부품 점 구름 5개, 속 점 구름) — 몸체 좌표, 바닥 밑면 z = 0."""
@@ -63,9 +57,19 @@ def launch_dir(R, T, speed, g=9.81):
     return np.array([h[0] * np.cos(th), h[1] * np.cos(th), np.sin(th)])
 
 
-def throw(p, h, obj_point, release, target, speed=6.0, run=0.35):
-    """L2 던지기(MANIPULATION_LEVELS 2절): 쥔 물체의 점 obj_point(세계, 지금)가 release를 speed로 지나며 target으로 날아가게
-    손을 그 방향으로 가속하고(일정 가속), 지나기 한 제어 틱 전에 놓는다(놓기 명령은 다음 틱에 걸린다). 손 기준 위치는 고정으로 본다."""
+def throw(p, h, obj_point, release, target, speed=6.0, run=0.35, executor=True):
+    """L2 던지기(B 실행기, BM3): 쥔 물체의 점 obj_point(세계, 지금)가 release를 speed로 지나며 target으로 날아가게 던진다.
+    C 대용: 놓는 점·방향(낮은 포물선, launch_dir)은 몸통 기준, 물체 점은 손 기준으로 넘긴다. 가속·놓기·되돌리기는 B 실행기가 한다."""
+    from ..b_body import l2 as L2
+    if not executor: yield from _throw_l1(p, h, obj_point, release, target, speed, run); return
+    d = launch_dir(release, target, speed); off = p.in_hand(obj_point, h); _, q, _ = p.hand_pose(h)
+    yield from p.goto(h, np.asarray(release, float) - d * run, q=q, T=0.6, tool_point=obj_point)   # C 대용이 물체를 준비 자리에(L1)
+    yield from p.wait(0.3)
+    yield from p.l2(L2.THROW, [*p.to_body(release), *p.dir_body(d), speed, run, *off], h)
+
+
+def _throw_l1(p, h, obj_point, release, target, speed=6.0, run=0.35):
+    """C 대용의 L1 던지기(B 실행기 전의 꼴, EXP07: 실행기 던지기로 바꾸면 사체가 떨어지는 자리가 달라져 도살이 통과하지 못했다. ARCHITECTURE 15.12절)."""
     d = launch_dir(release, target, speed)
     x, q, _ = p.hand_pose(h); off = np.asarray(obj_point, float) - x
     start = np.asarray(release, float) - d * run - off

@@ -11,7 +11,7 @@ from ..i_interface import body_spec as bs
 from .common import prism, strike, lowest_point
 from .exp01 import step, TOP, BENCH, HOME
 
-LOG_AT = np.array([0.40, -0.24]); LYING_AT = np.array([0.40, -0.04]); STICK_Y = 0.07; STICK_X = (0.24, 0.60)
+LOG_AT = np.array([0.40, -0.24]); LYING_AT = np.array([0.40, -0.10]); STICK_Y = 0.07; STICK_X = (0.24, 0.60)   # 눕힌 통나무는 막대에서 14 cm(BM3: 실행 잡음으로 비껴 맞은 통나무가 8 cm 옆 막대를 쳐 떨어뜨렸다)
 
 
 def axe_pts(L=0.07, H=0.09, T=0.035):
@@ -65,8 +65,10 @@ def press_stick(sc, rec, depth=0.08, h=0):
     yield from p.goto(h, [x[0], x[1], top[2] + 0.1], q=q, T=0.6)          # 먼저 들어 올려 막대를 쓸지 않게
     yield from p.goto(h, top + [0, 0, 0.1], q=q, T=0.8)
     yield from p.goto(h, top, q=q, T=0.5)
-    for i in range(150):
-        p.set_hand(h, top - [0, 0, (0.05 + depth) * min(1.0, i / 60)], q_world=q); yield
+    from ..b_body import l2 as L2                                          # 누르기는 B 실행기(BM3): 손바닥 가운데를 막대 윗면에 대고 K × (5 cm + depth) 힘(구동기 상한 300 N)
+    palm = [0.0, 0.0, -bs.HAND['half'][2]]
+    for _ in p.l2(L2.PRESS, [*p.to_body(mid), 0, 0, 0, min(bs.DRIVE['Fmax'], L2.K * (0.05 + depth)), 1.5, 1, *palm], h):
+        yield
         if len(w.stick_parts(sc['stick'])) > 1: break
     rec['stick_parts'] = len(w.stick_parts(sc['stick']))
     x, _, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.12], q=q, T=0.5)

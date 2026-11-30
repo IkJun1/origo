@@ -84,7 +84,7 @@ def press_blade(sc, rec, push=0.015, seconds=1.0, h=1):
     yield from aim(sc, sc['blade'], goal, q, h); yield from p.wait(0.3)
     x, q, _ = p.hand_pose(h); Vb, _ = w.mesh_world(sc['blade']); Vr, _ = w.mesh_world(sc['resin'])
     gap = Vb[:, 2].min() - Vr[:, 2].max()                                    # 날 밑면이 송진 윗면보다 이만큼 위다(손 자세 오차)
-    for i in range(int(seconds / 0.01)):
+    for i in range(int(seconds / 0.01)):                                     # C 대용의 L1 누르기(B 실행기로는 이음이 하나만 생겼다: 열린 문제, ARCHITECTURE 15.12절)
         p.set_hand(h, x - [0, 0, (gap + push) * min(1.0, (i + 1) / 20)], q_world=q); yield
     rec['pend_after_press'] = len(w.bonds.pend)
     p.release(h); yield from p.wait(0.3)
@@ -142,7 +142,7 @@ def script(sc, rec):
     tx = p.torso()[0]; yield from p.goto(1, [tx[0] + 0.15, x[1], x[2] + 0.12], q=q, T=0.8)
     yield from exp01.route(p, (BENCH[0] - 0.34, STICK_AT[1] + 0.18, 0.0))
     rec['joined_before_cut'] = joined(w)
-    yield from exp01.saw(sc, rec, sc['blade'], strokes=300, press=0.03, amp=0.03)
+    yield from exp01.saw(sc, rec, sc['blade'], strokes=300, press=0.03, amp=0.03, executor=False)
     rec['joined_after_cut'] = joined(w); rec['held_after_cut'] = p.held(1) == w.objects[sc['handle']]['body']
     if rec.get('cut_s') is None: rec['stop'] = 'cut'; return
     yield from overload(sc, rec)
