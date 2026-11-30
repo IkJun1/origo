@@ -38,7 +38,8 @@ RefConst<Shape> World::make_shape(const BodySpec &s) const {
 	case CAPSULE: {   // Jolt 캡슐 축은 Y. 몸체 좌표의 z축으로 돌려 둔다
 		RefConst<Shape> cap = CapsuleShapeSettings(p[0], p[1]).Create().Get();
 		float dz = p.size() > 2 ? p[2] : 0.0f;   // 쪼그린 몸통(M9): 캡슐을 위로 옮기고 질량 중심은 원점에 둔다(구속 점이 그대로)
-		r = RotatedTranslatedShapeSettings(Vec3(0, 0, dz), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), cap).Create();
+		bool lying = p.size() > 3 && p[3] != 0.0f;   // 누운 몸통(B BD7): 축 = 몸체 x(앞)
+		r = RotatedTranslatedShapeSettings(Vec3(0, 0, dz), lying ? Quat::sRotation(Vec3::sAxisZ(), -0.5f * JPH_PI) : Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), cap).Create();
 		if (dz != 0.0f) r = OffsetCenterOfMassShapeSettings(Vec3(0, 0, -dz), r.Get()).Create();
 		break; }
 	case HULL: {
@@ -228,14 +229,19 @@ int World::add_agent(const Agent &a) {
 
 // 개체가 세계를 떠난다(P06 빨리감기 전): 마지막 개체만. 쥔 것을 놓고 그 몸에 걸린 구속과 몸체를 지운다
 // shortcut: 마지막 개체만 뺄 수 있다(개체 번호가 충돌 무리·감각 배열 순서라서). 가운데 개체를 빼야 하면 번호 다시 매기기를 넣는다
-void World::remove_last_agent() {
-	if (agents.empty()) throw std::invalid_argument("no agent");
-	int k = int(agents.size()) - 1; Agent a = agents.back();
+void World::remove_last_agent() { if (agents.empty()) throw std::invalid_argument("no agent"); remove_agent(int(agents.size()) - 1); }
+
+// 개체 k를 뺀다(죽어 사체가 됨, B BP6): 뒤 개체의 번호를 하나씩 당긴다(부품 표·인덱스 표·쥐기 구속)
+void World::remove_agent(int k) {
+	if (k < 0 || k >= int(agents.size())) throw std::invalid_argument("remove_agent: bad index");
+	Agent a = agents[k];
 	for (int h = 0; h < 2; ++h) if (agents[k].grip[h] >= 0) release(k, h, 0);
 	uint32 ids[7] = {a.torso, a.upper[0], a.upper[1], a.fore[0], a.fore[1], a.hand[0], a.hand[1]};
 	for (size_t i = 0; i < cons.size(); ++i) if (cons[i].alive) for (uint32 id : ids) if (cons[i].a == id || cons[i].b == id) { remove_constraint(int(i)); break; }
-	agents.pop_back();
+	agents.erase(agents.begin() + k);
 	for (uint32 id : ids) { parts.erase(id); remove_body(id); }
+	for (auto &pp : parts) if (pp.second.agent > k) { --pp.second.agent; agent_ix[BodyID(pp.first).GetIndex()] = pp.second.agent; }
+	for (auto &c : cons) if (c.alive && c.agent > k) --c.agent;
 	touch.assign(agents.size() * 96 * 3, 0.0f);
 }
 

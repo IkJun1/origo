@@ -9,7 +9,9 @@
   0.12(혈관 수축, 36.8 °C 밑) ~ 0.03 m²K/W(확장, 37.2 °C 위), 겉 저항은 1 / (복사 4.7 + 대류 max(3.1, 8.3 √v)), 물에 잠긴 몫은 대류 200 W/m²K.
   36.8 °C 밑이면 떨기(300 W/K, 최대 기초 대사 3배, 33→32 °C에서 멈춘다), 37.0 °C 위면 땀(1 kg/h/K, 최대 1.5 kg/h, 다 마른다고 본다). 숨·피부로 나가는 물도 증발열을 가져간다.
   마른 열은 몸통 공기 칸으로 간다. 28 °C 밑·40 °C 위면 의식을 잃고(구동기가 영 명령, 쥔 것을 놓는다), 24 °C 밑이나 42 °C 위 1시간이면 죽는다.
-- 졸림(BP4): 수면 압력 S가 깨어 있으면 시상수 18.2시간으로 1을 향해 찬다. 잠(시상수 4.2시간으로 준다)은 눕기 자세와 함께 넣는다.
+- 졸림·잠(BP4): 수면 압력 S가 깨어 있으면 시상수 18.2시간으로 1을 향해 차고, 자면 4.2시간으로 준다(두 과정 모형). 다 누워 10분이 지나고 S > 0.15이면 잠든다.
+  S < 0.09(16시간 깨어 있다 8시간 잔 값)이 되거나, 체온이 36~38 °C를 벗어나거나, 귀에 1 Pa(약 94 dB)이 넘는 소리가 오면 깬다. 자는 동안 축 늘어진다(쥔 것을 놓는다).
+- 죽음(BP6): 죽으면 쓰러지고(눕기), 다 누우면 world가 살 물체로 바꾼다(`World._corpses`).
 - physio_rate(사용자 결정 2026-11-30): 저장 에너지 쓰기·흡수·물 잃음·졸림이 그 배로 빨라진다. 열 내기·열 잃음(물리)과 먹은 에너지·질량은 그대로다.
 shortcut: 지방·글리코겐 질량은 장부에 없다(에너지로만 센다, 몸 질량은 그대로 60 kg). 위에서 흡수한 마른 몫은 그때 공기의 생성 기체로 나간다(숨·똥을 나누지 않고 산소를 쓰지 않는다).
   물에 잃는 열도 공기 칸으로 간다(물 온도 배열이 없어 물 온도 = 공기 온도). 습도·옷·햇빛·불 복사가 체온에 없다. 독성을 쓰지 않는다.
@@ -41,9 +43,13 @@ L_V = 2.43e6                        # J/kg 증발열
 K0 = 273.15
 T_SET, T_SHIVER, SHIVER_STOP = K0 + 37.0, K0 + 36.8, K0 + 32.0   # 떨기는 33 °C에서 줄기 시작해 32 °C에서 멈춘다(스위스 단계 HT II 28~32 °C: 떨지 않음)
 COLD_OUT, COLD_DEAD, HOT_OUT, HOT_DEAD, HOT_TIME = K0 + 28, K0 + 24, K0 + 40, K0 + 42, 3600.0
-TAU_WAKE = 18.2 * 3600              # s: 졸림이 차는 시상수(두 과정 모형)
+TAU_WAKE, TAU_SLEEP = 18.2 * 3600, 4.2 * 3600   # s: 졸림이 차는·주는 시상수(두 과정 모형, Daan·Beersma·Borbély 1984)
+S_SLEEP, S_WAKE, LATENCY = 0.15, 0.09, 600.0   # 잠들 수 있는 졸림, 저절로 깨는 졸림(16시간 깨어 8시간 잔 값), 누워 잠들기까지 s
+COMFORT = (K0 + 36.0, K0 + 38.0)   # 체온이 이 밖이면 깬다
+LOUD = 1.0                         # Pa: 이보다 큰 소리가 귀에 오면 깬다(약 94 dB)
 PERIOD = 500                        # 틱(1 s)
-FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'work', 'x', 'y', 'dead', 'out')
+FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'work', 'x', 'y', 'lie_t', 'dead', 'out', 'asleep')
+BOOL = ('dead', 'out', 'asleep')
 
 
 def water_acc(k): return ('body', 'water', int(k))
@@ -53,7 +59,7 @@ def food_acc(k): return ('body', 'food', int(k))
 class Physiology:
     def __init__(self, world, rate=1.0):
         self.w = world; self.rate = float(rate)
-        for f in FIELDS: setattr(self, f, np.zeros(0, bool if f in ('dead', 'out') else float))
+        for f in FIELDS: setattr(self, f, np.zeros(0, bool if f in BOOL else float))
         self.sig = np.zeros((0, 8), np.float32); self.vcap = np.zeros(0)      # vcap: 코어에 건 생리 속도 상한(바뀔 때만 건다)
 
     # ---- 개체 늘고 줄기 ----
@@ -63,12 +69,15 @@ class Physiology:
         if water_acc(k) not in L.index: L.open(water_acc(k), WATER0)
         if food_acc(k) not in L.index: L.open(food_acc(k), 0.0)
         init = dict(gly=GLY_MAX, fat=FAT0, T=T_SET, x=x, y=y)
-        for f in FIELDS: setattr(self, f, np.append(getattr(self, f), init.get(f, 0)).astype(bool if f in ('dead', 'out') else float))
+        for f in FIELDS: setattr(self, f, np.append(getattr(self, f), init.get(f, 0)).astype(bool if f in BOOL else float))
         self.sig = self.signals(); self.vcap = np.append(self.vcap, np.inf)
 
-    def pop(self):
-        for f in FIELDS: setattr(self, f, getattr(self, f)[:-1])
-        self.sig = self.sig[:-1]; self.vcap = self.vcap[:-1]
+    def pop(self): self.remove(len(self.T) - 1)
+
+    def remove(self, k):
+        """개체 k가 빠졌다(뒤 번호가 당겨진다)."""
+        for f in FIELDS: setattr(self, f, np.delete(getattr(self, f), k))
+        self.sig = np.delete(self.sig, k, axis=0); self.vcap = np.delete(self.vcap, k)
 
     def ingest(self, k, water, energy):
         """먹기(A103)가 한 입마다 부른다: 위에 든 물(kg)과 에너지(J). 질량은 이미 ('body', 'food', k) 계정에 있다."""
@@ -86,7 +95,7 @@ class Physiology:
         if not n: return s
         s[:, 0] = np.clip(1 - (self.gut_E + self.gly) / (GUT_FULL + GLY_MAX), 0, 1)
         s[:, 1] = np.clip(self.deficit() / (WEAK * MASS), 0, 1); s[:, 2] = self.T; s[:, 3] = self.S
-        s[:, 6] = ~self.out; s[:, 7] = ~self.dead
+        s[:, 6] = ~(self.out | self.asleep); s[:, 7] = ~self.dead          # 깨어 있음: 의식이 있고 자지 않는다
         return s
 
     # ---- 진행 ----
@@ -142,17 +151,25 @@ class Physiology:
             self.bladder[k] += min(max(have, 0.0), (URINE_MIN + max(0.0, have - WATER0) / URINE_TAU) * dt * r)
             if self.bladder[k] >= BLADDER: self._void(k, X[k])
         for k in np.nonzero(live)[0]: air.add_heat(X[k], float(dry[k]) * dt)
-        # 졸림(깨어 있음)
-        self.S = np.where(live, 1 - (1 - self.S) * np.exp(-dt * r / TAU_WAKE), self.S)
+        # 졸림과 잠
+        self.S = np.where(live & self.asleep, self.S * np.exp(-dt * r / TAU_SLEEP), np.where(live, 1 - (1 - self.S) * np.exp(-dt * r / TAU_WAKE), self.S))
+        lying = np.array([w.lying(k) for k in range(n)], bool)
+        self.lie_t = np.where(lying & live & ~self.asleep, self.lie_t + dt, 0.0)
+        ears = w.acoustics.out
+        loud = np.abs(ears).reshape(n, -1).max(1) > LOUD if ears is not None and len(ears) == n else np.zeros(n, bool)
+        uneasy = (self.T < COMFORT[0]) | (self.T > COMFORT[1]) | loud
+        asleep0 = self.asleep.copy()
+        self.asleep = live & np.where(self.asleep, lying & (self.S >= S_WAKE) & ~uneasy, lying & (self.lie_t >= LATENCY) & (self.S > S_SLEEP) & ~uneasy)
         # 의식·죽음
         self.hot = np.where(self.T > HOT_DEAD, self.hot + dt, 0.0)
         dry_frac = self.deficit() / MASS
         dead = self.dead | (self.gly + self.fat <= 0) | (dry_frac >= DEAD_DRY) | (self.T < COLD_DEAD) | (self.hot >= HOT_TIME)
         out = dead | (self.T < COLD_OUT) | (self.T > HOT_OUT)
-        for k in np.nonzero(out & ~self.out)[0]:
+        limp, was = out | self.asleep, self.out | asleep0
+        for k in np.nonzero(limp & ~was)[0]:
             w.core.set_limp(int(k), True)
             for h in range(2): w.core.release(int(k), h)
-        for k in np.nonzero(~out & self.out)[0]: w.core.set_limp(int(k), False)
+        for k in np.nonzero(~limp & was)[0]: w.core.set_limp(int(k), False)
         self.dead, self.out = dead, out; cap = self.cap()
         for k in np.nonzero(cap != self.vcap)[0]: w.core.set_vmax(int(k), float(min(cap[k], bs.RUN)))   # 자세·물속 상한은 그 경로가 이 상한을 함께 건다
         self.vcap = cap
@@ -175,5 +192,5 @@ class Physiology:
 
     def load(self, st):
         self.rate = float(st.get('rate', 1.0))
-        for f in FIELDS: setattr(self, f, np.asarray(st[f], bool if f in ('dead', 'out') else float).copy())
+        for f in FIELDS: setattr(self, f, np.asarray(st[f], bool if f in BOOL else float).copy())
         self.sig = self.signals(); self.vcap = np.asarray(st['vcap'], float).copy()

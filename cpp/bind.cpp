@@ -195,7 +195,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("set_squat", [](PyWorld &s, int k, float d) { s.w->agents.at(k).squat = d; })   // 몸통을 낮출 목표 깊이(m, 0 = 서기). 코어가 squat_rate로 움직인다
 		.def("speed_cap", [](PyWorld &s, int k) { auto &a = s.w->agents.at(k); return std::min(a.vmax, a.vlim); })   // 지금 이동 속도 상한(자세·비탈·짐)
 		.def("squat_depth", [](PyWorld &s, int k) { return s.w->agents.at(k).depth; })
-		.def("remove_last_agent", [](PyWorld &s) { s.w->remove_last_agent(); })
+		.def("remove_last_agent", [](PyWorld &s) { s.w->remove_last_agent(); }).def("remove_agent", [](PyWorld &s, int k) { s.w->remove_agent(k); })
 		.def("reshape", [](PyWorld &s, uint32 id, int kind, F32 p) { s.w->reshape(id, kind, vecf(p)); })
 		.def("grip", [](PyWorld &s, int k, int h) { s.w->grip(k, h); }).def("release", [](PyWorld &s, int k, int h) { s.w->release(k, h, 0); })
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })

@@ -687,32 +687,72 @@ class World:
             if c not in occ and self._drop_side(c): changed = True
         return changed
 
-    def remove_agent(self):
-        """마지막 개체가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다."""
-        a = self.agents.pop(); self.core.remove_last_agent()
+    def remove_agent(self, k=None):
+        """개체 k(기본 마지막)가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다.
+        뒤 개체의 번호가 하나씩 당겨진다(코어·몸 계정·생리·몸과 물 배열이 함께)."""
+        k = len(self.agents) - 1 if k is None else int(k)
+        a = self.agents.pop(k); self.core.remove_agent(k)
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
-        self.gaze = self.gaze[:-1]; self.posture = self.posture[:-1]; self.torso_shape.pop(); self.physio.pop()
+        self.gaze = np.delete(self.gaze, k); self.posture = np.delete(self.posture, k); self.torso_shape.pop(k); self.physio.remove(k); self.bodywater.remove(k)
         self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
         self.acoustics.jobs = []; self.acoustics.renderer = None; self.acoustics.out = None   # 소리 작업은 개체 수에 묶여 있다. shortcut: 남은 개체가 듣던 1초 안의 소리도 끊긴다
         self.squatting = any(s is not None for s in self.torso_shape)
 
+    def lying(self, k):
+        """개체 k가 다 누웠나(몸통 캡슐이 누운 꼴)."""
+        s = self.torso_shape[k]; return s is not None and len(s) == 4
+
+    def body_posture(self):
+        """실제로 따르는 자세: 명령 자세, 단 의식을 잃었거나 자는 개체는 눕는다(쓰러진다, B 생리)."""
+        p = self.posture.copy(); ph = self.physio
+        if len(ph.T) == len(p): p[ph.out | ph.asleep] = 2
+        return p
+
     def _apply_posture(self):
         """자세 명령(M9): 코어가 몸통을 스텝마다 낮추거나 올리고, 여기서는 이 제어 틱이 끝날 때의 깊이로 몸통 캡슐을 맞춘다
         (내려갈 때는 먼저 줄이고 올라갈 때는 늦게 늘려 맨 아래가 땅에 닿지 않는다). 쪼그린 동안 걷는 속도 상한은 0.3 m/s."""
-        q = bs.SQUAT; dmax = q['rate'] * PERIODS['control'] * DT; bw = self.bodywater; pcap = self.physio.cap()
+        q = bs.SQUAT; dmax = q['rate'] * PERIODS['control'] * DT; bw = self.bodywater; pcap = self.physio.cap(); post = self.body_posture()
         for k, a in enumerate(self.agents):
-            goal = q['depth'] if self.posture[k] else 0.0; d = self.core.squat_depth(k)
+            goal = (0.0, q['depth'], bs.LIE['depth'])[post[k]]; d = self.core.squat_depth(k)
             if len(bw.lift) > k and bw.lift[k] > 0: goal = -float(bw.lift[k])   # 깊은 물: 몸통을 들어 뜬다(A102, 쪼그림보다 먼저)
             wcap = float(min(bs.RUN, bw.cap[k])) if len(bw.lift) > k else bs.RUN   # 물속 걷기 상한
             wcap = min(wcap, float(pcap[k]))                                    # 생리 상한(물을 잃음)
-            if goal == d and self.torso_shape[k] is None and not self.posture[k]:
+            if goal == d and self.torso_shape[k] is None and not post[k]:
                 self.core.set_vmax(k, wcap); continue                        # 다 일어섰다: 쪼그림 상한을 푼다(처음 꼴은 여기서 빠져 0.3 m/s가 남았다)
-            self.core.set_squat(k, goal); self.core.set_vmax(k, min(wcap, q['walk'] if goal > 0 or d > 0 else bs.RUN))
-            p = bs.torso_capsule(d + float(np.clip(goal - d, -dmax, dmax)))
+            self.core.set_squat(k, goal); self.core.set_vmax(k, 0.0 if post[k] == 2 else min(wcap, q['walk'] if goal > 0 or d > 0 else bs.RUN))
+            dn = d + float(np.clip(goal - d, -dmax, dmax))
+            p = list(bs.LIE['shape']) if post[k] == 2 and dn >= bs.LIE['depth'] - 1e-6 else bs.torso_capsule(dn)   # 다 낮췄으면 캡슐을 눕힌다
             if p != (self.torso_shape[k] or bs.torso_capsule(0.0)):
                 self.core.reshape(a['torso'], ka.CAPSULE, np.asarray(p, np.float32)); self.changed.add(a['torso'])
                 self.torso_shape[k] = None if len(p) == 2 else p
         self.squatting = any(s is not None for s in self.torso_shape) or any(self.core.squat_depth(k) for k in range(len(self.agents)))
+
+    def _corpses(self):
+        """죽어 다 누운 개체를 살 물체(같은 길이의 누운 캡슐, 몸 질량 60 kg)로 바꾸고 개체를 뺀다. 질량은 몸 물·위 계정에서, 모자란 몫(몸의 마른 몫,
+        장부 밖에 있던 것)은 바깥 계정에서 온다. shortcut: 사체는 캡슐 하나다(팔이 없다). 무게 중심·속도는 몸통 것을 쓴다."""
+        from ..b_body import physiology as P
+        from ..m_matter import materials
+        from ..o_optics.scene import quat_mat
+        for k in sorted(np.nonzero(self.physio.dead)[0], reverse=True):
+            if not self.lying(k): continue
+            X = self.core.poses64(np.array([self.agents[k]['torso']], np.uint32))[0]
+            rho = materials.get('flesh')['density']; h = bs.LIE['shape'][0]
+            r = max(float(x.real) for x in np.roots([4 / 3 * np.pi, 2 * np.pi * h, 0.0, -P.MASS / rho]) if abs(x.imag) < 1e-9 and x.real > 0)   # ρ(π r² 2h + 4/3 π r³) = 60 kg
+            m = rho * (np.pi * r * r * 2 * h + 4 / 3 * np.pi * r ** 3)
+            L = self.ledger; fund = ('body', 'corpse')
+            if fund not in L.index: L.open(fund, 0.0)
+            for acc in (P.water_acc(k), P.food_acc(k)):
+                L.transfer(acc, fund, min(L[acc], m - L[fund]))
+            if L[fund] < m: L.transfer(('external', 'world'), fund, m - L[fund])
+            qx = np.array([np.cos(np.pi / 4), 0.0, np.sin(np.pi / 4), 0.0])                   # 몸체 z(캡슐 축) → 몸통 x(누운 축): y축 둘레 +90°
+            w0, x0, y0, z0 = X[3:7]; w1, x1, y1, z1 = qx
+            q = [w0 * w1 - x0 * x1 - y0 * y1 - z0 * z1, w0 * x1 + x0 * w1 + y0 * z1 - z0 * y1, w0 * y1 - x0 * z1 + y0 * w1 + z0 * x1, w0 * z1 + x0 * y1 - y0 * x1 + z0 * w1]
+            for acc in (P.water_acc(k), P.food_acc(k)): L.rename(acc, acc[:2] + ('dead', int(self.clock.tick), int(k)))   # 빈 계정은 이름만 남긴다
+            self.remove_agent(k)
+            for j in range(k + 1, len(self.agents) + 1):
+                for acc in (P.water_acc, P.food_acc): L.rename(acc(j), acc(j - 1))
+            o = self.add_object('flesh', 'capsule', [h, r], X[:3], q, fund_from=fund)
+            self.corpses = getattr(self, 'corpses', []) + [(int(self.clock.tick), int(k), o)]   # (틱, 개체 번호, 사체 물체) 기록
 
     def poke(self, body, J, point, tick=None):
         """힘 기반 조작(I03): 다음 제어 틱 시작에 충격량을 건다. 상한은 호출한 쪽(관찰자)이 건다."""
@@ -723,7 +763,8 @@ class World:
         """한 제어 틱(5 스텝). 시각 경계(16틱)에서 나눠 돌려 프레임 시각이 정확하다."""
         if commands is not None: self.core.set_commands(np.asarray(commands, np.float32))
         wading = self.bodywater.step(PERIODS['control'] * DT) if self.agents else False
-        if self.squatting or self.posture.any() or wading: self._apply_posture()
+        ph = self.physio
+        if self.squatting or self.posture.any() or wading or ph.out.any() or ph.asleep.any(): self._apply_posture()
         due = [p for p in self.pending if p[0] <= self.clock.tick]; self.pending = [p for p in self.pending if p[0] > self.clock.tick]
         for _, b, J, P in due:
             self.core.add_impulse(b, J, P); self.inputs.append((self.clock.tick, b, J, P))
@@ -771,6 +812,7 @@ class World:
         self.core.clear_push()                                           # 시험 하중(push)은 이 제어 틱 동안만
         if self.animals.a: self.animals.step(PERIODS['control'] * DT)   # 다음 제어 틱의 걷는 힘(push)을 건다
         if self.bindings: self._watch_bindings()
+        if ph.dead.any(): self._corpses()                                       # 죽어 다 쓰러진 개체는 사체 물체가 된다(B BP6)
         if self.agents: self.follow_agents()                                     # 창이 개체를 따라간다(A79·A84, 제어 틱마다: 창 밖으로 나간 뒤 10 ms 안에 땅이 생긴다)
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 

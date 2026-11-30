@@ -28,6 +28,11 @@ class Ledger:
         if not (math.isfinite(amount) and amount >= 0): raise LedgerError(f'bad opening amount {amount}')
         self._add(name, float(amount)); self.initial = self.total()
 
+    def rename(self, old, new):
+        """계정 이름만 바꾼다(재고 그대로): 개체 번호가 당겨질 때 몸 계정을 따라 옮긴다(B 사체)."""
+        if new in self.index: raise LedgerError(f'account exists: {new}')
+        i = self.index.pop(old); self.index[new] = i; self.names[i] = new; self.external[i] = new[0] == 'external'
+
     def __getitem__(self, name):
         return float(self.v[self.index[name]])
 

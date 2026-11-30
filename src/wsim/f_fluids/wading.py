@@ -112,6 +112,12 @@ class BodyWater:
             if cp is not None and cp[4] > WET and cp[3] >= g - BANK: got += cp[0].surf.take(cp[1], cp[2], want - got, acc)
         if got > 0: self.eaten[k] += (got, got, 0.0, 0.0)
 
+    def remove(self, k):
+        """개체 k가 빠졌다(뒤 번호가 당겨진다)."""
+        for f in ('depth', 'lift', 'eye', 'eaten', 'eat', 'next_bite', 'cap', 'capped'):
+            v = getattr(self, f, None)
+            if v is not None and len(v) > k: setattr(self, f, np.delete(v, k, axis=0))
+
     def state(self): return dict(eat=self.eat.copy(), next_bite=self.next_bite.copy())
     def load(self, st):
         st = st or {}; self.eat = np.asarray(st.get('eat', np.zeros(0, bool)), bool).copy(); self.next_bite = np.asarray(st.get('next_bite', np.zeros(0, np.int64)), np.int64).copy()

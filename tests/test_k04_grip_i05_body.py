@@ -101,7 +101,7 @@ def test_m9_squat_reaches_ground_and_restores():
     run(w, [p], up())
     assert abs(p.torso()[0][2] - bs.TORSO['z']) < 1e-3 and w.torso_shape[k] is None and np.array_equal(w.core.spec(w.agents[k]['torso'])['p'], np.float32([bs.TORSO['half_len'], bs.TORSO['radius']]))
     assert p.held(1) == w.objects[stone]['body']
-    b = C.pack_cmd(C.zero_row(), (0, 0), 7, posture=2); assert C.unpack_cmds(np.frombuffer(b, C.CMD).copy(), 7)[4][0] == 'range'
+    b = C.pack_cmd(C.zero_row(), (0, 0), 7, posture=3); assert C.unpack_cmds(np.frombuffer(b, C.CMD).copy(), 7)[4][0] == 'range'   # 2는 눕기(계약 v2)
 
 
 def test_torso_follows_terrain_on_slopes():

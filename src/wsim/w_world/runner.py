@@ -204,6 +204,7 @@ class Runner:
             self.follow_camera()
             if self.w.clock.tick // 5000 != self.map_tick: self.map_tick = self.w.clock.tick // 5000; self.send_map()
         w = self.w; k = w.clock.tick; n = len(w.agents)
+        if n != len(self.S): raise RuntimeError('agent count changed (death -> corpse): the runner keeps one B process per agent')   # shortcut: 죽은 개체의 B 연결 끊기는 B 프로세스(ARCHITECTURE 15.7 2)에서
         t = time.perf_counter()
         # 1) 감각 묶음 S_k를 보낸다(B가 있으면). 청각은 앞 제어 틱 작업의 블록(소리 프로세스가 한 틱 동안 합성한다)
         if self.sound and len(self.sent) >= 2:                # 한 작업 앞 블록: 소리 프로세스가 물리 한 틱 동안 합성한다(청각 30 ms 늦음, A50)
