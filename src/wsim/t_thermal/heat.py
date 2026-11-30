@@ -15,6 +15,7 @@ H_CONV = 10.0              # 자연 대류 열전달 계수 W/m²K(사전 지식
 C_WATER, L_VAP, T_BOIL = 4186.0, 2.257e6, 373.15
 SPOT_T = 1.0               # 국소 기둥은 이 시간(s) 동안 마찰이 없으면 판으로 돌아간다(온도를 판 겉에 섞는다)
 NEW_BODY_W = 5.0           # 열 상태가 없는 물체는 마찰 일률이 이보다 클 때만 새로 만든다(그보다 작으면 데워짐이 1 K에 못 미친다, D2)
+SUSTAIN_J, SUSTAIN_TAU = 1.0, 1.0   # 문턱 밑 마찰 일도 물체마다 쌓고(시상수 1 s로 잊는다) 1 J를 넘으면 열 상태를 만든다(A108: 꾸준한 1 W 비비기가 작은 자리를 데운다)
 COOL_K = 0.5               # 모든 칸이 공기 온도와 이만큼 안이고 물이 그대로면 열 상태를 지운다(주변 온도로 돌아감)
 
 
@@ -63,7 +64,7 @@ class Body:
 
 class Heat:
     def __init__(self, world):
-        self.w = world; self.bodies = {}; self.log = []
+        self.w = world; self.bodies = {}; self.log = []; self.pend = {}   # pend: 열 상태 없는 물체의 쌓인 작은 마찰 일 (J, 틱)
         self.friction_in = 0.0                                 # 받은 마찰 일 합(T03 경로 시험)
         self.untracked = 0.0                                   # 열 상태 없이 흘려보낸 작은 마찰 일(D2: 에너지는 장부가 아니다)
 
@@ -89,11 +90,12 @@ class Heat:
         return max(b.T[0], b.spot_T[0]) if b.spot else b.T[0]
 
     def state(self):
-        return {k: {s: (np.copy(getattr(b, s)) if isinstance(getattr(b, s), np.ndarray) else getattr(b, s)) for s in Body.__slots__} for k, b in self.bodies.items()}
+        d = {k: {s: (np.copy(getattr(b, s)) if isinstance(getattr(b, s), np.ndarray) else getattr(b, s)) for s in Body.__slots__} for k, b in self.bodies.items()}
+        d['__pend__'] = dict(self.pend); return d
 
     def load(self, st):
-        self.bodies = {}
-        for k, d in (st or {}).items():
+        self.bodies = {}; st = dict(st or {}); self.pend = dict(st.pop('__pend__', {}))
+        for k, d in st.items():
             b = Body.__new__(Body)
             for s in Body.__slots__: setattr(b, s, d[s])
             self.bodies[k] = b
@@ -110,17 +112,30 @@ class Heat:
             p.water *= 1 - mc / (mp + mc); c.water = p.water * mc / max(mp, 1e-12)
 
     # ---- 입력 ----
+    def _sustained(self, oa, ob, W):
+        """문턱 밑 마찰 일 W를 두 물체의 쌓인 일에 더한다(시상수 SUSTAIN_TAU로 잊는다). 어느 쪽이든 SUSTAIN_J를 넘으면 참."""
+        t = self.w.clock.tick; hit = False
+        if not hasattr(self, 'pend'): self.pend = {}
+        for o in (oa, ob):
+            if o is None: continue
+            acc, t0 = self.pend.get(o, (0.0, t)); acc = acc * np.exp(-(t - t0) * 0.002 / SUSTAIN_TAU) + W
+            self.pend[o] = (acc, t); hit |= acc >= SUSTAIN_J
+        if len(self.pend) > 256: self.pend = {o: v for o, v in self.pend.items() if v[0] * np.exp(-(t - v[1]) * 0.002 / SUSTAIN_TAU) > 1e-3}
+        return hit
+
     def add_friction(self, rows, dt):
         """코어 쌍 요약의 마찰 일을 두 물체에 effusivity 비로 나눈다. 일의 자리는 국소 기둥이다."""
         if not len(rows): return
         w = self.w
         hot = np.array([w.objects[o]['body'] for o in self.bodies if w.objects[o]['body'] is not None], np.float64)
         keep = (rows[:, 3] / (np.maximum(rows[:, 11], 1) * dt) >= NEW_BODY_W) | np.isin(rows[:, 0], hot) | np.isin(rows[:, 1], hot)
+        for i in np.nonzero(~keep & (rows[:, 3] > 0))[0]:                  # 문턱 밑: 쌓인 일이 SUSTAIN_J를 넘으면 받는다(A108)
+            keep[i] = self._sustained(w.body_obj.get(int(rows[i, 0])), w.body_obj.get(int(rows[i, 1])), float(rows[i, 3]))
         self.untracked += float(rows[~keep, 3].sum())
         sel = rows[keep & (rows[:, 3] > 0)]
         for r in sel:
             a, b = int(r[0]), int(r[1]); oa, ob = w.body_obj.get(a), w.body_obj.get(b)
-            if oa not in self.bodies and ob not in self.bodies and r[3] / (r[11] * dt) < NEW_BODY_W:
+            if oa not in self.bodies and ob not in self.bodies and r[3] / (r[11] * dt) < NEW_BODY_W and max(self.pend.get(oa, (0.0, 0))[0], self.pend.get(ob, (0.0, 0))[0]) < SUSTAIN_J:
                 self.untracked += r[3]; continue                     # 작은 마찰열(빠른 거르기)
             mats = [w.body_material(a), w.body_material(b)]
             if mats[0] is None or mats[1] is None: continue
@@ -128,7 +143,7 @@ class Heat:
             n = r[8:11] / (np.linalg.norm(r[8:11]) + 1e-300)
             for o, share, nn in ((oa, e[0] / (e[0] + e[1]), n), (ob, e[1] / (e[0] + e[1]), -n)):
                 if o is None or 'k' not in materials.get(w.objects[o]['material']): continue
-                if o not in self.bodies and r[3] * share / (r[11] * dt) < NEW_BODY_W:
+                if o not in self.bodies and r[3] * share / (r[11] * dt) < NEW_BODY_W and self.pend.get(o, (0.0, 0))[0] < SUSTAIN_J:
                     self.untracked += r[3] * share; continue                 # 작은 마찰열: 온도에 드러나지 않는다(받은 일은 적어 둔다)
                 bd = self.get(o)
                 if bd is None: continue

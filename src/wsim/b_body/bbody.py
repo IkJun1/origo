@@ -4,10 +4,12 @@
   촉각: 압력·미끄러짐 상대 잡음 7%(힘 구별 문턱), 온도 잡음 0.5 K. 고유 감각: 위치 2 mm, 속도 1 cm/s, 자세 0.005.
 - 행동: 범위·유한·버전 검사를 A 계약(I02)과 같은 규칙으로 하고, 거부한 개체는 가만히 + 다음 관측 rejected = 1.
 상태: 청각 창(앞 묶음 240 샘플)과 rejected뿐(state/load).
-shortcut: L2 동작 형태와 실행 잡음(BM2·BM4)은 B 3단계 3, 발성 합성(BD5)은 4. 지금 l2 > 0은 거부하고 voice는 소리를 내지 않는다.
+- L2(BM2): l2 > 0인 행동이 오면 그 손에 실행기를 시작하고(b_body/l2.py), 끝날 때까지 그 손의 L1 필드를 무시한다. 관측 고유 감각 l2_active = 1.
+shortcut: 발성 합성(BD5)은 B 3단계 4: 지금 voice는 소리를 내지 않는다.
   잡음 크기는 수용기 문턱에서 고른 어림이다(미검증, 측정은 B 4단계)."""
 import numpy as np
 from . import contract_c as CC
+from .l2 import L2
 from ..i_interface import contract as A, body_spec as bs
 
 SPECS = dict(basic=dict(img=3, touch_rel=0.07, temp=0.5, pos=0.002, vel=0.01, quat=0.005))
@@ -17,8 +19,8 @@ SEED_KEY = dict(vision=1, touch=2, proprio=3)
 
 
 class BBody:
-    def __init__(self, n, seed=0, spec='basic'):
-        self.n, self.seed, self.p = n, int(seed), SPECS[spec]
+    def __init__(self, n, seed=0, spec='basic', motor_noise=True):
+        self.n, self.seed, self.p = n, int(seed), SPECS[spec]; self.l2 = L2(n, seed, motor_noise)
         self.buf = np.zeros((n, 2, WIN), np.float32); self.rejected = np.zeros(n, np.uint8)
         self._img_ft = None; self._img = None
 
@@ -45,7 +47,7 @@ class BBody:
         T[..., 2] += p['temp'] * g.standard_normal(T[..., 2].shape, np.float32); O['touch'] = T
         g = self.rng('proprio', tick); cols = []
         for name, m in CC.PROPRIO:
-            if name == 'l2_active': v = np.zeros((n, 1), np.float32)
+            if name == 'l2_active': v = self.l2.active().astype(np.float32)[:, None]
             elif name == 'gaze': v = np.zeros((n, 1), np.float32)          # 고개 각은 명령이 정한다(B가 안다): 지금은 0. shortcut: 명령한 고개 각을 되돌려 주지 않는다
             else:
                 v = np.asarray(S[name], np.float32).reshape(n, m).copy()
@@ -67,17 +69,31 @@ class BBody:
         for f in ('torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'gaze', 'posture', 'eat'): C[f] = act[f]
         bad = act['version'] != CC.VERSION
         for f in ('l2_args', 'voice'): bad |= ~np.isfinite(act[f].reshape(n, -1)).all(1)
-        bad |= act['l2'] != CC.L2_NONE
+        bad |= (act['l2'] > CC.L2_MAX) | (act['l2_hand'] > 1)
         why = A.unpack_cmds(C.copy(), int(S['tick'][0]))[4]
         bad |= np.array([y is not None for y in why]) | (S['body'][:, 7] < 0.5)    # 죽은 개체의 행동은 버린다(거부로 세지 않는다)
         self.rejected = (bad & (S['body'][:, 7] > 0.5)).astype(np.uint8)
         if bad.any():
             z = np.zeros(1, A.CMD); z['version'] = A.VERSION; z['hand_q'][..., 0] = 1.0
             for i in np.nonzero(bad)[0]: t = C['tick'][i]; C[i] = z[0]; C['tick'][i] = t
+        tick = int(S['tick'][0])
+        for k in range(n):                                                    # L2: 시작하고 진행한다(자기 손 위치·자세만 쓴다)
+            if self.l2.run[k] is None and not bad[k] and act['l2'][k] != CC.L2_NONE:
+                h = int(act['l2_hand'][k]); q = np.asarray(act['hand_q'][k, h], float); q = q / max(np.linalg.norm(q), 1e-9)
+                self.l2.start(k, int(act['l2'][k]), h, act['l2_args'][k], np.asarray(S['hand_pos'][k, h], float), q, tick)
+            hh = self.l2.run[k]['hand'] if self.l2.run[k] is not None else 0
+            out = self.l2.step(k, np.asarray(S['hand_pos'][k, hh], float), np.asarray(S['hand_q'][k, hh], float)) if self.l2.run[k] is not None else None
+            if out is None: continue
+            h, x, v, q, fired = out
+            C['hand_x'][k, h] = x; C['hand_v'][k, h] = v; C['hand_q'][k, h] = q; C['stiff'][k, h] = 1.0; C['ff'][k, h] = 0.0
+            if C['grip'][k, h] == 1: C['grip'][k, h] = 0                       # 실행 중에는 그 손의 쥐기 명령을 받지 않는다(놓기 사건만)
+            for e in fired:
+                if e == 'release': C['grip'][k, h] = 2
+                if e == 'wrap': a = self.l2.run[k]['args'] if self.l2.run[k] else act['l2_args'][k]; C['wrap'][k] = [a[0], a[1], a[2], a[3], a[4]]
         return C
 
-    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy())
-    def load(self, st): self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self._img_ft = None
+    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy(), l2=self.l2.state())
+    def load(self, st): self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self._img_ft = None
 
 
 def act_from_rows(rows, grips, tick=0):
