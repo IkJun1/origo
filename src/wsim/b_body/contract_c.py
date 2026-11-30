@@ -1,0 +1,38 @@
+"""B→C 계약 v1(B_REQUIREMENTS 6절 BI1~BI3, ARCHITECTURE 15.5절). 개체마다 고정 배치 구조체 하나, [개체 수] 배열로 주고받는다.
+정답 차단: 물체 ID·세계 좌표·재료 이름·다른 개체 상태가 어떤 필드에도 없다(이름 조각 검사 FORBIDDEN, 값은 몸 기준).
+비정상 행동(유한하지 않음·범위 밖·버전 다름)은 거부하고 그 틱은 가만히(영 명령, 쥐기 유지), 다음 관측의 rejected에 1을 준다."""
+import numpy as np
+from ..i_interface import body_spec as bs
+
+VERSION = 1
+BANDS = 40
+PROPRIO = [('torso_vel', 3), ('posture', 1), ('elbow', 2), ('hand_pos', 6), ('hand_q', 8), ('hand_vel', 6), ('grip', 2), ('grip_force', 6),
+           ('saturated', 2), ('water', 2), ('gaze', 1), ('l2_active', 1)]          # 고유 감각 40(몸통·손 기준)
+N_PROPRIO = sum(m for _, m in PROPRIO)
+OBS = np.dtype([
+    ('version', '<u2'), ('tick', '<i8'), ('rejected', '<u1'),                 # rejected: 바로 앞 행동을 거부했다(BI3)
+    ('vision', '<u1', (bs.CAMERA['res'], bs.CAMERA['res'], 3)),               # 눈 영상(기본 사양 한 눈). 자거나 죽으면 0(눈 감음)
+    ('hearing', '<f4', (2, BANDS)),                                           # 두 귀 달팽이관 대역 세기(지난 25 ms, Pa²)
+    ('touch', '<f4', (bs.TOUCH_CELLS, 3)),                                    # 칸마다 압력 Pa, 미끄러짐(접선 힘) N, 온도 K
+    ('proprio', '<f4', N_PROPRIO),
+    ('body', '<f4', 8),                                                       # 몸 안: 배고픔, 목마름, 체온 K, 졸림, 피로, 아픔, 깨어 있음, 살아 있음
+    ('chem', '<f4', 8),                                                       # 냄새 4 + 맛 4
+    ('air', '<f4', 3),                                                        # 피부·숨으로 느끼는 공기: 온도 K, 연기 kg/m³, 산소 몫
+    ('mouth', '<f4', 2),                                                      # 이 틱에 입에 든 질량, 그 물 kg(먹기·마시기)
+])
+L2_NONE = 0
+ACT = np.dtype([
+    ('version', '<u2'), ('tick', '<i8'),
+    ('torso', '<f4', 3),                                                      # 걷기 vx vy(몸 기준 m/s), 돌기 rad/s
+    ('hand_x', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_v', '<f4', (2, 3)), ('stiff', '<f4', 2), ('ff', '<f4', (2, 3)),   # 손 L1(몸통 기준)
+    ('grip', '<i1', 2),                                                       # 손마다 0 그대로, 1 쥐기, 2 놓기
+    ('l2', '<u1'), ('l2_args', '<f4', 8),                                     # L2 동작 형태(0 없음. 휘두르기·누르며 움직이기·감기·던지기는 B 3단계 3)
+    ('voice', '<f4', 7),                                                      # 조음 매개변수(BD5, 합성은 B 3단계 4: 지금은 소리를 내지 않는다)
+    ('gaze', '<f4'), ('posture', '<u1'), ('eat', '<u1'),                      # 고개 숙임 rad, 자세 0 서기·1 쪼그리기·2 눕기, 먹기·마시기
+])
+FORBIDDEN = ('id', 'object', 'material', 'world', 'global')
+
+
+def still(n):
+    """가만히: 손 강성 0, 쥐기 유지."""
+    a = np.zeros(n, ACT); a['version'] = VERSION; a['hand_q'][..., 0] = 1.0; return a

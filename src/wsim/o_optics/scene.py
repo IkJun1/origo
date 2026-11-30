@@ -172,7 +172,9 @@ class RenderScene:
     def update(self, P, rev, active, merge_now):
         """한 프레임: revision 확인, 타일에서 빼기(깨어남), 1초마다 편입(잠듦), 따로 그리는 칸의 자세. 바뀐 타일 수를 돌려준다."""
         k = self.known
-        if (self.mesh_rev[k] != rev[k]).any(): raise RuntimeError('stale mesh')       # 낡은 형상을 그리지 않는다
+        if (rev[k] > self.mesh_rev[k]).any(): raise RuntimeError('stale mesh')        # 낡은 형상을 그리지 않는다: 프레임이 가진 메시보다 새 판이면 메시를 기다린다
+        # 메시가 프레임보다 새 판이면(물리가 형상을 바꿔 메시를 먼저 보냈고 렌더가 그 전 프레임을 늦게 읽음) 새 형상을 그 프레임 자세에 그린다:
+        # 전에는 이때도 메시를 기다려 물리(렌더가 프레임을 가져가길 기다림)와 서로 멈췄다(눕기는 1초 동안 몸통 형상을 매 틱 바꾼다)
         act = active.astype(bool)
         dirty = self.dirty; self.dirty = set(); merged = set()
         for s in np.nonzero(k & ~self.free_ & act)[0]:                                 # 깨어난 칸: 타일에서 뺀다

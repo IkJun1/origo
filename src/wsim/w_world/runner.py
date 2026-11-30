@@ -49,7 +49,8 @@ class Timers(dict):
 
 
 class Runner:
-    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0, b_voice=()):
+    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0, b_voice=(), b_body=None):
+        """b_body: B 프로세스(ARCHITECTURE 15.1절) 인자 dict(seed, spec, cring_args, policy). 없으면 개체마다 B 흉내(`b_mock`)."""
         self.delay_ctl = delay_ticks // PERIODS['control']
         self.w = world; self.t = Timers(); self.ctx = mp.get_context('spawn'); self.procs = []
         world.acoustics.remote = sound; world.acoustics.last_job = None; self.sent = []   # 앞서(장면 만들기) 그린 작업은 소리 프로세스에 없다
@@ -64,6 +65,7 @@ class Runner:
         self.prev = np.zeros(0, np.uint32); self.first_frame = True; self.gone = set()   # gone: 앞 프레임 뒤 지운 칸(막 잠든 몸체 목록에서 뺀다)
         self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
         self.S = np.zeros(n, contract.SENSE)
+        self.slots = list(range(n)); self.dead_eye = {}; self.n_corpse = len(getattr(world, 'corpses', []))   # slots: 개체 번호 → 버스 칸(죽으면 칸이 빠진다)
         self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
@@ -78,7 +80,10 @@ class Runner:
             a, b = self.ctx.Pipe(); from ..a_acoustics import sound as S
             p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); self.procs.append(p); self.sconn = a; self.sproc = p
         self.bprocs = []
-        if b_procs:
+        if b_procs and b_body is not None:
+            from ..b_body import process as BP
+            p = self.ctx.Process(target=BP.main, args=(self.bus.args(),), kwargs=dict(b_body, wait_image=render), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
+        elif b_procs:
             from ..i_interface import b_mock
             for k in range(n):
                 p = self.ctx.Process(target=b_mock.main, args=(k, self.bus.args(), render, corrupt_every, k in b_voice), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
@@ -89,7 +94,10 @@ class Runner:
 
     def package(self):
         self.w.changed.clear(); self.w.removed.clear()          # 전체 장면에 다 들어 있다
-        return package(self.w)
+        pkg = package(self.w); t = [0] * len(self.S)             # 눈 카메라는 버스 칸 순서: 죽은 칸의 눈은 사체에 둔다(그 영상은 B가 버린다)
+        for i, sl in enumerate(self.slots): t[sl] = pkg['torso_slots'][i]
+        for sl, b in self.dead_eye.items(): t[sl] = b
+        pkg['torso_slots'] = t; return pkg
 
     def mesh_changed(self):
         """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸, 바뀐 색(탄 정도)을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저)."""
@@ -144,7 +152,7 @@ class Runner:
         self.w.core.poses_into(ids, P, R, A)
         self.w.check_state((P,))                     # 정지 규칙: 프레임마다
         sl = slot(ids); self.bus.pose[sl] = P; self.bus.rev[sl] = R; self.bus.active[sl] = A
-        self.bus.gaze[:len(self.w.gaze)] = self.w.gaze                  # 눈 카메라 숙임(자세와 같은 프레임)
+        self.bus.gaze[self.slots] = self.w.gaze                          # 눈 카메라 숙임(자세와 같은 프레임)
         self.bus.ctr[WRITTEN] = tick; self.prev_frame = self.frame_tick; self.frame_tick = tick
         self.t.add('frame_export', time.perf_counter() - t1)
 
@@ -191,6 +199,9 @@ class Runner:
         self.w = World.restore(blob, self.w.threads); self.w.periodic = periodic; self.w.on_frame.append(self._frame)
         if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
         self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True; self.frame_tick = self.prev_frame = -1   # 새 시간선: 앞 프레임이 없다
+        if len(self.w.agents) == len(self.S): self.slots = list(range(len(self.S))); self.dead_eye = {}   # 죽기 전 스냅숏: 칸이 다 산다
+        elif len(self.w.agents) != len(self.slots): raise RuntimeError('restore: agent count does not match the bus slots')
+        self.n_corpse = len(getattr(self.w, 'corpses', []))
         # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다
         if self.queue: self._wait_b(self.queue[-1][0])
         self.queue.clear()
@@ -204,7 +215,7 @@ class Runner:
             self.follow_camera()
             if self.w.clock.tick // 5000 != self.map_tick: self.map_tick = self.w.clock.tick // 5000; self.send_map()
         w = self.w; k = w.clock.tick; n = len(w.agents)
-        if n != len(self.S): raise RuntimeError('agent count changed (death -> corpse): the runner keeps one B process per agent')   # shortcut: 죽은 개체의 B 연결 끊기는 B 프로세스(ARCHITECTURE 15.7 2)에서
+        if n != len(self.slots): raise RuntimeError('agent count changed without a corpse record (runner keeps one bus slot per agent)')
         t = time.perf_counter()
         # 1) 감각 묶음 S_k를 보낸다(B가 있으면). 청각은 앞 제어 틱 작업의 블록(소리 프로세스가 한 틱 동안 합성한다)
         if self.sound and len(self.sent) >= 2:                # 한 작업 앞 블록: 소리 프로세스가 물리 한 틱 동안 합성한다(청각 30 ms 늦음, A50)
@@ -212,16 +223,20 @@ class Runner:
             while self.bus.ctr[SOUND_DONE] < need and not self.bus.ctr[STOP]:
                 if not self.sproc.is_alive(): raise RuntimeError("sound process died")
                 time.sleep(0)
-            w.acoustics.out = self.bus.audio[(need // 5) % 2].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
+            w.acoustics.out = self.bus.audio[(need // 5) % 2][:n].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
         if self.b_procs:
-            self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
+            if n == len(self.S): self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
+            else:                                                 # 죽은 칸: 살아 있음 0인 빈 묶음(B가 C 연결을 끊는다, BP6)
+                S = np.zeros(len(self.S), contract.SENSE); S['version'] = contract.VERSION; S['tick'] = k; S['frame_tick'] = self.prev_frame
+                if n: S[self.slots] = contract.build_senses(w, k, self.prev_frame)
+                self.bus.sense[self.seq % RING] = S
             self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)
         rows = np.stack([contract.zero_row()] * n) if n else np.zeros((0, len(contract.zero_row())), np.float32); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
         if self.b_procs and len(self.queue) > self.delay_ctl:
             q, kk = self.queue.pop(0); self._wait_b(q)
-            C = self.bus.cmd[q % RING].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
+            C = self.bus.cmd[q % RING][self.slots].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
             w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
             bw = w.bodywater; bw.eat = np.resize(bw.eat, len(why)); bw.eat[:] = np.where([y is None for y in why], contract.unpack_eat(C), bw.eat)
@@ -242,6 +257,7 @@ class Runner:
         tj0 = w.core.timers()
         if np.any(self.voices): w.voice_in = self.voices
         w.control_tick(rows)
+        self._deaths()
         self.mesh_changed()
         tj1 = w.core.timers()
         for k_, v_ in w.t_mod.items(): self.t.add(k_, v_)
@@ -250,6 +266,21 @@ class Runner:
         n_ev = sum(len(e) for e in w.events['start'])
         if self.sound: self.sconn.send(('job', w.acoustics.last_job)); self.sent = (self.sent + [w.acoustics.last_job['tick']])[-2:]   # 합성·지연 줄은 소리 프로세스(A49)
         self.t.add('control_tick_total', time.perf_counter() - t3)
+
+    def _deaths(self):
+        """이 틱에 사체가 된 개체의 칸을 빼고(B가 살아 있음 0을 받는다) 렌더·관찰자에 눈 카메라 배치를 다시 보낸다."""
+        cs = getattr(self.w, 'corpses', [])
+        if len(cs) == self.n_corpse: return
+        for _, k, o in cs[self.n_corpse:]:
+            sl = self.slots.pop(k); self.dead_eye[sl] = int(slot(self.w.objects[o]['body']))
+        self.gone |= self.w.removed; self.n_corpse = len(cs); pkg = self.package()   # package()가 지운 몸체 목록을 비운다: 프레임 쓰기가 지운 몸체를 읽지 않게 먼저 옮긴다
+        if self.render:                                     # 렌더가 옛 프레임을 다 가져간 뒤에 새 장면을 보낸다(사체가 지운 몸통의 칸을 다시 써 옛 프레임의 형상 판과 어긋났다)
+            while self.bus.ctr[TAKEN] < self.bus.ctr[WRITTEN] and not self.bus.ctr[STOP]:
+                if not self.procs[0].is_alive(): raise RuntimeError('render process died')
+                time.sleep(0)
+        self.first_frame = True                             # 다음 프레임에 모든 몸체 자세를 다시 쓴다(복원과 같다)
+        if self.render: self.rconn.send(('reset', pkg))
+        if self.oconn: self.oconn.send(('reset', pkg))
 
     def _wait_b(self, q):
         """모든 B가 묶음 q의 명령을 썼을 때까지 기다린다(A52: 공유 메모리 고리, 물리는 카운터만 본다)."""

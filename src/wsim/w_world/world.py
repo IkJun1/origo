@@ -694,6 +694,9 @@ class World:
         a = self.agents.pop(k); self.core.remove_agent(k)
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
         self.gaze = np.delete(self.gaze, k); self.posture = np.delete(self.posture, k); self.torso_shape.pop(k); self.physio.remove(k); self.bodywater.remove(k)
+        for f in ('last_touch', 'last_sat'):                                    # 직전 제어 틱의 개체별 배열
+            v = getattr(self, f, None)
+            if v is not None and len(v) > k: setattr(self, f, np.delete(v, k, axis=0))
         self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
         self.acoustics.jobs = []; self.acoustics.renderer = None; self.acoustics.out = None   # 소리 작업은 개체 수에 묶여 있다. shortcut: 남은 개체가 듣던 1초 안의 소리도 끊긴다
         self.squatting = any(s is not None for s in self.torso_shape)

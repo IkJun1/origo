@@ -1,0 +1,88 @@
+"""B 변환(B_REQUIREMENTS 3·4절 기본 사양, ARCHITECTURE 15.1절): A 감각 묶음 → C 관측, C 행동 → A 명령. 개체 n명을 배열로 묶는다.
+- 잡음은 계수기 난수(Philox, 열쇠 = (시드, 감각 종류), 계수 = 틱 또는 영상 프레임 틱)라 상태가 없다. 같은 틱이면 언제 다시 만들어도 같다.
+- 시각: 정수 잡음 ±3(프레임마다 한 번), 자거나 죽으면 0(눈 감음). 청각: 지난 25 ms(400 샘플) 창의 40대역 세기(100 Hz~7 kHz 로그 간격, FFT).
+  촉각: 압력·미끄러짐 상대 잡음 7%(힘 구별 문턱), 온도 잡음 0.5 K. 고유 감각: 위치 2 mm, 속도 1 cm/s, 자세 0.005.
+- 행동: 범위·유한·버전 검사를 A 계약(I02)과 같은 규칙으로 하고, 거부한 개체는 가만히 + 다음 관측 rejected = 1.
+상태: 청각 창(앞 묶음 240 샘플)과 rejected뿐(state/load).
+shortcut: L2 동작 형태와 실행 잡음(BM2·BM4)은 B 3단계 3, 발성 합성(BD5)은 4. 지금 l2 > 0은 거부하고 voice는 소리를 내지 않는다.
+  잡음 크기는 수용기 문턱에서 고른 어림이다(미검증, 측정은 B 4단계)."""
+import numpy as np
+from . import contract_c as CC
+from ..i_interface import contract as A, body_spec as bs
+
+SPECS = dict(basic=dict(img=3, touch_rel=0.07, temp=0.5, pos=0.002, vel=0.01, quat=0.005))
+FS, WIN = 16000, 400
+_fr = np.fft.rfftfreq(WIN, 1 / FS); EDGES = np.searchsorted(_fr, np.geomspace(100, 7000, CC.BANDS + 1)); HANN = np.hanning(WIN).astype(np.float32)
+SEED_KEY = dict(vision=1, touch=2, proprio=3)
+
+
+class BBody:
+    def __init__(self, n, seed=0, spec='basic'):
+        self.n, self.seed, self.p = n, int(seed), SPECS[spec]
+        self.buf = np.zeros((n, 2, WIN), np.float32); self.rejected = np.zeros(n, np.uint8)
+        self._img_ft = None; self._img = None
+
+    def rng(self, kind, count):
+        return np.random.Generator(np.random.Philox(key=[self.seed, SEED_KEY[kind]], counter=[int(count), 0, 0, 0]))
+
+    # ---- 감각 ----
+    def sense(self, S, img=None):
+        """S: A 감각 묶음 (n,) contract.SENSE. img: 그 묶음 frame_tick의 영상 (n, res, res, 3) uint8 또는 None. 반환: (n,) OBS."""
+        n, p = self.n, self.p; O = np.zeros(n, CC.OBS); tick = int(S['tick'][0])
+        O['version'] = CC.VERSION; O['tick'] = S['tick']; O['rejected'] = self.rejected
+        alive = S['body'][:, 7] > 0.5; awake = S['body'][:, 6] > 0.5
+        ft = int(S['frame_tick'][0])
+        if img is not None and ft >= 0:
+            if ft != self._img_ft:                                            # 잡음은 프레임마다 한 번(같은 프레임은 같은 영상)
+                g = self.rng('vision', ft)
+                self._img = np.clip(img.astype(np.int16) + g.integers(-p['img'], p['img'] + 1, img.shape, dtype=np.int16), 0, 255).astype(np.uint8); self._img_ft = ft
+            O['vision'] = np.where(awake[:, None, None, None], self._img, 0)
+        self.buf[:, :, :-160] = self.buf[:, :, 160:]; self.buf[:, :, -160:] = S['audio']
+        P = np.abs(np.fft.rfft(self.buf * HANN, axis=2)) ** 2 * (2.0 / (WIN * WIN)); cs = np.cumsum(P, axis=2)
+        O['hearing'] = cs[:, :, EDGES[1:]] - cs[:, :, EDGES[:-1]]
+        g = self.rng('touch', tick); T = S['touch'].astype(np.float32).copy()
+        T[..., :2] = np.maximum(0.0, T[..., :2] * (1 + p['touch_rel'] * g.standard_normal(T[..., :2].shape, np.float32)))
+        T[..., 2] += p['temp'] * g.standard_normal(T[..., 2].shape, np.float32); O['touch'] = T
+        g = self.rng('proprio', tick); cols = []
+        for name, m in CC.PROPRIO:
+            if name == 'l2_active': v = np.zeros((n, 1), np.float32)
+            elif name == 'gaze': v = np.zeros((n, 1), np.float32)          # 고개 각은 명령이 정한다(B가 안다): 지금은 0. shortcut: 명령한 고개 각을 되돌려 주지 않는다
+            else:
+                v = np.asarray(S[name], np.float32).reshape(n, m).copy()
+                sd = dict(hand_pos=p['pos'], hand_vel=p['vel'], torso_vel=p['vel'], hand_q=p['quat'], elbow=p['quat'], grip_force=p['touch_rel']).get(name)
+                if sd is not None: v += (sd * v if name == 'grip_force' else sd) * g.standard_normal(v.shape, np.float32)
+            cols.append(v)
+        O['proprio'] = np.concatenate(cols, 1)
+        O['body'] = S['body']; O['chem'][:, :4] = S['smell']; O['chem'][:, 4:] = S['taste']
+        O['air'][:, 0] = S['air_temp']; O['air'][:, 1] = S['smoke']; O['air'][:, 2] = S['oxygen']; O['mouth'] = S['eaten'][:, :2]
+        dead = ~alive
+        if dead.any():                                                        # 죽은 개체: 살아 있음 0만 남긴다(C 연결 끊김)
+            t = O['tick'][dead].copy(); O[dead] = np.zeros((), CC.OBS); O['version'][dead] = CC.VERSION; O['tick'][dead] = t
+        return O
+
+    # ---- 행동 ----
+    def act(self, act, S):
+        """C 행동 (n,) ACT → A 명령 (n,) contract.CMD. 묶음 S의 틱을 명령 틱으로 쓴다(A가 그 틱의 명령인지 본다)."""
+        n = self.n; C = np.zeros(n, A.CMD); C['version'] = A.VERSION; C['tick'] = S['tick']
+        for f in ('torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'gaze', 'posture', 'eat'): C[f] = act[f]
+        bad = act['version'] != CC.VERSION
+        for f in ('l2_args', 'voice'): bad |= ~np.isfinite(act[f].reshape(n, -1)).all(1)
+        bad |= act['l2'] != CC.L2_NONE
+        why = A.unpack_cmds(C.copy(), int(S['tick'][0]))[4]
+        bad |= np.array([y is not None for y in why]) | (S['body'][:, 7] < 0.5)    # 죽은 개체의 행동은 버린다(거부로 세지 않는다)
+        self.rejected = (bad & (S['body'][:, 7] > 0.5)).astype(np.uint8)
+        if bad.any():
+            z = np.zeros(1, A.CMD); z['version'] = A.VERSION; z['hand_q'][..., 0] = 1.0
+            for i in np.nonzero(bad)[0]: t = C['tick'][i]; C[i] = z[0]; C['tick'][i] = t
+        return C
+
+    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy())
+    def load(self, st): self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self._img_ft = None
+
+
+def act_from_rows(rows, grips, tick=0):
+    """스크립트 제어기의 A 명령 행(31)·쥐기를 C 행동으로(데이터 모으기 대용 C)."""
+    rows = np.asarray(rows, np.float32); n = len(rows); a = CC.still(n); a['tick'] = tick
+    a['torso'] = rows[:, 0:3]; a['hand_x'] = rows[:, 3:9].reshape(n, 2, 3); a['hand_q'] = rows[:, 9:17].reshape(n, 2, 4); a['hand_v'] = rows[:, 17:23].reshape(n, 2, 3)
+    a['stiff'] = rows[:, 23:25]; a['ff'] = rows[:, 25:31].reshape(n, 2, 3); a['grip'] = grips
+    return a
