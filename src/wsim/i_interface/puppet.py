@@ -117,8 +117,8 @@ class Puppet:
         try:
             yield from self._l2_loop(kind, args, h, k, n)
         finally:
-            self.b.l2.run[k] = None                                       # 부른 쪽이 중간에 끊으면(널이 잘림 등) 실행기를 멈춘다
-        if kind != 3: self.hold(h)                                        # 감기는 C의 손 목표(끈을 눌러 둠)를 그대로 둔다
+            self.b.l2.run[k] = None                                       # 부른 쪽이 중간에 끊어도(널이 잘림 등) 실행기를 멈추고
+            if kind != 3: self.hold(h)                                    # 손을 그 자리에 세운다(밀던 목표가 남으면 잘린 뒤 날이 튀어 쥐기가 풀렸다). 감기는 C의 목표(끈을 눌러 둠)를 둔다
 
     def _l2_loop(self, kind, args, h, k, n):
         from ..b_body.bbody import act_from_rows

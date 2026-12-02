@@ -57,29 +57,11 @@ def launch_dir(R, T, speed, g=9.81):
     return np.array([h[0] * np.cos(th), h[1] * np.cos(th), np.sin(th)])
 
 
-def throw(p, h, obj_point, release, target, speed=6.0, run=0.35, executor=True):
+def throw(p, h, obj_point, release, target, speed=6.0, run=0.35):
     """L2 던지기(B 실행기, BM3): 쥔 물체의 점 obj_point(세계, 지금)가 release를 speed로 지나며 target으로 날아가게 던진다.
     C 대용: 놓는 점·방향(낮은 포물선, launch_dir)은 몸통 기준, 물체 점은 손 기준으로 넘긴다. 가속·놓기·되돌리기는 B 실행기가 한다."""
     from ..b_body import l2 as L2
-    if not executor: yield from _throw_l1(p, h, obj_point, release, target, speed, run); return
     d = launch_dir(release, target, speed); off = p.in_hand(obj_point, h); _, q, _ = p.hand_pose(h)
     yield from p.goto(h, np.asarray(release, float) - d * run, q=q, T=0.6, tool_point=obj_point)   # C 대용이 물체를 준비 자리에(L1)
     yield from p.wait(0.3)
     yield from p.l2(L2.THROW, [*p.to_body(release), *p.dir_body(d), speed, run, *off], h)
-
-
-def _throw_l1(p, h, obj_point, release, target, speed=6.0, run=0.35):
-    """C 대용의 L1 던지기(B 실행기 전의 꼴, EXP07: 실행기 던지기로 바꾸면 사체가 떨어지는 자리가 달라져 도살이 통과하지 못했다. ARCHITECTURE 15.12절)."""
-    d = launch_dir(release, target, speed)
-    x, q, _ = p.hand_pose(h); off = np.asarray(obj_point, float) - x
-    start = np.asarray(release, float) - d * run - off
-    yield from p.goto(h, start, q=q, T=0.6)
-    yield from p.wait(0.3)
-    T_acc = 2 * run / speed; n = int(np.ceil(T_acc / 0.01)); released = False
-    for i in range(1, n + 8):
-        t = min(i * 0.01, T_acc); s_ = 0.5 * speed / T_acc * t * t if i * 0.01 <= T_acc else run + speed * (i * 0.01 - T_acc)
-        v = speed / T_acc * t if i * 0.01 <= T_acc else speed
-        p.set_hand(h, start + d * s_, d * v, q)
-        if not released and (i + 1) * 0.01 >= T_acc: p.release(h); released = True
-        yield
-    x, _, _ = p.hand_pose(h); yield from p.goto(h, x - d * 0.1, q=q, T=0.4)

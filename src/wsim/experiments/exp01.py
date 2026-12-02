@@ -212,7 +212,7 @@ def sharpest_pose(w, obj, hand_x, hand_q, saw_dir, span=0.025, only=None):
     return None if best is None else best[1:]
 
 
-def saw(sc, rec, tool, strokes=90, amp=0.012, period=0.5, press=0.015, cut_z=0.10, h=1, force=None, executor=True):
+def saw(sc, rec, tool, strokes=90, amp=0.012, period=0.5, press=0.015, cut_z=0.10, h=1, force=None):
     """L2 누르며 움직이기: 쥔 조각의 날(rec['edge'])이 +x(막대 쪽)를 보게 손을 z축 둘레로 돌린 뒤, 날 가운데를 세운 막대의 −x 면에
     대고 강성 3,000 N/m × press의 힘으로 y를 따라 왕복한다(B 실행기). 막대가 둘로 나뉘면 멈춘다."""
     w, p = sc['world'], sc['puppet']
@@ -230,14 +230,6 @@ def saw(sc, rec, tool, strokes=90, amp=0.012, period=0.5, press=0.015, cut_z=0.1
     yield from p.goto(h, face - [0.10, 0, 0] - off, q=q1, T=0.8)          # 막대 앞 10 cm에서 수평으로 다가간다
     yield from p.goto(h, face - [0.02, 0, 0] - off, q=q1, T=0.6)
     n0 = len(wood_pieces(w)); rec['cut_s'] = None; i = 0
-    if not executor:                                                       # C 대용의 L1 톱질: 날을 틱마다 보며 맞춘다(BM3에서 실행기로 아직 통과하지 못한 실험, ARCHITECTURE 15.12절)
-        for i in range(int(round(strokes * period / 0.01))):
-            ph = 2 * np.pi * i * 0.01 / period
-            mid, _ = edge_now(); x, _, _ = p.hand_pose(h); off = 0.8 * off + 0.2 * (mid - x)
-            p.set_hand(h, face + [press * min(1.0, i / 50), amp * np.sin(ph), 0] - off, [0, amp * 2 * np.pi / period * np.cos(ph), 0], q1)
-            yield
-            if len(wood_pieces(w)) > n0: rec['cut_s'] = (i + 1) * 0.01; return
-        return
     # B 실행기(BM3): 날 가운데(손 기준 어림)를 막대 −x 면에 대고 +x로 K × press 힘으로 누르며 y로 왕복한다. 실행기는 눈이 없다(자기 몸 감각만):
     # C 대용이 BURST번마다 날을 보고 다시 겨냥한다(정답 되먹임을 틱마다 하던 것 대신. 끊지 않으면 날이 y로 흘러 막대를 벗어났다)
     from ..b_body import l2 as L2

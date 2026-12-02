@@ -53,7 +53,7 @@ def hunt(sc, rec, tries=8, speed=6.0):
         def watch():
             Y = w.core.poses64(np.array([sb], np.uint32))[0]
             if not land and p.held(1) is None and Y[2] < TOP + 0.04 + 0.025 and Y[9] < 0: land.append(Y[:2].copy())   # 놓은 뒤에만
-        for _ in throw(p, 1, X, R, tgt, speed=speed, run=0.25, executor=False):   # BM3: 아직 C 대용의 L1(15.12절)
+        for _ in throw(p, 1, X, R, tgt, speed=speed, run=0.25):
             yield; watch()
         for _ in range(100):
             yield; watch()
@@ -66,12 +66,13 @@ def hunt(sc, rec, tries=8, speed=6.0):
 
 
 def butcher(sc, rec):
-    """단을 돌아 사체에서 가장 가까운 가장자리 밖에 선다(왼손이 사체 위에 오게) → 칼(왼손)로 사체 윗면을 가로질러 긋는다. 둘로 나뉘면 rec['parts']."""
+    """단을 돌아 사체에서 가장 가까운 가장자리 밖에 사체를 마주 보고 선다 → 오른손으로 사체를 붙잡고 칼(왼손)로 윗면을 가로질러 긋는다(B 실행기). 둘로 나뉘면 rec['parts'].
+    붙잡지 않으면 칼질에 사체가 끌려가 홈이 이어지지 않았다(BM3)."""
     w, p = sc['world'], sc['puppet']; c = hare_pos(w, sc['hare']); x0, x1, y0, y1 = TER
     sides = [(c[0] - x0, np.array([1.0, 0]), np.array([x0, c[1]])), (x1 - c[0], np.array([-1.0, 0]), np.array([x1, c[1]])),
              (c[1] - y0, np.array([0, 1.0]), np.array([c[0], y0])), (y1 - c[1], np.array([0, -1.0]), np.array([c[0], y1]))]
     _, face, foot = min(sides, key=lambda t: t[0]); left = np.array([-face[1], face[0]])
-    spot = foot - face * 0.22 - left * 0.20                                # 가장자리 밖 22 cm, 왼손 어깨가 사체 쪽에
+    spot = foot - face * 0.22                                               # 가장자리 밖 22 cm, 사체를 마주 본다(두 손이 다 닿게)
     corners = [np.array([x0 - 0.45, y0 - 0.45]), np.array([x1 + 0.45, y0 - 0.45]), np.array([x1 + 0.45, y1 + 0.45]), np.array([x0 - 0.45, y1 + 0.45])]
     here = p.torso()[0][:2]; path = [here]
     for _ in range(3):                                                    # 단 밖 모서리를 따라 돈다(곧장 가면 단에 막힐 때)
@@ -82,10 +83,26 @@ def butcher(sc, rec):
     for q_ in path[1:]: yield from p.walk_to(q_[0], q_[1], yaw)
     yield from p.walk_to(*(spot - face * 0.25), yaw); yield from p.walk_to(*spot, yaw)
     n0 = sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values())
-    V, _ = w.mesh_world(sc['hare']); top = np.array([V[:, 0].mean(), 0, V[:, 2].max()])
+    V, _ = w.mesh_world(sc['hare']); c = (V.min(0) + V.max(0)) / 2; top = np.array([c[0], 0, V[:, 2].max()])   # 테두리 상자 가운데(꼭짓점 평균은 한쪽으로 몰린다)
+    from ..o_optics.scene import quat_mat
+    ct, qt_ = p.torso(); sh = ct + quat_mat(np.asarray(qt_)[None])[0] @ [0, -bs.SHOULDER['y'], bs.SHOULDER['z'] - bs.TORSO['z']]   # 오른쪽 어깨
+    u = (sh - c)[:2]; u /= np.linalg.norm(u); hxy = c[:2] + u * 0.08              # 사체 가운데에서 오른쪽 어깨 쪽으로 8 cm(돌아간 상자의 테두리 상자 귀퉁이는 사체 밖일 수 있다)
+    if abs(hxy[0] - c[0]) < 0.06: hxy[0] = c[0] + np.copysign(0.06, hxy[0] - c[0])   # 자르는 선(x = c)과 6 cm 넘게
+    hold = np.array([*hxy, V[:, 2].max()])
+    rec['hold_dist'] = float(np.linalg.norm(hold + [0, 0, bs.HAND['half'][2]] - sh))   # 손 중심이 갈 자리(손바닥이 윗면에)까지
+    if rec['hold_dist'] < 0.6:
+        qd = np.asarray(qt_, float); top_h = hold + [0, 0, bs.HAND['half'][2] + 0.06]
+        yield from p.goto(1, top_h, q=qd, T=0.8)
+        for i in range(1, 121):                                            # 내려가며 쥐기를 시도한다(exp01.pick과 같은 꼴)
+            p.set_hand(1, top_h - [0, 0, 0.075 * i / 120], [0, 0, -0.0625], qd); p.grip(1); yield
+            if p.held(1) == w.objects[sc['hare']]['body']: break
+            if p.held(1) is not None: p.release(1)
+        p.hold(1)
+    rec['hare_held'] = p.held(1) == w.objects[sc['hare']]['body']
     for k in range(4):
-        yield from stroke(sc, rec, 0, sc['knife'], top, V[:, 1].mean() - 0.07, V[:, 1].mean() + 0.07, press=0.025, speed=0.05, passes=4, key='knife', executor=False)
+        yield from stroke(sc, rec, 0, sc['knife'], top, c[1] - 0.07, c[1] + 0.07, press=0.025, speed=0.05, passes=4, key='knife')
         if sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values()) > n0: break
+    if rec['hare_held']: p.release(1)
     rec['parts'] = sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values())
 
 

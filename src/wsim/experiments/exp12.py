@@ -142,7 +142,7 @@ def script(sc, rec):
     tx = p.torso()[0]; yield from p.goto(1, [tx[0] + 0.15, x[1], x[2] + 0.12], q=q, T=0.8)
     yield from exp01.route(p, (BENCH[0] - 0.34, STICK_AT[1] + 0.18, 0.0))
     rec['joined_before_cut'] = joined(w)
-    yield from exp01.saw(sc, rec, sc['blade'], strokes=300, press=0.03, amp=0.03, executor=False)
+    yield from exp01.saw(sc, rec, sc['blade'], strokes=300, press=0.03, amp=0.03, force=45.0)   # 묶인·붙인 날 톱질도 B 실행기(BM3)
     rec['joined_after_cut'] = joined(w); rec['held_after_cut'] = p.held(1) == w.objects[sc['handle']]['body']
     if rec.get('cut_s') is None: rec['stop'] = 'cut'; return
     yield from overload(sc, rec)
