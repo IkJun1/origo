@@ -191,7 +191,8 @@ PYBIND11_MODULE(_core, m) {
 		.def("add_agent", &PyWorld::add_agent).def("set_commands", &PyWorld::set_commands)
 		.def("set_vmax", [](PyWorld &s, int k, float v) { s.w->agents.at(k).vmax = v; })
 		.def("set_limp", [](PyWorld &s, int k, bool on) { s.w->agents.at(k).limp = on; })   // 의식 잃음·죽음: 구동기가 영 명령을 쓴다(B BP3·BP6)
-		.def("take_work", [](PyWorld &s) { py::array_t<double> o(py::ssize_t(s.w->agents.size())); for (size_t k = 0; k < s.w->agents.size(); ++k) { o.mutable_data()[k] = s.w->agents[k].work; s.w->agents[k].work = 0; } return o; })   // 손이 한 양의 기계 일(J)을 꺼내고 비운다
+		.def("take_work", [](PyWorld &s) { py::array_t<double> o({py::ssize_t(s.w->agents.size()), py::ssize_t(2)}); for (size_t k = 0; k < s.w->agents.size(); ++k) for (int h = 0; h < 2; ++h) { o.mutable_data()[k * 2 + h] = s.w->agents[k].work[h]; s.w->agents[k].work[h] = 0; } return o; })   // 손마다 양의 기계 일(J)을 꺼내고 비운다
+		.def("set_cap", [](PyWorld &s, int k, int h, float c) { s.w->agents.at(k).cap[h] = c; })   // 손 힘·일률 상한 배율(피로·부상)
 		.def("set_squat", [](PyWorld &s, int k, float d) { s.w->agents.at(k).squat = d; })   // 몸통을 낮출 목표 깊이(m, 0 = 서기). 코어가 squat_rate로 움직인다
 		.def("speed_cap", [](PyWorld &s, int k) { auto &a = s.w->agents.at(k); return std::min(a.vmax, a.vlim); })   // 지금 이동 속도 상한(자세·비탈·짐)
 		.def("squat_depth", [](PyWorld &s, int k) { return s.w->agents.at(k).depth; })

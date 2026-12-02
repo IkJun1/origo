@@ -88,10 +88,11 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			Vec3 x = Vec3(hand->GetCenterOfMassPosition() - T * V(cm.x[h])), v = hand->GetLinearVelocity();
 			Vec3 vstar = vt + qt * V(cm.xv[h]);
 			Vec3 F = s * (-prm.K * x + prm.D * (vstar - v)) + qt * V(cm.ff[h]);   // 감쇠도 강성 비율을 곱한다: s = 0이면 앞먹임 힘만 남는다
-			float fn = F.Length(); if (fn > prm.Fmax) { F *= prm.Fmax / fn; ag.sat[h] = 1; }
-			float P = F.Dot(v - vt); if (P > prm.Pmax) { F *= prm.Pmax / P; ag.sat[h] = 1; }
+			const float Fm = prm.Fmax * ag.cap[h], Pm = prm.Pmax * ag.cap[h];
+			float fn = F.Length(); if (fn > Fm) { F *= Fm / fn; ag.sat[h] = 1; }
+			float P = F.Dot(v - vt); if (P > Pm) { F *= Pm / P; ag.sat[h] = 1; }
 			hand->AddForce(F); torso->AddForce(-F, sh);   // 작용·반작용(A11)
-			ag.work += std::max(0.0f, F.Dot(v - vt)) * dt;
+			ag.work[h] += std::max(0.0f, F.Dot(v - vt)) * dt;
 			F.StoreFloat3(reinterpret_cast<Float3 *>(ag.force[h]));
 			// 손목: 명시적 회전 PD 토크(J-10과 같은 이유로 구속 모터 대신), 토크 상한
 			Quat qe = (qt * Quat(cm.q[h][1], cm.q[h][2], cm.q[h][3], cm.q[h][0]).Normalized()) * hand->GetRotation().Conjugated();

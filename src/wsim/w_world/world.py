@@ -794,6 +794,7 @@ class World:
         if imp:
             I = np.concatenate(imp); self.fracture.consume(I)
             if self.animals.a: self.animals.consume(I)
+            if self.agents: self.physio.consume(I)                          # 개체 몸 부상(B BP5)
         if prs:
             P = np.concatenate(prs); self.cutting.consume(P, DT); self.marks.consume(P, DT)
             Pw = P

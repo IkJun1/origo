@@ -18,6 +18,7 @@ shortcut: 지방·글리코겐 질량은 장부에 없다(에너지로만 센다
   한 마디 체온이라 찬물에서 식는 속도는 어림이다(미검증). 정확도가 필요해지면 속·겉 두 마디 모형으로 바꾼다."""
 import numpy as np
 from ..i_interface import body_spec as bs
+from ..m_matter import materials
 
 MASS = 60.0
 BMR = 77.0                          # W, Schofield 남자 18~30세 60 kg
@@ -48,7 +49,18 @@ S_SLEEP, S_WAKE, LATENCY = 0.15, 0.09, 600.0   # 잠들 수 있는 졸림, 저�
 COMFORT = (K0 + 36.0, K0 + 38.0)   # 체온이 이 밖이면 깬다
 LOUD = 1.0                         # Pa: 이보다 큰 소리가 귀에 오면 깬다(약 94 dB)
 PERIOD = 500                        # 틱(1 s)
-FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'work', 'x', 'y', 'lie_t', 'dead', 'out', 'asleep')
+FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'dead', 'out', 'asleep')
+# 피로(BM5, 임계 일률 모형): 팔마다 임계 일률 CP를 넘게 쓰면 무산소 저장 W'가 줄고, 밑이면 반감 30초로 돌아온다. 손 힘·일률 상한 = 0.5 + 0.5 × W'/W'최대
+#   (최대 일률 500 W로 30초면 상한 50%: 윈게이트 피로 지수 40~60%, 3분이면 거의 다 돌아온다. 값은 어림·미검증).
+# 부상(BP5·BM6): 몸에 온 충돌(동물 부상 모형과 같은 꼴: 둔기 E / (치사 4 J/kg × 몸통 60 kg) 또는 E / 50 J(팔), 날·끝은 관통 깊이 / 급소 깊이, 둘 중 큰 쪽)과
+#   손 칸 화상(Henriques 1947 Arrhenius 적분 Ω, Ω = 1이면 손 부상 1). 다친 팔은 상한 × (1 − (부상 − 0.1) / 0.9)(멍 0.1까지는 그대로). 찔린 몸통은 피를 흘리고(시상수 5분에 멎는다)
+#   몸통 부상 + 잃은 피 ≥ 1이면 죽는다. 부상은 시상수 3일로 낫는다(physio_rate 배). 아픔 신호 = 가장 큰 부상.
+CP, WP_MAX, WP_TAU = 100.0, 12e3, 30.0 / np.log(2)
+ARM_J, VITAL_T, VITAL_ARM, BLEED, CLOT_TAU, HEAL_TAU = 50.0, 0.35 * 0.36, 0.35 * 0.08, 0.03, 300.0, 3 * 86400.0
+# 팔: 50 J이면 부상 1(아래팔 골절 에너지 수십 J 어림·미검증. 4 J/kg × 4 kg = 16 J로 두었더니 돌을 쥐고 던지기만 해도 팔이 다쳤다: EXP07)
+ACUTE = 60.0                       # 도: 이보다 무딘 날각은 찌르지 못한다(관통 모형은 90° 모서리도 끝으로 봐서 상자 돌·단 벽 모서리에 손·팔이 '찔렸다': EXP07)
+BRUISE = 0.1                       # 팔 부상이 이보다 작으면(멍) 힘이 줄지 않는다(아픔은 있다): 돌을 쥐다 손에 2.5 J 부딪친 것으로 힘이 5% 줄어 EXP07 사냥이 빗나갔다
+BURN_A, BURN_EaR, BURN_T = 3.1e98, 6.28e5 / 8.314, K0 + 44.0      # Henriques: Ω̇ = A exp(−Ea/RT), 44 °C 밑은 0
 BOOL = ('dead', 'out', 'asleep')
 
 
@@ -61,6 +73,7 @@ class Physiology:
         self.w = world; self.rate = float(rate)
         for f in FIELDS: setattr(self, f, np.zeros(0, bool if f in BOOL else float))
         self.sig = np.zeros((0, 8), np.float32); self.vcap = np.zeros(0)      # vcap: 코어에 건 생리 속도 상한(바뀔 때만 건다)
+        self.log = []                                                          # 부상 기록: (틱, 개체, 부위(−1 몸통, 0·1 팔), 둔기·날, E, 부상)
 
     # ---- 개체 늘고 줄기 ----
     def add(self, k, x, y):
@@ -68,7 +81,7 @@ class Physiology:
         L = self.w.ledger
         if water_acc(k) not in L.index: L.open(water_acc(k), WATER0)
         if food_acc(k) not in L.index: L.open(food_acc(k), 0.0)
-        init = dict(gly=GLY_MAX, fat=FAT0, T=T_SET, x=x, y=y)
+        init = dict(gly=GLY_MAX, fat=FAT0, T=T_SET, x=x, y=y, Wp0=WP_MAX, Wp1=WP_MAX)
         for f in FIELDS: setattr(self, f, np.append(getattr(self, f), init.get(f, 0)).astype(bool if f in BOOL else float))
         self.sig = self.signals(); self.vcap = np.append(self.vcap, np.inf)
 
@@ -95,13 +108,50 @@ class Physiology:
         if not n: return s
         s[:, 0] = np.clip(1 - (self.gut_E + self.gly) / (GUT_FULL + GLY_MAX), 0, 1)
         s[:, 1] = np.clip(self.deficit() / (WEAK * MASS), 0, 1); s[:, 2] = self.T; s[:, 3] = self.S
+        s[:, 4] = 1 - np.minimum(self.Wp0, self.Wp1) / WP_MAX; s[:, 5] = np.clip(np.maximum.reduce([self.inj_t + self.blood, self.inj0, self.inj1]), 0, 1)   # 피로, 아픔
         s[:, 6] = ~(self.out | self.asleep); s[:, 7] = ~self.dead          # 깨어 있음: 의식이 있고 자지 않는다
         return s
 
     # ---- 진행 ----
     def collect(self):
         """손이 한 일을 코어에서 꺼내 쌓는다(저장 전에도 부른다: 코어 누적값을 비워 스냅숏이 Python 쪽만 갖게)."""
-        if len(self.T): self.work += self.w.core.take_work()
+        if len(self.T): W = self.w.core.take_work(); self.wk0 += W[:, 0]; self.wk1 += W[:, 1]
+
+    def consume(self, rows):
+        """충돌 사건(코어 30열)에서 몸이 다친다(동물 부상 모형과 같은 꼴, g_ecology/animals.py)."""
+        w = self.w; mat = materials.get('flesh'); part = {}
+        for k, a in enumerate(w.agents):
+            part[a['torso']] = (k, -1)
+            for h in range(2):
+                for b in (a['upper'][h], a['fore'][h], a['hand'][h]): part[b] = (k, h)
+        for r in rows:
+            a, b = int(r[2]), int(r[3])
+            for me, other in ((a, b), (b, a)):
+                if me not in part or not r[10] > 0: continue
+                k, h = part[me]
+                if self.dead[k] or other in part and part[other][0] == k: continue
+                E = 0.5 * w.reduced_mass(a, b) * r[10] ** 2; n_in = np.asarray(r[7:10]) * (1 if me == b else -1)
+                d = w.animals._penetrate(other, E, n_in, mat) if self._acute(other, n_in) else 0.0
+                sharp = d / (VITAL_T if h < 0 else VITAL_ARM) if d > 2e-3 else 0.0
+                blunt = E / (mat['blunt_lethal'] * MASS) if h < 0 else E / ARM_J
+                if sharp < 1e-3 and blunt < 0.05: continue                     # 가벼운 닿음은 다치지 않는다(동물과 같은 문턱)
+                hurt, kind = (sharp, 'sharp') if sharp >= blunt else (blunt, 'blunt')   # 무거운 물체의 모서리는 찢으면서 둔하게도 친다: 큰 쪽(동물 모형은 날이면 날만 센다)
+                if h < 0:
+                    self.inj_t[k] += hurt
+                    if sharp >= 1e-3: self.bleed[k] += BLEED * sharp
+                else: getattr(self, f'inj{h}')[k] += hurt
+                self.log.append((w.clock.tick, k, h, kind, float(E), float(hurt)))
+
+    def _acute(self, body, n_in):
+        """닿은 쪽 날·끝이 예리한가: 3 mm 들어간 단면의 날 폭 W로 본 날각 2·atan(W / 6 mm)이 ACUTE 밑(칼 약 11°). 90° 모서리(상자 돌·단 벽)는 둔기다."""
+        w = self.w; o = w.body_obj.get(body)
+        if o is None or 'V' not in w.geom.get(o): return False
+        from ..s_solids.cutting import tool_contact
+        from ..s_solids.section import edges
+        g = w.geom.get(o)
+        if 'E' not in g: g['E'] = edges(g['F'])
+        Wd = tool_contact(w.mesh_world(o)[0], g['E'], np.asarray(n_in, float), depth=3e-3)[3]
+        return 2 * np.degrees(np.arctan(Wd / 6e-3)) < ACUTE
 
     def tick(self, cut):
         if len(self.T): self.step(PERIOD * 0.002)
@@ -114,7 +164,18 @@ class Physiology:
         # 걷기: 1초 동안 수평으로 간 거리
         d = np.hypot(X[:, 0] - self.x, X[:, 1] - self.y); self.x, self.y = X[:, 0].copy(), X[:, 1].copy()
         v = d / dt; walk = MASS * np.where(v > RUN_V, RUN_COST, WALK_COST) * v * (v > 0.05)
-        hand = self.work / dt / EFF; self.work[:] = 0.0
+        P_arm = np.stack([self.wk0, self.wk1], 1) / dt; hand = P_arm.sum(1) / EFF; self.wk0[:] = 0.0; self.wk1[:] = 0.0
+        # 피로(팔마다 W', 빠른 과정이라 physio_rate를 곱하지 않는다)와 손 화상, 부상 낫기·피
+        t = w.last_touch
+        for h in range(2):
+            Wp = getattr(self, f'Wp{h}'); P = P_arm[:, h]
+            setattr(self, f'Wp{h}', np.where(P > CP, np.maximum(0.0, Wp - (P - CP) * dt), WP_MAX - (WP_MAX - Wp) * np.exp(-dt / WP_TAU)))
+            if t is not None and len(t) == n:
+                c = t[:, 48 + 24 * h:72 + 24 * h].astype(float); Tc = np.where(c[..., 0] > 1e-6, c[..., 2] / np.maximum(c[..., 0], 1e-12), 0.0)
+                om = np.where(Tc > BURN_T, np.exp(np.log(BURN_A) - BURN_EaR / np.maximum(Tc, 1.0)), 0.0).max(1) * dt   # 로그 공간(A = 3e98은 float32를 넘는다)   # 손 칸 가운데 가장 뜨거운 것(shortcut: 마지막 제어 틱 접촉을 1초 동안으로 본다)
+                setattr(self, f'inj{h}', getattr(self, f'inj{h}') + np.where(live, om, 0.0))
+        heal = np.exp(-dt * r / HEAL_TAU); self.inj_t *= heal; self.inj0 *= heal; self.inj1 *= heal
+        self.blood += self.bleed * dt; self.bleed *= np.exp(-dt / CLOT_TAU)
         # 체온 입력: 공기 온도·바람, 잠긴 몫
         air = w.air; T_air = np.array([air.T_at(p) for p in X]); wind = np.linalg.norm(air.wind[:2]) + v
         bw = w.bodywater; depth = bw.depth if len(bw.depth) == n else np.zeros(n)
@@ -163,7 +224,7 @@ class Physiology:
         # 의식·죽음
         self.hot = np.where(self.T > HOT_DEAD, self.hot + dt, 0.0)
         dry_frac = self.deficit() / MASS
-        dead = self.dead | (self.gly + self.fat <= 0) | (dry_frac >= DEAD_DRY) | (self.T < COLD_DEAD) | (self.hot >= HOT_TIME)
+        dead = self.dead | (self.gly + self.fat <= 0) | (dry_frac >= DEAD_DRY) | (self.T < COLD_DEAD) | (self.hot >= HOT_TIME) | (self.inj_t + self.blood >= 1)
         out = dead | (self.T < COLD_OUT) | (self.T > HOT_OUT)
         limp, was = out | self.asleep, self.out | asleep0
         for k in np.nonzero(limp & ~was)[0]:
@@ -173,6 +234,9 @@ class Physiology:
         self.dead, self.out = dead, out; cap = self.cap()
         for k in np.nonzero(cap != self.vcap)[0]: w.core.set_vmax(int(k), float(min(cap[k], bs.RUN)))   # 자세·물속 상한은 그 경로가 이 상한을 함께 건다
         self.vcap = cap
+        for h in range(2):                                                    # 손 힘·일률 상한 = 피로 × (1 − 팔 부상)
+            hc = (0.5 + 0.5 * getattr(self, f'Wp{h}') / WP_MAX) * np.clip(1 - np.maximum(0, getattr(self, f'inj{h}') - BRUISE) / (1 - BRUISE), 0, 1)
+            for k in range(n): w.core.set_cap(k, h, float(hc[k]))
         self.sig = self.signals()
 
     def cap(self):

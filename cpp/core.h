@@ -68,7 +68,7 @@ struct Agent {
 	         // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
 	float ground0 = 0, zoff = 0, zterr = 0; bool follow = false;   // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth), 마지막 땅 차이(높이장 밖이면 그대로 쓴다)
 	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
-	double work = 0; uint8 limp = 0;   // work: 손 구동기가 한 양의 기계 일(J, take_work가 비운다, 생리 B BP1). limp: 의식 잃음·죽음(명령을 영으로 본다)
+	double work[2] = {0, 0}; uint8 limp = 0; float cap[2] = {1, 1};   // work: 손마다 구동기가 한 양의 기계 일(J, take_work가 비운다, 생리 B BP1). limp: 의식 잃음·죽음(명령을 영으로 본다). cap: 손마다 힘·일률 상한 배율(피로·부상 BM5·BM6)
 };
 struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손
 struct PairState {     // 접촉 사건 누적(3.1절)
