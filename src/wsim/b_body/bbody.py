@@ -5,11 +5,12 @@
 - 행동: 범위·유한·버전 검사를 A 계약(I02)과 같은 규칙으로 하고, 거부한 개체는 가만히 + 다음 관측 rejected = 1.
 상태: 청각 창(앞 묶음 240 샘플)과 rejected뿐(state/load).
 - L2(BM2): l2 > 0인 행동이 오면 그 손에 실행기를 시작하고(b_body/l2.py), 끝날 때까지 그 손의 L1 필드를 무시한다. 관측 고유 감각 l2_active = 1.
-shortcut: 발성 합성(BD5)은 B 3단계 4: 지금 voice는 소리를 내지 않는다.
+- 발성(BD5): voice 조음 매개변수 7개를 b_body/voice.py가 파형으로 합성해 A 명령 voice에 넣는다(거부된 개체는 조용하다).
   잡음 크기는 수용기 문턱에서 고른 어림이다(미검증, 측정은 B 4단계)."""
 import numpy as np
 from . import contract_c as CC
 from .l2 import L2
+from .voice import Voice, valid as voice_valid
 from ..i_interface import contract as A, body_spec as bs
 
 SPECS = dict(basic=dict(img=3, touch_rel=0.07, temp=0.5, pos=0.002, vel=0.01, quat=0.005))
@@ -20,12 +21,12 @@ SEED_KEY = dict(vision=1, touch=2, proprio=3)
 
 class BBody:
     def __init__(self, n, seed=0, spec='basic', motor_noise=True):
-        self.n, self.seed, self.p = n, int(seed), SPECS[spec]; self.l2 = L2(n, seed, motor_noise)
+        self.n, self.seed, self.p = n, int(seed), SPECS[spec]; self.l2 = L2(n, seed, motor_noise); self.voice = Voice(n, seed)
         self.buf = np.zeros((n, 2, WIN), np.float32); self.rejected = np.zeros(n, np.uint8)
         self._img_ft = None; self._img = None
 
     def rng(self, kind, count):
-        return np.random.Generator(np.random.Philox(key=[self.seed, SEED_KEY[kind]], counter=[int(count), 0, 0, 0]))
+        return np.random.Generator(np.random.Philox(key=[self.seed, SEED_KEY[kind]], counter=[0, int(count), 0, 0]))
 
     # ---- 감각 ----
     def sense(self, S, img=None):
@@ -69,7 +70,7 @@ class BBody:
         for f in ('torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'gaze', 'posture', 'eat'): C[f] = act[f]
         bad = act['version'] != CC.VERSION
         for f in ('l2_args', 'voice'): bad |= ~np.isfinite(act[f].reshape(n, -1)).all(1)
-        bad |= (act['l2'] > CC.L2_MAX) | (act['l2_hand'] > 1)
+        bad |= (act['l2'] > CC.L2_MAX) | (act['l2_hand'] > 1) | ~voice_valid(act['voice'])
         why = A.unpack_cmds(C.copy(), int(S['tick'][0]))[4]; self.why = why
         bad |= np.array([y is not None for y in why]) | (S['body'][:, 7] < 0.5)    # 죽은 개체의 행동은 버린다(거부로 세지 않는다)
         self.rejected = (bad & (S['body'][:, 7] > 0.5)).astype(np.uint8)
@@ -77,6 +78,7 @@ class BBody:
             z = np.zeros(1, A.CMD); z['version'] = A.VERSION; z['hand_q'][..., 0] = 1.0
             for i in np.nonzero(bad)[0]: t = C['tick'][i]; C[i] = z[0]; C['tick'][i] = t
         tick = int(S['tick'][0])
+        C['voice'] = np.where(bad[:, None], 0.0, self.voice.synth(np.where(bad[:, None], 0.0, act['voice']), tick))   # 발성 합성(거부된 개체는 조용)
         for k in range(n):                                                    # L2: 시작하고 진행한다(자기 손 위치·자세만 쓴다)
             if self.l2.run[k] is None and not bad[k] and act['l2'][k] != CC.L2_NONE:
                 h = int(act['l2_hand'][k]); q = np.asarray(act['hand_q'][k, h], float); q = q / max(np.linalg.norm(q), 1e-9)
@@ -93,8 +95,8 @@ class BBody:
                 if e == 'wrap': a = self.l2.run[k]['args'] if self.l2.run[k] else act['l2_args'][k]; C['wrap'][k] = [a[0], a[1], a[2], a[3], a[4]]
         return C
 
-    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy(), l2=self.l2.state())
-    def load(self, st): self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self._img_ft = None
+    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy(), l2=self.l2.state(), voice=self.voice.state())
+    def load(self, st): self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self.voice.load(st['voice']); self._img_ft = None
 
 
 def act_from_rows(rows, grips, tick=0):

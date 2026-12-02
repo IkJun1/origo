@@ -7,7 +7,10 @@
 
 - 결정론(BI4): 같은 시드·같은 행동 열이면 관측이 비트 같다. 행동은 관측 O_s에 대한 답 A_s이고, A는 40 ms 뒤에 적용한다(7.1절).
 - 보상은 없다(BI5). 몸 안 신호(obs['body'])를 보상으로 쓸지는 C가 정한다.
-shortcut: 저장·복원은 아직 없다(지연 안의 명령과 B 상태를 함께 담아야 한다: 다음 커밋). reset은 프로세스를 새로 띄운다.
+- 저장·복원(BI5)과 기록(BI6)은 같은 것이다: 세계·B가 결정론이라 설정 + 지금까지의 행동 열이면 어느 시점이든 다시 만든다.
+  blob = env.save(); env.restore(blob)(새로 띄워 행동 열을 다시 돌린다), env.record(path) / Env.replay(path).
+shortcut: 복원 시간이 지금까지 돈 길이에 비례한다(4배속이면 모의 1시간에 약 15분). 긴 실행이 필요해지면 세계 스냅숏 + B 상태 + 지연 안 명령을
+  함께 담는 방식으로 올린다. reset은 프로세스를 새로 띄운다.
   장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계)."""
 import multiprocessing as mp
 import time
@@ -35,7 +38,7 @@ def a_main(cfg, cring_args, conn):
 class Env:
     def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=1.0, threads=4, timeout=300.0):
         self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads)
-        self.timeout = timeout; self.n = n_agents; self.proc = None
+        self.timeout = timeout; self.n = n_agents; self.proc = None; self.actions = []
 
     def _start(self):
         ctx = mp.get_context('spawn'); self.ring = CRing(self.n); self.conn, child = ctx.Pipe()
@@ -51,13 +54,35 @@ class Env:
 
     def reset(self):
         if self.proc is not None: self.close()
-        self._start(); return self._wait(0)
+        self._start(); self.actions = []; return self._wait(0)
 
     def step(self, actions):
         a = np.asarray(actions)
         if a.dtype != self.ring.act.dtype or a.shape != (self.n,): raise ValueError(f'actions: ({self.n},) contract_c.ACT')
-        self.ring.act[self.seq % RING] = a; self.ring.ctr[ACT_SEQ] = self.seq; self.seq += 1
+        self.actions.append(a.copy()); self.ring.act[self.seq % RING] = a; self.ring.ctr[ACT_SEQ] = self.seq; self.seq += 1
         return self._wait(self.seq)
+
+    def save(self):
+        """지금 시점: 설정과 행동 열(관측 0부터 지금까지)."""
+        return dict(version=1, cfg=dict(self.cfg), actions=np.array(self.actions, dtype=self.ring.act.dtype).reshape(-1, self.n))
+
+    def restore(self, blob):
+        """저장한 시점으로: 새로 띄워 행동 열을 다시 돌린다. 반환: 그 시점의 관측."""
+        if blob['cfg'] != {k: v for k, v in self.cfg.items()}: raise ValueError('restore: different config')
+        obs = self.reset()
+        for a in blob['actions']: obs = self.step(a)
+        return obs
+
+    def record(self, path):
+        b = self.save(); np.savez(path, actions=b['actions'], cfg=np.array(repr(b['cfg'])))
+
+    @classmethod
+    def replay(cls, path, **kw):
+        """기록 파일로 Env를 만들어 그 끝까지 돌린다. 반환: (env, 관측 열)."""
+        import ast
+        d = np.load(path); cfg = ast.literal_eval(str(d['cfg'])); env = cls(**cfg, **kw); obs = [env.reset()]
+        for a in d['actions']: obs.append(env.step(a))
+        return env, obs
 
     def close(self):
         if self.proc is None: return

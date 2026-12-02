@@ -20,7 +20,7 @@ def main():
     c = [0]
 
     def rng():                                       # 계수기 난수: 열쇠 = (시드, 개체), 계수 = 틱(상태 없음)
-        c[0] += 1; return np.random.Generator(np.random.Philox(key=[12345, 0], counter=[c[0], 0, 0, 0]))
+        c[0] += 1; return np.random.Generator(np.random.Philox(key=[12345, 0], counter=[0, c[0], 0, 0]))
     g = rng()
     win = np.hanning(400); fr = np.fft.rfftfreq(400, 1 / FS); edges = np.searchsorted(fr, np.geomspace(100, 7000, 41))
 

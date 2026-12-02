@@ -100,7 +100,7 @@ class L2:
         self.run = [None] * n; self.seed, self.noise = int(seed), noise
 
     def start(self, k, kind, hand, args, hand0, q, tick, q_now=None):
-        rng = np.random.Generator(np.random.Philox(key=[self.seed, 100 + k], counter=[int(tick), 0, 0, 0])) if self.noise else None
+        rng = np.random.Generator(np.random.Philox(key=[self.seed, 100 + k], counter=[int(tick), 0, 0, 0])) if self.noise else None   # 시작마다 4개만 뽑고 시작은 틱이 떨어져 있어 수열이 겹치지 않는다
         segs, ev = plan(kind, args, hand0, q, rng, q_now)
         self.run[k] = dict(kind=int(kind), hand=int(hand), t=0.0, segs=segs, ev=ev, q=np.asarray(q, float), args=np.asarray(args, float),
                            tool=np.asarray(args[9:12] if kind == PRESS else args[8:11], float),

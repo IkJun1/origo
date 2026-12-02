@@ -58,7 +58,7 @@ def test_bm4_execution_noise_scatter():
     hand0 = np.array([0.3, -0.2, 0.2]); tgt = np.array([0.45, -0.2, -0.1]); d = np.linalg.norm(tgt - hand0)
     args = [*tgt, 0, 0, -1, 4.0, 0.3, 0, 0, 0]; E = []; V = []
     for s in range(1000):
-        rng = np.random.Generator(np.random.Philox(key=[0, 100], counter=[s, 0, 0, 0]))
+        rng = np.random.Generator(np.random.Philox(key=[0, 100], counter=[0, s, 0, 0]))
         segs, _ = L2.plan(L2.SWING, args, hand0, np.array([1.0, 0, 0, 0]), rng)
         start = segs[0][3]; E.append(start - (tgt - [0, 0, 0.3])); V.append(segs[2][4])
     sd = np.std(E, 0); want = 0.005 + 0.02 * d
