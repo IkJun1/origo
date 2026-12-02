@@ -10,7 +10,7 @@ def main(bus_args, seed=0, spec='basic', cring_args=None, policy=None, wait_imag
     from ..o_optics.bus import Bus, STOP, SENSE_SEQ, RING
     from .ring import CRing, OBS_SEQ, ACT_SEQ, STOP as C_STOP
     bus = Bus(*bus_args[:3], name=bus_args[3]); n = bus.n_cams
-    cr = CRing(*cring_args[:1], name=cring_args[1]) if cring_args else None
+    cr = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]) if cring_args else None
     b = BBody(n, seed, spec); seq = 0
     stop = lambda: bus.ctr[STOP] or (cr is not None and cr.ctr[C_STOP])
     while not stop():

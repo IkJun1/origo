@@ -20,6 +20,20 @@ OBS = np.dtype([
     ('air', '<f4', 3),                                                        # 피부·숨으로 느끼는 공기: 온도 K, 연기 kg/m³, 산소 몫
     ('mouth', '<f4', 2),                                                      # 이 틱에 입에 든 질량, 그 물 kg(먹기·마시기)
 ])
+# 사양 '낮음'(B_REQUIREMENTS 3절): 한 눈 64², 한 귀(8 kHz: 4 kHz 밑 대역만), 손만 24칸 압력, 냄새·맛 없음. 같은 세계 감각을 B가 줄인다
+BANDS_LOW = int((np.geomspace(100, 7000, BANDS + 1)[1:] < 4000).sum())      # 100 Hz~7 kHz 로그 40대역 가운데 위 가장자리가 4 kHz 밑인 것
+OBS_LOW = np.dtype([
+    ('version', '<u2'), ('tick', '<i8'), ('rejected', '<u1'),
+    ('vision', '<u1', (64, 64, 3)), ('hearing', '<f4', (1, BANDS_LOW)), ('touch', '<f4', (24, 1)),
+    ('proprio', '<f4', N_PROPRIO), ('body', '<f4', 8), ('air', '<f4', 3), ('mouth', '<f4', 2),
+])
+
+
+def obs_dtype(spec='basic'):
+    if spec == 'human': raise ValueError("spec 'human' needs A changes (two eyes + fovea, 32 kHz ears, 384 touch cells): not built yet")
+    return {'basic': OBS, 'low': OBS_LOW}[spec]
+
+
 L2_NONE, L2_MAX = 0, 4
 ACT = np.dtype([
     ('version', '<u2'), ('tick', '<i8'),

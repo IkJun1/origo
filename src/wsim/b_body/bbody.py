@@ -14,6 +14,7 @@ from .voice import Voice, valid as voice_valid
 from ..i_interface import contract as A, body_spec as bs
 
 SPECS = dict(basic=dict(img=3, touch_rel=0.07, temp=0.5, pos=0.002, vel=0.01, quat=0.005))
+SPECS['low'] = {k: 2 * v for k, v in SPECS['basic'].items()}          # 낮음: 잡음 2배(B_REQUIREMENTS 3절)
 FS, WIN = 16000, 400
 _fr = np.fft.rfftfreq(WIN, 1 / FS); EDGES = np.searchsorted(_fr, np.geomspace(100, 7000, CC.BANDS + 1)); HANN = np.hanning(WIN).astype(np.float32)
 SEED_KEY = dict(vision=1, touch=2, proprio=3)
@@ -21,7 +22,7 @@ SEED_KEY = dict(vision=1, touch=2, proprio=3)
 
 class BBody:
     def __init__(self, n, seed=0, spec='basic', motor_noise=True):
-        self.n, self.seed, self.p = n, int(seed), SPECS[spec]; self.l2 = L2(n, seed, motor_noise); self.voice = Voice(n, seed)
+        CC.obs_dtype(spec); self.n, self.seed, self.p, self.spec = n, int(seed), SPECS[spec], spec; self._low_img = None; self.l2 = L2(n, seed, motor_noise); self.voice = Voice(n, seed)
         self.buf = np.zeros((n, 2, WIN), np.float32); self.rejected = np.zeros(n, np.uint8)
         self._img_ft = None; self._img = None
 
@@ -61,7 +62,19 @@ class BBody:
         dead = ~alive
         if dead.any():                                                        # 죽은 개체: 살아 있음 0만 남긴다(C 연결 끊김)
             t = O['tick'][dead].copy(); O[dead] = np.zeros((), CC.OBS); O['version'][dead] = CC.VERSION; O['tick'][dead] = t
-        return O
+        return self._low(O, ft) if self.spec == 'low' else O
+
+    def _low(self, O, ft):
+        """기본 관측 → 사양 '낮음': 영상 2×2 평균 64²를 두 프레임에 한 번(15.6 Hz), 두 귀 평균의 4 kHz 밑 대역, 손 면마다 두 칸의 압력(24칸)."""
+        L = np.zeros(len(O), CC.OBS_LOW)
+        for f in ('version', 'tick', 'rejected', 'proprio', 'body', 'air', 'mouth'): L[f] = O[f]
+        if ft >= 0 and ((ft // 16) % 2 == 0 or self._low_img is None):
+            v = O['vision'].astype(np.uint16); self._low_img = ((v[:, 0::2, 0::2] + v[:, 1::2, 0::2] + v[:, 0::2, 1::2] + v[:, 1::2, 1::2]) // 4).astype(np.uint8)
+        if self._low_img is not None: L['vision'] = self._low_img
+        L['hearing'][:, 0] = O['hearing'][:, :, :CC.BANDS_LOW].mean(1)
+        P = O['touch'][:, 48:, 0].reshape(len(O), 12, 2, 2).mean(3)              # 손 2 × 면 6 × 4칸 → 면마다 두 칸(압력 평균)
+        L['touch'][:, :, 0] = P.reshape(len(O), 24)
+        return L
 
     # ---- 행동 ----
     def act(self, act, S):
@@ -96,7 +109,7 @@ class BBody:
         return C
 
     def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy(), l2=self.l2.state(), voice=self.voice.state())
-    def load(self, st): self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self.voice.load(st['voice']); self._img_ft = None
+    def load(self, st): self._low_img = None; self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self.voice.load(st['voice']); self._img_ft = None
 
 
 def act_from_rows(rows, grips, tick=0):

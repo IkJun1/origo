@@ -26,7 +26,7 @@ def a_main(cfg, cring_args, conn):
     w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'])
     for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
     r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args))
-    ring = CRing(*cring_args[:1], name=cring_args[1])
+    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2])
     try:
         while not ring.ctr[STOP] and not conn.poll(): r.control_tick()
     except RuntimeError:
@@ -41,7 +41,7 @@ class Env:
         self.timeout = timeout; self.n = n_agents; self.proc = None; self.actions = []
 
     def _start(self):
-        ctx = mp.get_context('spawn'); self.ring = CRing(self.n); self.conn, child = ctx.Pipe()
+        ctx = mp.get_context('spawn'); self.ring = CRing(self.n, spec=self.cfg['spec']); self.conn, child = ctx.Pipe()
         self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child)); self.proc.start(); self.seq = 0   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
 
     def _wait(self, s):
