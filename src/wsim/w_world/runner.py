@@ -49,14 +49,15 @@ class Timers(dict):
 
 
 class Runner:
-    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0, b_voice=(), b_body=None):
-        """b_body: B 프로세스(ARCHITECTURE 15.1절) 인자 dict(seed, spec, cring_args, policy). 없으면 개체마다 B 흉내(`b_mock`)."""
+    def __init__(self, world, render=True, sound=True, b_procs=True, e_every=0, fake=FAKE, observer=None, delay_ticks=bs.DELAY_TICKS, corrupt_every=0, b_voice=(), b_body=None, agent_slots=0):
+        """b_body: B 프로세스(ARCHITECTURE 15.1절) 인자 dict(seed, spec, cring_args, policy). 없으면 개체마다 B 흉내(`b_mock`).
+        agent_slots: 버스 개체 칸 수의 하한(관찰자로 개체 수가 다른 장면으로 바꿀 때, 남는 칸은 쓰지 않는다)."""
         self.delay_ctl = delay_ticks // PERIODS['control']
         self.w = world; self.t = Timers(); self.ctx = mp.get_context('spawn'); self.procs = []
         world.acoustics.remote = sound; world.acoustics.last_job = None; self.sent = []   # 앞서(장면 만들기) 그린 작업은 소리 프로세스에 없다
-        n = len(world.agents)
+        n = len(world.agents); nb = max(n, agent_slots)
         spec = (b_body or {}).get('spec', 'basic')
-        self.bus = Bus(MAX_SLOTS, n, bs.HUMAN['res'] if spec == 'human' else bs.CAMERA['res'], spec=spec)          # 칸 = Jolt 몸체 인덱스
+        self.bus = Bus(MAX_SLOTS, nb, bs.HUMAN['res'] if spec == 'human' else bs.CAMERA['res'], spec=spec)          # 칸 = Jolt 몸체 인덱스
         self.ids = np.array(world.core.ids(), np.uint32)
         self.render = render; self.sound = sound; self.b_procs = b_procs; self.observer = observer
         self.fake = fake or {}
@@ -65,7 +66,7 @@ class Runner:
         world.on_frame.append(self._frame)
         self.prev = np.zeros(0, np.uint32); self.first_frame = True; self.gone = set()   # gone: 앞 프레임 뒤 지운 칸(막 잠든 몸체 목록에서 뺀다)
         self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
-        self.S = np.zeros(n, self.bus.sense.dtype)
+        self.S = np.zeros(nb, self.bus.sense.dtype)
         self.slots = list(range(n)); self.dead_eye = {}; self.n_corpse = len(getattr(world, 'corpses', []))   # slots: 개체 번호 → 버스 칸(죽으면 칸이 빠진다)
         self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
@@ -102,7 +103,8 @@ class Runner:
         pkg = package(self.w); t = [0] * len(self.S)             # 눈 카메라는 버스 칸 순서: 죽은 칸의 눈은 사체에 둔다(그 영상은 B가 버린다)
         for i, sl in enumerate(self.slots): t[sl] = pkg['torso_slots'][i]
         for sl, b in self.dead_eye.items(): t[sl] = b
-        pkg['torso_slots'] = t; return pkg
+        pkg['torso_slots'] = t; pkg['obs_torso'] = [t[sl] for sl in range(len(t)) if sl in self.slots or sl in self.dead_eye]   # 관찰자: 쓰지 않는 칸은 뺀다
+        return pkg
 
     def mesh_changed(self):
         """형상이 바뀌었거나 새로 생긴 몸체의 메시, 지운 칸, 바뀐 색(탄 정도)을 렌더·관찰자에 보낸다(revision 규칙 5: 메시를 먼저)."""
@@ -178,7 +180,7 @@ class Runner:
                 self.send_status('restored')
             elif m[0] == 'restart':
                 if self.on_restart is None: self.send_status('no_restart'); continue
-                self._swap(self.on_restart()); self.saved = None; self.send_status('restarted')
+                self._swap(self.on_restart(*m[1:])); self.saved = None; self.send_status('restarted')   # m[1]: 바꿀 장면 이름(없으면 같은 장면)
             elif m[0] == 'cam': self.cam_chunk = (int(np.floor((m[1] + 64.0) / 128.0)), int(np.floor((m[2] + 64.0) / 128.0)))
             elif m[0] == 'poke':
                 b = int(self.ids[np.nonzero((self.ids & 0x7FFFFF) == m[1])[0][0]]) if (self.ids & 0x7FFFFF == m[1]).any() else None
@@ -230,7 +232,8 @@ class Runner:
         self.w = w; self.w.periodic = periodic; self.w.on_frame.append(self._frame)
         if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
         self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True; self.frame_tick = self.prev_frame = -1   # 새 시간선: 앞 프레임이 없다
-        if len(self.w.agents) == len(self.S): self.slots = list(range(len(self.S))); self.dead_eye = {}   # 죽기 전 스냅숏: 칸이 다 산다
+        if len(self.w.agents) == len(self.S) or (not getattr(self.w, 'corpses', []) and len(self.w.agents) <= len(self.S)):   # 죽기 전 스냅숏이거나 다른 장면: 앞 칸부터 산다
+            self.slots = list(range(len(self.w.agents))); self.dead_eye = {}
         elif len(self.w.agents) != len(self.slots): raise RuntimeError('restore: agent count does not match the bus slots')
         self.n_corpse = len(getattr(self.w, 'corpses', []))
         # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다

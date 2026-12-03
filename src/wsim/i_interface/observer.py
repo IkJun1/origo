@@ -150,12 +150,12 @@ EVENTS = {'saved': '지금 상태를 저장했습니다', 'restored': '저장한
           'restarted': '처음부터 다시 시작했습니다', 'no_restart': '이 장면은 처음부터 다시 할 수 없습니다'}
 
 
-def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None, cam0=None, title=None):
+def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None, cam0=None, title=None, choices=None):
     """script: 시험용 키 입력 열[(프레임, 키)]. 창 없이도 같은 명령 길을 탄다. shot: (프레임, png 경로) 화면 저장.
-    cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다). title: 브라우저 화면 제목."""
+    cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다). title: 브라우저 화면 제목. choices: 고를 수 있는 장면 [[이름, 제목], ...](바꾸면 실행기 on_restart(이름))."""
     import sapien
     bus = Bus(*bus_args)
-    pkg = conn.recv(); rs = RenderScene(pkg, bus.n_slots, shadows=True); torso = pkg['torso_slots']
+    pkg = conn.recv(); rs = RenderScene(pkg, bus.n_slots, shadows=True); torso = pkg.get('obs_torso', pkg['torso_slots'])
     viewer = cam = None
     if mode == 'window':
         from sapien.utils import Viewer
@@ -171,7 +171,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
     latest, web_keys, cam_state, now = [None, 0], [], list(home), set()   # 브라우저 첫 시점
     held, look, map_png, sent_chunk, cmds = set(), [0.0, 0.0, 0.0], [None], None, []
     mode_v, fol = 'free', [2.2, 0.0, 0.35]                                 # 시점: free 자유, follow 따라가기, eye 개체 눈
-    info = dict(title=title or 'wsim', paused=False, speed=1.0, view='free', agent=0, agents=len(torso), real=None, status={}, events=[], seq=0, size=list(size))
+    info = dict(title=title or 'wsim', paused=False, speed=1.0, view='free', agent=0, agents=len(torso), real=None, status={}, events=[], seq=0, size=list(size), choices=choices or [])
     hist = []                                                              # (벽시계, 모의 시간): 실제 배속
     def note(text):
         info['seq'] += 1; info['events'] = (info['events'] + [[info['seq'], text]])[-8:]
@@ -188,15 +188,20 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
             if rs.apply(m): pass
             elif m[0] == 'map': map_png[0] = m[1]
             elif m[0] == 'status':
-                st = m[1]; ev = st.pop('event', None); info['status'] = st
+                st = m[1]; ev = st.pop('event', None); was = info['status'].get('scene'); info['status'] = st
+                switched = ev == 'restarted' and was is not None and st.get('scene') != was    # 다른 실험으로 바꿨다(같은 장면 '처음부터'와 알림·시점이 다르다)
                 hist.append((time.perf_counter(), st['t'])); hist[:] = [h for h in hist if hist[-1][0] - h[0] < 3.0]
                 if len(hist) > 1 and hist[-1][0] - hist[0][0] > 0.5 and not paused: info['real'] = round((hist[-1][1] - hist[0][1]) / (hist[-1][0] - hist[0][0]), 2)
-                if ev in EVENTS: note(EVENTS[ev])
+                if switched: note('장면을 바꿨습니다: ' + st.get('title', st['scene']))
+                elif ev in EVENTS: note(EVENTS[ev])
                 elif ev and ev.startswith('poked:'): note('찔렀습니다: ' + ev[6:])
                 if ev in ('restored', 'restarted'): hist.clear()
+                if switched and st.get('home'):                       # 그 실험의 첫 시점으로
+                    home = list(st['home'])
+                    if mode_v == 'free': cam_state = list(home); set_cam(cam_state)
             elif m[0] == 'reset':                                # 복원: 장면 전체를 다시 만든다
                 pose = cam.get_local_pose() if cam is not None else None
-                rs = RenderScene(m[1], bus.n_slots, shadows=True); torso = m[1]['torso_slots']; last = None; info['agents'] = len(torso)
+                rs = RenderScene(m[1], bus.n_slots, shadows=True); torso = m[1].get('obs_torso', m[1]['torso_slots']); last = None; info['agents'] = len(torso)
                 if viewer is not None: viewer.set_scene(rs.scene)
                 else: cam = rs.scene.add_camera('observer', size[0], size[1], FOVY, 0.1, 6000.0); cam.set_local_pose(pose)
         if view >= len(torso): view = len(torso) - 1
@@ -256,6 +261,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
             elif c == 'save': conn.send(('save',))
             elif c == 'restore': conn.send(('restore',))
             elif c == 'restart': conn.send(('restart',))
+            elif c == 'scene' and v in [k for k, _ in info['choices']]: conn.send(('restart', v)); note('장면을 바꾸는 중…')
         for c in todo:
             name = c.get('c')
             if name == 'poke':

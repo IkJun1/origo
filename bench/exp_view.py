@@ -1,12 +1,14 @@
 """실험 장면을 관찰자(I03)로 본다: 스크립트 제어기의 B 명령을 Runner의 driver로 넣고 실시간으로 진행한다.
-실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11|12 [--offscreen] [--web [HOST:]PORT] [--sim 3600] [--speed 1] [--noise-seed N] [--hold-k 5] [--size 1280x720]
+실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py [01|02|03|04|05|07|09|10|11|12] [--offscreen] [--web [HOST:]PORT] [--sim 3600] [--speed 1] [--noise-seed N] [--hold-k 5] [--size 1280x720]
 --noise-seed: 실행 잡음 시드(세계는 그대로). --hold-k: 몸통 선 자리 지키기 이득(0 끔, A112).
 --web: 창 없이 그려 브라우저로 본다(기본 127.0.0.1, 예: --web 8000 → http://127.0.0.1:8000/).
-브라우저 화면에 단추·상태 줄·개체 패널(쥔 것)·실험 기록이 있고 ?로 조작법을 본다. 되돌리기(복원)를 하면 실험 스크립트는 멈추고, '처음부터'는 장면을 다시 만든다."""
+브라우저 화면에 단추·상태 줄·개체 패널(쥔 것)·실험 기록이 있고 ?로 조작법을 본다. 되돌리기(복원)를 하면 실험 스크립트는 멈추고, '처음부터'는 장면을 다시 만든다. 화면 위 목록에서 다른 실험으로 바꾼다(다시 실행하지 않는다)."""
 import argparse, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
 from wsim.w_world.runner import Runner
+
+EXPS = ('01', '02', '03', '04', '05', '07', '09', '10', '11', '12')
 
 
 def title(name, noise_seed=None, hold_k=None):
@@ -62,19 +64,19 @@ def side_view(w, k=0):
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('exp'); ap.add_argument('--offscreen', action='store_true')
+    ap = argparse.ArgumentParser(); ap.add_argument('exp', nargs='?', default='01', choices=EXPS); ap.add_argument('--offscreen', action='store_true')
     ap.add_argument('--web', default=None, help='[HOST:]PORT')
     ap.add_argument('--sim', type=float, default=3600.0); ap.add_argument('--speed', type=float, default=1.0)
     ap.add_argument('--noise-seed', type=int, default=None); ap.add_argument('--hold-k', type=float, default=None)
     ap.add_argument('--size', default='960x540', help='화면 크기 WxH(클수록 선명하고 렌더가 무겁다)')
     a = ap.parse_args()
     rec = {}; sc, gen, puppets = scene(a.exp, a.noise_seed, a.hold_k, rec)
-    obs = dict(mode='offscreen' if a.offscreen or a.web else 'window', title=title(a.exp, a.noise_seed, a.hold_k), size=tuple(int(x) for x in a.size.lower().split('x')))
+    obs = dict(mode='offscreen' if a.offscreen or a.web else 'window', title=title(a.exp, a.noise_seed, a.hold_k), choices=[[k, title(k)] for k in EXPS], size=tuple(int(x) for x in a.size.lower().split('x')))
     if a.web:
         host, _, port = a.web.rpartition(':'); obs['stream'] = (host or '127.0.0.1', int(port))
     obs['cam0'] = side_view(sc['world'])
-    r = Runner(sc['world'], render=True, sound=True, b_procs=False, fake=None, observer=obs)
-    run = dict(gen=gen, puppets=puppets, rec=rec, script='running')
+    r = Runner(sc['world'], render=True, sound=True, b_procs=False, fake=None, observer=obs, agent_slots=2)   # 2: 가장 많은 개체(EXP09)
+    run = dict(gen=gen, puppets=puppets, rec=rec, script='running', name=a.exp, home=obs['cam0'])
     def driver():
         if run['script'] == 'running':
             try: next(run['gen'])
@@ -85,11 +87,12 @@ if __name__ == '__main__':
         for p in run['puppets']:
             p.w = w
             for h in range(2): p.hold(h)
-    def on_restart():                                # 처음부터: 장면을 다시 만든다
-        run['rec'] = {}; sc2, run['gen'], run['puppets'] = scene(a.exp, a.noise_seed, a.hold_k, run['rec']); run['script'] = 'running'
+    def on_restart(name=None):                       # 처음부터(이름이 있으면 그 실험으로): 장면을 다시 만든다
+        run['name'] = name or run['name']; run['rec'] = {}
+        sc2, run['gen'], run['puppets'] = scene(run['name'], a.noise_seed, a.hold_k, run['rec']); run['script'] = 'running'; run['home'] = side_view(sc2['world'])
         return sc2['world']
     r.driver = driver; r.speed = a.speed; r.on_world = on_world; r.on_restart = on_restart
-    r.status_extra = lambda: dict(script=run['script'], rec=rec_view(run['rec']))
+    r.status_extra = lambda: dict(script=run['script'], rec=rec_view(run['rec']), scene=run['name'], title=title(run['name'], a.noise_seed, a.hold_k), home=run['home'])
     try: r.run(a.sim, realtime=True)
     finally: r.close()
     print('ok', r.w.clock.time)

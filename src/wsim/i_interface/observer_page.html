@@ -58,12 +58,14 @@ button kbd{font:11px ui-monospace,monospace;color:var(--dim);margin-left:5px}
 #help table{border-collapse:collapse;width:100%}
 #help td{padding:4px 6px;border-bottom:1px solid #262a2f;vertical-align:top}
 #help td:first-child{white-space:nowrap;color:var(--acc);font-family:ui-monospace,monospace}
+#scene{font:inherit;font-weight:600;color:var(--text);background:#262b31;border:1px solid #343a41;border-radius:6px;padding:4px 8px;display:none;max-width:60vw}
 @media (max-width:820px){main{grid-template-columns:1fr}aside{display:none}header h1{max-width:100%}}
 </style>
 </head>
 <body>
 <header>
   <h1 id="title">wsim 관찰자</h1>
+  <select id="scene" title="다른 실험으로 바꾼다(지금 장면과 저장한 상태는 버린다)" aria-label="실험 고르기"></select>
   <span class="chip" id="cPlay"><b>▶ 재생</b></span>
   <span class="chip">배속 <b id="cSpeed">1×</b> <span id="cReal"></span></span>
   <span class="chip">모의 시간 <b id="cTime">0:00.0</b></span>
@@ -119,6 +121,7 @@ button kbd{font:11px ui-monospace,monospace;color:var(--dim);margin-left:5px}
   <table>
     <tr><td>화면 끌기</td><td>자유 시점: 둘러보기 · 따라가기: 개체 둘레를 돈다</td></tr>
     <tr><td>마우스 바퀴</td><td>자유 시점: 보는 쪽으로 앞뒤(Shift 5배) · 따라가기: 가까이/멀리</td></tr>
+    <tr><td>위 목록</td><td>다른 실험으로 바꾼다(다시 실행하지 않아도 된다). 지금 장면·저장한 상태는 버린다</td></tr>
     <tr><td>두 번 누르기</td><td>그 자리의 물체를 그쪽으로 찌른다(충격량 상한 2 N·s)</td></tr>
     <tr><td>w a s d · r f</td><td>자유 시점 이동 · 위/아래 (누르고 있는 동안, Shift 5배). 따라가기 중이면 그 자리에서 자유 시점이 된다</td></tr>
     <tr><td>← → ↑ ↓</td><td>돌기 · 고개 들기/숙이기 (따라가기: 개체 둘레)</td></tr>
@@ -141,7 +144,7 @@ const REC={strikes:'타격 수',flake:'조각(번호)',picked:'집었나',cut_s:
   stop:'멈춘 단계',edge:'날 모서리',end_grain:'결 따라(타격, 쪼개짐)',cross_grain:'결 가로(타격, 쪼개짐)',stick_parts:'막대 조각 수',ignite_s:'불붙은 시각(s)',heat_s:'데운 시간(s)'};
 const VIEW={free:'자유',follow:'따라가기',eye:'개체 눈'};
 const SPEEDS=[0.25,0.5,1,2,4,8,16,64];
-let S=null,lastSeq=0,fails=0,side=true;
+let switching=null,S=null,lastSeq=0,fails=0,side=true;
 const q=(path)=>fetch(path).catch(()=>{});
 const cmd=(c,v)=>q('/cmd?c='+c+(v!==undefined?'&v='+encodeURIComponent(v):''));
 function fmtT(t){const m=Math.floor(t/60),s=t-60*m;return m+':'+(s<10?'0':'')+s.toFixed(1)}
@@ -151,7 +154,10 @@ SPEEDS.forEach(x=>{const b=document.createElement('button');b.className='sm';b.t
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;$('toasts').appendChild(d);setTimeout(()=>d.remove(),4200)}
 function render(){
   if(!S)return; const st=S.status||{};
-  document.title=S.title+' · wsim'; $('title').textContent=S.title;
+  const T=st.title||S.title; document.title=T+' · wsim'; $('title').textContent=T;
+  const sel=$('scene'); if(S.choices&&S.choices.length){
+    if(!sel.options.length){S.choices.forEach(([k,t])=>{const o=document.createElement('option');o.value=k;o.textContent=t;sel.appendChild(o)});sel.style.display='';$('title').style.display='none'}
+    if(st.scene&&document.activeElement!==sel&&!switching)sel.value=st.scene; if(switching&&st.scene===switching)switching=null}
   $('cPlay').className='chip '+(S.paused?'pause':'play'); $('cPlay').innerHTML=S.paused?'<b>⏸ 정지</b>':'<b>▶ 재생</b>';
   $('bPlay').firstChild.textContent=S.paused?'▶ 재생':'⏸ 정지'; $('badge').style.display=S.paused?'block':'none';
   $('cSpeed').textContent=sp(S.speed)+'×';
@@ -188,6 +194,7 @@ $('bPlay').onclick=()=>cmd('pause');$('bStep').onclick=()=>cmd('step',10);
 $('bFree').onclick=()=>cmd('free');$('bFollow').onclick=()=>cmd('follow');$('bEye').onclick=()=>cmd('eye');$('bHome').onclick=()=>cmd('home');
 $('bPoke').onclick=()=>q('/cmd?c=poke&u=0.5&v=0.5');
 $('bSave').onclick=()=>cmd('save');$('bLoad').onclick=()=>cmd('restore');
+$('scene').onchange=e=>{switching=e.target.value;cmd('scene',switching);e.target.blur()};
 $('bRestart').onclick=()=>{if(confirm('장면을 처음부터 다시 시작할까요? 저장한 상태는 지워집니다.'))cmd('restart')};
 $('bSide').onclick=()=>{side=!side;$('main').classList.toggle('noside',!side)};
 $('bFull').onclick=()=>{document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen()};
@@ -201,7 +208,7 @@ const KEY={' ':()=>cmd('pause'),'.':()=>cmd('step',10),'n':()=>cmd('speed',Math.
   'k':()=>cmd('save'),'l':()=>cmd('restore'),'p':()=>$('bSide').onclick(),'Enter':()=>$('bFull').onclick(),'?':()=>help(true),'Escape':()=>help(false)};
 function kname(e){const k=e.key;return k.length===1?k.toLowerCase():k}
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT')return;   // 목록에 초점이 있으면 화살표는 목록이 쓴다
   const k=kname(e);
   if(HOLD.has(k)){if(!e.repeat)q('/hold?k='+k+'&on=1');e.preventDefault();return}
   if(e.repeat)return;
