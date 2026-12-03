@@ -21,6 +21,11 @@
    ```bash
    ~/.local/bin/micromamba create -y -f environment.yml
    ```
+   **conda(또는 mamba)를 이미 쓰면** 2·3 대신 같은 파일로 만든다. 그 뒤로는 환경을 켜 두고, 아래 명령의 `~/micromamba/envs/ws-a/bin/python`을 `python`으로 쓰며 4의 `PATH=...` 앞머리를 뺀다(`-DPython_EXECUTABLE="$(which python)"`):
+   ```bash
+   conda env create -f environment.yml
+   conda activate ws-a
+   ```
 4. C++ 코어 빌드(Jolt v5.6.0 tarball을 SHA-256으로 고정해 받고 `stage2/jolt/patches/contact_impulses.patch`를 적용한다. 결과 `src/wsim/_core*.so`, 둘 다 git 밖. C++ 코드를 고치거나 새로 받은 뒤에는 두 번째 줄만 다시 돌린다):
    ```bash
    PATH=~/micromamba/envs/ws-a/bin:$PATH cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$HOME/micromamba/envs/ws-a/bin/python
