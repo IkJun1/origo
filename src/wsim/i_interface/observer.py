@@ -160,6 +160,12 @@ EVENTS = {'saved': '지금 상태를 저장했습니다', 'restored': '저장한
           'restarted': '처음부터 다시 시작했습니다', 'no_restart': '이 장면은 처음부터 다시 할 수 없습니다'}
 
 
+def win_key(viewer, k):
+    """SAPIEN 창 키. 창이 모르는 이름('.' 등)은 안 눌린 것으로 본다(브라우저 보기에서만 쓰는 키)."""
+    try: return viewer.window.key_press(k)
+    except RuntimeError: return False
+
+
 def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None, cam0=None, title=None, choices=None):
     """script: 시험용 키 입력 열[(프레임, 키)]. 창 없이도 같은 명령 길을 탄다. shot: (프레임, png 경로) 화면 저장.
     cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다). title: 브라우저 화면 제목. choices: 고를 수 있는 장면 [[이름, 제목], ...](바꾸면 실행기 on_restart(이름))."""
@@ -225,7 +231,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         while web_keys: now.add(web_keys.pop(0))
         todo = []
         while cmds: todo.append(cmds.pop(0))
-        pressed = lambda k: keys.get(frame) == k or k in now or (viewer is not None and viewer.window.key_press(k))
+        pressed = lambda k: keys.get(frame) == k or k in now or (viewer is not None and win_key(viewer, k))
         MOVES = {'w', 'a', 's', 'd', 'r', 'f'}
         cur = follow_pose(P, torso[view], fol) if mode_v == 'follow' and view >= 0 else cam_state
         if mode_v == 'follow' and (now | held) & MOVES:          # 따라가다 움직이면 그 자리에서 자유 시점으로

@@ -44,6 +44,8 @@ def test_observer_restore_goes_back():
 @pytest.mark.skipif(shutil.which('xvfb-run') is None, reason='Xvfb 없음')
 def test_observer_window_character_view():
     out = os.path.join(ROOT, 'bench', 'out'); os.makedirs(out, exist_ok=True)
+    for name in ('observer_free.png', 'observer_char.png'):                 # 앞 실행의 화면이 남아 있으면 관찰자가 죽어도 통과했다
+        if os.path.exists(os.path.join(out, name)): os.remove(os.path.join(out, name))
     r = subprocess.run(['xvfb-run', '-a', sys.executable, os.path.join(ROOT, 'tests', 'observer_window.py'), out], capture_output=True, text=True, timeout=600)
     assert 'ok' in r.stdout, r.stdout[-2000:] + r.stderr[-3000:]
     from PIL import Image
