@@ -46,11 +46,12 @@ with open(_os.path.join(_os.path.dirname(__file__), 'observer_page.html'), 'rb')
 
 
 def serve(host, port, latest, web_keys, held=None, look=None, map_png=None, cmds=None, info=None):
-    """브라우저 보기: / 페이지, /stream MJPEG, /key?k= 키 입력(관찰자 명령 길로), /hold?k=&on= 누르고 있는 키, /look?dx=&dy=&dz= 끌기·바퀴,
+    """브라우저 보기: / 페이지, /frame?n= 다음 JPEG 한 장(페이지가 쓴다), /stream MJPEG, /key?k= 키 입력(관찰자 명령 길로), /hold?k=&on= 누르고 있는 키, /look?dx=&dy=&dz= 끌기·바퀴,
     /cmd?c=&v=&u= 버튼 명령(배속 값, 시점, 화면 점 찌르기 등), /state 상태(JSON), /map 세계 지도(물리 프로세스가 보낸 PNG)."""
     import threading, urllib.parse, json
     from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
+    lock, given = threading.Lock(), {}                    # /frame: 보는 쪽마다 마지막으로 준 프레임 번호
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
 
@@ -82,6 +83,15 @@ def serve(host, port, latest, web_keys, held=None, look=None, map_png=None, cmds
                 self.ok(map_png[0], 'image/png'); return
             if u.path == '/map':
                 self.ok(MAP_PAGE, 'text/html; charset=utf-8'); return
+            if u.path == '/frame':                       # 한 장씩 당겨 받기: 받은 뒤에 다음을 묻는다(느린 망에서 프레임이 쌓여 몰려오지 않는다)
+                c = q.get('c', [''])[0][:32]; t0 = time.perf_counter(); jpg = None   # c: 보는 쪽 번호. 겹친 요청마다 다른(새) 프레임을 준다
+                while jpg is None and time.perf_counter() - t0 < 1.0:
+                    with lock:
+                        if latest[0] is not None and latest[1] > given.get(c, -1): jpg, k = latest[0], latest[1]; given[c] = k
+                    if jpg is None: time.sleep(0.004)
+                if jpg is None: self.send_response(204); self.end_headers(); return
+                self.send_response(200); self.send_header('Content-Type', 'image/jpeg'); self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Frame', str(k)); self.send_header('Content-Length', str(len(jpg))); self.end_headers(); self.wfile.write(jpg); return
             if u.path == '/stream':
                 self.send_response(200); self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=f'); self.send_header('Cache-Control', 'no-store'); self.end_headers(); n = -1
                 try:

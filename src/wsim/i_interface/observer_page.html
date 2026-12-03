@@ -74,7 +74,7 @@ button kbd{font:11px ui-monospace,monospace;color:var(--dim);margin-left:5px}
 </header>
 <main id="main">
   <div id="stage">
-    <img id="v" src="/stream" alt="시뮬레이션 화면">
+    <img id="v" alt="시뮬레이션 화면">
     <div id="cross" title="찌르기(g)는 이 + 방향의 물체"></div>
     <div id="badge">⏸ 정지</div>
     <div id="hint">끌기: 둘러보기 · 바퀴: 앞뒤/가까이 · 두 번 누르기: 그 물체 찌르기 · ? 도움말</div>
@@ -144,6 +144,16 @@ const REC={strikes:'타격 수',flake:'조각(번호)',picked:'집었나',cut_s:
   stop:'멈춘 단계',edge:'날 모서리',end_grain:'결 따라(타격, 쪼개짐)',cross_grain:'결 가로(타격, 쪼개짐)',stick_parts:'막대 조각 수',ignite_s:'불붙은 시각(s)',heat_s:'데운 시간(s)'};
 const VIEW={free:'자유',follow:'따라가기',eye:'개체 눈'};
 const SPEEDS=[0.25,0.5,1,2,4,8,16,64];
+// 화면: 한 장 받으면 다음을 묻는다. 세 장을 겹쳐 물어 왕복 지연 동안에도 그린다(MJPEG는 망 전달 단계에 프레임이 쌓여 몰려왔다)
+let frameN=-1;const CID=Math.random().toString(36).slice(2,10);
+async function pull(){
+  for(;;){
+    try{const r=await fetch('/frame?c='+CID,{cache:'no-store'});
+      if(r.status===200){const k=+r.headers.get('X-Frame');const b=await r.blob();if(k>frameN){frameN=k;const u=URL.createObjectURL(b);const v=$('v');const old=v.src;v.src=u;if(old.startsWith('blob:'))setTimeout(()=>URL.revokeObjectURL(old),1000)}}
+    }catch(e){await new Promise(z=>setTimeout(z,500))}
+  }
+}
+pull();pull();pull();
 let switching=null,S=null,lastSeq=0,fails=0,side=true;
 const q=(path)=>fetch(path).catch(()=>{});
 const cmd=(c,v)=>q('/cmd?c='+c+(v!==undefined?'&v='+encodeURIComponent(v):''));
