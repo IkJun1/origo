@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 11;
+static const uint32 FORMAT = 12;
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
@@ -74,6 +74,7 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	for (int h : in.vec<int>()) { auto &c = w->cons[h]; c.c = w->make_constraint(c); w->ps->AddConstraint(c.c); }
 	uint64 na = in.get<uint64>(); for (uint64 i = 0; i < na; ++i) w->add_agent(in.get<Agent>());
 	for (auto &a : w->agents) { float z = a.zoff; a.zoff = 0; if (z != 0) { auto *base = static_cast<SixDOFConstraint *>(w->cons[a.base].c.GetPtr()); base->SetTranslationLimits(Vec3(-FLT_MAX, -FLT_MAX, z), Vec3(FLT_MAX, FLT_MAX, z)); a.zoff = z; } }   // 구속 한계는 Jolt 상태에 없다: 저장한 z 이동을 그대로
+	for (auto &kv : w->bodies) if (kv.second.bind != 0) w->refresh_inertia(kv.first);   // 묶인 몸체 하한(A113)
 	for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0) w->held_inertia_bound(w->cons[a.grip[h]].b, true);   // RestoreState 전에(속도만 되살린다)
 	uint64 np = in.get<uint64>();
 	for (uint64 i = 0; i < np; ++i) {

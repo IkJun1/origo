@@ -72,13 +72,16 @@ def overload(sc, rec, push=0.12, h=1):
     face = np.array([STOP_AT[0] - STOP_HALF[0], STOP_AT[1], TOP + 0.05])
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.05, 0, 0.10], q=q, T=0.6)   # 먼저 날을 잘린 널에서 빼서 든다(실행기 톱질은 날이 널에 닿은 채 끝난다)
     x, q, _ = p.hand_pose(h); yield from p.goto(h, [face[0] - 0.35, face[1], face[2]], q=q, T=1.0)
-    x, q, _ = p.hand_pose(h); off = edge_mid() - x
-    yield from p.goto(h, face - [0.02, 0, 0] - off, q=q, T=0.8)
     from ..b_body import l2 as L2                                          # 밀기는 B 누르며 움직이기 실행기(BM3): 날 끝을 +x로 K × (2 cm + push), 구동기 상한 300 N
     F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push))
-    for _ in p.l2(L2.PRESS, [*p.to_body(face), 0, 0, 0, F, 1.5, 1, *p.in_hand(edge_mid(), h), *p.dir_body([1.0, 0, 0]), 0], h):
-        yield
-        if not w.binding_alive(rec['binding']): break
+    for _try in range(3):                                                  # C 대용: 안 풀렸으면 물러나 날을 다시 보고 다시 민다(실행 잡음에 빗나간다)
+        if _try: x, q, _ = p.hand_pose(h); yield from p.goto(h, x - [0.08, 0, 0], q=q, T=0.6)
+        x, q, _ = p.hand_pose(h); off = edge_mid() - x
+        yield from p.goto(h, face - [0.02, 0, 0] - off, q=q, T=0.8)
+        for _ in p.l2(L2.PRESS, [*p.to_body(face), 0, 0, 0, F, 1.5, 1, *p.in_hand(edge_mid(), h), *p.dir_body([1.0, 0, 0]), 0], h):
+            yield
+            if not w.binding_alive(rec['binding']): break
+        if not w.binding_alive(rec['binding']) or p.held(h) is None: break
     rec['overload_released'] = not w.binding_alive(rec['binding'])
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x - [0.10, 0, -0.05], q=q, T=0.6); yield from p.wait(1.0)
     rec['mode'] = w.bindings[rec['binding']]['mode']

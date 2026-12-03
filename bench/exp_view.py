@@ -1,5 +1,6 @@
 """실험 장면을 관찰자(I03)로 본다: 스크립트 제어기의 B 명령을 Runner의 driver로 넣고 실시간으로 진행한다.
-실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11|12 [--offscreen] [--web [HOST:]PORT] [--sim 120] [--speed 1]
+실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11|12 [--offscreen] [--web [HOST:]PORT] [--sim 120] [--speed 1] [--noise-seed N] [--hold-k 5]
+--noise-seed: 실행 잡음 시드(세계는 그대로). --hold-k: 몸통 선 자리 지키기 이득(0 끔, A112).
 --web: 창 없이 그려 브라우저로 본다(기본 127.0.0.1, 예: --web 8000 → http://127.0.0.1:8000/).
 키(관찰자 창): space 정지/재생, n·b 빠르게·느리게, c 개체 시점, v 자유 시점, k 저장, l 복원."""
 import argparse, os, sys
@@ -8,10 +9,12 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.jo
 from wsim.w_world.runner import Runner
 
 
-def scene(name):
+def scene(name, noise_seed=None, hold_k=None):
     if name in ('01', '02', '03', '04', '05', '07', '10', '11', '12'):          # 장면 + 스크립트 제어기가 있는 실험(EXP06은 빨리감기가 끼어 여기서 못 본다)
         import importlib
-        E = importlib.import_module(f'wsim.experiments.exp{name}'); sc = E.build(); return sc, E.script(sc, {}), [sc['puppet']]
+        E = importlib.import_module(f'wsim.experiments.exp{name}'); sc = E.build(); sc['puppet'].noise_seed = noise_seed
+        if hold_k is not None: sc['world'].core.set_params({'hold_k': hold_k})
+        return sc, E.script(sc, {}), [sc['puppet']]
     if name == '09':                                         # 두 개체: 개체 0이 0.5초마다 짧게 말한다
         from wsim.w_world.world import World
         from wsim.i_interface.puppet import Puppet
@@ -40,8 +43,9 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('exp'); ap.add_argument('--offscreen', action='store_true')
     ap.add_argument('--web', default=None, help='[HOST:]PORT')
     ap.add_argument('--sim', type=float, default=120.0); ap.add_argument('--speed', type=float, default=1.0)
+    ap.add_argument('--noise-seed', type=int, default=None); ap.add_argument('--hold-k', type=float, default=None)
     a = ap.parse_args()
-    sc, gen, puppets = scene(a.exp)
+    sc, gen, puppets = scene(a.exp, a.noise_seed, a.hold_k)
     obs = dict(mode='offscreen' if a.offscreen or a.web else 'window')
     if a.web:
         host, _, port = a.web.rpartition(':'); obs['stream'] = (host or '127.0.0.1', int(port))

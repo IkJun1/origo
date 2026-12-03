@@ -26,7 +26,7 @@ def minjerk(s):
 
 class Puppet:
     def __init__(self, world, k):
-        self.gaze_angle = 0.0; self.posture = 0
+        self.gaze_angle = 0.0; self.posture = 0; self.noise_seed = None      # 실행 잡음 시드(None: 세계 시드). 세계는 그대로 두고 잡음만 바꿔 보려고
         self.w, self.k = world, k; self.row = contract.zero_row(); self.row[23:25] = 1.0
         self.grips = [0, 0]; self.voice = np.zeros(160, np.float32); self.wraps = [None, None]
         for h in range(2): self.hold(h)
@@ -112,7 +112,7 @@ class Puppet:
         from ..b_body.bbody import BBody, act_from_rows
         from ..b_body import contract_c as CC
         w, k = self.w, self.k; n = len(w.agents)
-        if getattr(self, 'b', None) is None or self.b.n != n: self.b = BBody(n, seed=w.seed, motor_noise=noise)
+        if getattr(self, 'b', None) is None or self.b.n != n: self.b = BBody(n, seed=w.seed if self.noise_seed is None else self.noise_seed, motor_noise=noise)
         self.b.l2.noise = noise; first = True
         try:
             yield from self._l2_loop(kind, args, h, k, n)

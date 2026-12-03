@@ -126,8 +126,7 @@ struct PyWorld {
 	void set_mass_props(uint32 id, float mass, F32 inertia) {   // 형상은 그대로 질량·관성만(타서 가벼워진 물체). revision은 바뀌지 않는다
 		BodySpec &s = w->bodies.at(id); if (s.motion != int(EMotionType::Dynamic)) return;
 		s.mass = mass; std::copy(inertia.data(), inertia.data() + 9, s.inertia.begin());
-		bool held = false; for (auto &a : w->agents) for (int h = 0; h < 2; ++h) if (a.grip[h] >= 0 && w->cons[a.grip[h]].b == id) held = true;
-		w->held_inertia(id, held);
+		w->refresh_inertia(id);
 	}
 	void set_fluid(U32 ids, F32 P) {   // P: (n, 12) 수면 점, 법선, 물 속도, 밀도, 선형 항력, 회전 항력. 빈 배열이면 물에 닿은 몸체 없음
 		if (P.ndim() != 2 || P.shape(1) != 12 || P.shape(0) != ids.size()) throw std::invalid_argument("set_fluid: P must be (n, 12)");
@@ -153,7 +152,7 @@ struct PyWorld {
 		Params &p = w->prm;
 		for (auto kv : d) { std::string k = py::str(kv.first); float v = kv.second.cast<float>();
 			if (k == "K") p.K = v; else if (k == "D") p.D = v; else if (k == "Fmax") p.Fmax = v; else if (k == "Pmax") p.Pmax = v; else if (k == "Kr") p.Kr = v; else if (k == "Tmax") p.Tmax = v;
-			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
+			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "hold_k") p.hold_k = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
 			else if (k == "palm_z") p.palm[2] = v; else throw std::invalid_argument("unknown param " + k); }
 	}
 };
@@ -219,7 +218,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("set_group", [](PyWorld &s, uint32 id, int g, int sub) { s.w->set_group(id, g, sub); }, py::arg("id"), py::arg("g"), py::arg("sub") = 0)
 		.def("set_upright", [](PyWorld &s, uint32 id, bool on) { s.w->bodies.at(id).upright = on; s.w->held_inertia(id, false); s.w->bi().ActivateBody(BodyID(id)); })   // 동물 몸(서 있음) ↔ 사체
 		.def("group_bound", [](PyWorld &s, uint32 id, int g, int sub) { s.w->group_bound(id, g, sub); s.w->held_inertia_bound(id, g >= 0); })
-		.def("set_bind", [](PyWorld &s, uint32 id, int bind) { BodySpec &b = s.w->bodies.at(id); b.bind = bind; s.w->bi().SetCollisionGroup(BodyID(id), s.w->make_group(b)); })   // 감기 묶음(0 = 없음)
+		.def("set_bind", [](PyWorld &s, uint32 id, int bind) { BodySpec &b = s.w->bodies.at(id); b.bind = bind; s.w->bi().SetCollisionGroup(BodyID(id), s.w->make_group(b)); s.w->refresh_inertia(id); })   // 감기 묶음(0 = 없음)
 		.def("set_pose", [](PyWorld &s, uint32 id, F64 x, F32 q) { s.w->bi().SetPositionAndRotation(BodyID(id), RVec3(x.at(0), x.at(1), x.at(2)), Quat(q.at(1), q.at(2), q.at(3), q.at(0)).Normalized(), EActivation::Activate); })
 		.def("is_active", [](PyWorld &s, uint32 id) { return s.w->bi().IsActive(BodyID(id)); })
 		.def("deactivate", [](PyWorld &s, uint32 id) { s.w->bi().DeactivateBody(BodyID(id)); })

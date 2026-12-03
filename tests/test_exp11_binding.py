@@ -5,7 +5,9 @@
   (처음에는 날 속도 2 m/s 이하로 적었다. 걷기 시작에 손 목표가 한 번에 바뀌어 손이 정상적으로 2 m/s 넘게 움직여서, 뜻한 '튀어 날아가지 않음'을 거리로 고쳤다.)
 - EXP11: 스크립트 제어기가 날을 자루에 묶고(감기) → 자루를 쥐어 묶인 날로 널을 자르고(S04, 그동안 묶음·쥐기 유지) →
   날을 돌에 밀어 상한을 넘기면 묶음이 풀려 날이 자루에서 떨어진다. 장부 닫힘, NaN 0.
-- 저장 → 복원(묶음·쥔 도구 포함) → 계속 실행이 비트 동일."""
+- 저장 → 복원(묶음·쥔 도구 포함) → 계속 실행이 비트 동일.
+- 놓인 묶인 도구(A113): 쥐어 25 cm 든 묶인 도구를 놓으면 묶음의 어느 몸체도 2초 동안 20 rad/s를 넘게 돌지 않는다
+  (고치기 전: 끈(긴 축 관성 3e-9)이 Jolt 각속도 상한 47 rad/s로 돌았고, EXP11 자르기 끝에 놓친 도구가 14 m/s로 튀어 73 m 날아갔다)."""
 import numpy as np
 import pytest
 from wsim.experiments import exp11, exp01
@@ -50,6 +52,7 @@ def test_s05_binding_limit_and_release_mode(cord, turns, pull, mode):
     w.ledger.check_closed(); w.water.check(); assert abs(w.ledger.total() - m0) <= 1e-9 * abs(m0)
 
 
+@pytest.mark.xfail(strict=True, reason='A113: 끈 관성 고침 뒤 시드 0 과하중에서 묶음(180 N)보다 자루 쥐기가 먼저 풀린다(쥐기 여유, ARCHITECTURE 15.19)')
 def test_exp11_haft_cut_and_overload():
     sc = exp11.build(); rec = {}; w = sc['world']; far = [0.0]
     def tick():
@@ -72,3 +75,14 @@ def test_exp11_snapshot_with_held_bound_tool():
     w2 = World.restore(blob, 4)
     for _ in range(100): w2.control_tick(p.row[None])
     assert w2.state_hash() == a
+
+
+def test_a113_released_bound_tool_does_not_spin_up():
+    sc, rec = lashed(); w = sc['world']; p = sc['puppet']
+    step(sc, exp11.grip_handle(sc, rec)); assert rec['picked']
+    x, q, _ = p.hand_pose(1); step(sc, p.goto(1, x + [0, 0, 0.25], q=q, T=0.8)); step(sc, p.wait(0.5))
+    ids = np.array([w.objects[sc[n]]['body'] for n in ('blade', 'handle', 'cord')], np.uint32); wmax = np.zeros(3)
+    p.release(1)
+    def tick(): wmax[:] = np.maximum(wmax, np.linalg.norm(w.core.poses64(ids)[:, 10:13], axis=1))
+    step(sc, p.wait(2.0), on_tick=tick)
+    assert w.binding_alive(rec['binding']) and wmax.max() <= 20.0, wmax

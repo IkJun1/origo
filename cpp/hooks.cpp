@@ -59,6 +59,8 @@ void World::apply_fluid() {
 	}
 }
 
+constexpr float HOLD_D = 0.05f, HOLD_A = 0.1f;   // 선 자리 지키기: 지킬 거리(m)·각(rad) 상한(넘게 밀리면 그 자리에서 다시 디딘다)
+
 void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep 끔). Body 포인터로 직접 읽고 쓴다
 	const Vec3 g = ps->GetGravity(); const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
 	for (auto &ag : agents) {
@@ -76,8 +78,18 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			if (hf_n && sp > 1e-6f) { Vec3 d = vc / sp; float h0 = hf_height(c.GetX(), c.GetY()), h1 = hf_height(c.GetX() + 0.5 * d.GetX(), c.GetY() + 0.5 * d.GetY()); if (h0 > -FLT_MAX && h1 > -FLT_MAX) tn = (h1 - h0) / 0.5f; }
 			ag.vlim = prm.run * std::min(1.0f, std::exp(-3.5f * std::fabs(tn + 0.05f)) / std::exp(-3.5f * 0.05f)) * std::max(0.0f, 1.0f - load / prm.load_limit);
 		}
+		float wz = cm.v[2];
+		if (prm.hold_k > 0 && cm.v[0] == 0 && cm.v[1] == 0 && cm.v[2] == 0) {   // 선 자리 지키기(A112): 속도 구동만이면 손에 건 짐(톱질 45 N ≈ 10 N·m)에 몸통이 0.25°/s 돌아 흘렀다. 발을 디딘 사람은 자리를 지킨다
+			RVec3 c = T.GetTranslation(); float yaw = 2.0f * std::atan2(qt.GetZ(), qt.GetW());
+			if (!ag.hold) { ag.hold = 1; ag.hold_p[0] = float(c.GetX()); ag.hold_p[1] = float(c.GetY()); ag.hold_p[2] = yaw; }
+			Vec3 e(ag.hold_p[0] - float(c.GetX()), ag.hold_p[1] - float(c.GetY()), 0); float el = e.Length();
+			if (el > HOLD_D) { e *= HOLD_D / el; ag.hold_p[0] = float(c.GetX()) + e.GetX(); ag.hold_p[1] = float(c.GetY()) + e.GetY(); }   // 밀려 미끄러졌으면 그 자리에서 다시 디딘다
+			float ey = std::remainder(ag.hold_p[2] - yaw, 2.0f * float(JPH_PI));
+			if (std::fabs(ey) > HOLD_A) { ey = std::copysign(HOLD_A, ey); ag.hold_p[2] = yaw + ey; }
+			vc = prm.hold_k * e; wz = prm.hold_k * ey; sp = vc.Length();
+		} else ag.hold = 0;
 		float vm = std::min(ag.vmax, ag.vlim); if (sp > vm) vc *= vm / sp;
-		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, cm.v[2]));
+		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, wz));
 		for (int h = 0; h < 2; ++h) {
 			Body *hand = L.TryGetBody(BodyID(ag.hand[h])), *fore = L.TryGetBody(BodyID(ag.fore[h])), *upper = L.TryGetBody(BodyID(ag.upper[h]));
 			RVec3 sh = T * V(ag.shoulder[h]);

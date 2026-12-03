@@ -69,6 +69,7 @@ struct Agent {
 	         // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
 	float ground0 = 0, zoff = 0, zterr = 0; bool follow = false;   // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth), 마지막 땅 차이(높이장 밖이면 그대로 쓴다)
 	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
+	uint8 hold = 0; float hold_p[3] = {};   // 선 자리 지키기(A112): 이동 명령이 0일 때 잡은 몸통 x, y, yaw
 	double work[2] = {0, 0}; uint8 limp = 0; float cap[2] = {1, 1}; float tens[2][2] = {};   // tens: 손마다 이번 advance의 Σ 구동 힘 |F|(N), Σ 손목 토크 |τ|(N·m)(근육 긴장, B 사람 사양)   // work: 손마다 구동기가 한 양의 기계 일(J, take_work가 비운다, 생리 B BP1). limp: 의식 잃음·죽음(명령을 영으로 본다). cap: 손마다 힘·일률 상한 배율(피로·부상 BM5·BM6)
 };
 struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손
@@ -79,7 +80,7 @@ struct PairState {     // 접촉 사건 누적(3.1절)
 	double adv_jn = 0, adv_work = 0, adv_slip = 0, adv_p[3] = {0, 0, 0}, adv_n[3] = {0, 0, 0}, adv_S[6] = {}; int adv_steps = 0;   // adv_S: Σ v_t v_tᵀ dt(미끄럼 축)   // 이번 advance 요약(절단·열 입력)
 };
 struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
-	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f;
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f, hold_k = 5.0f;   // hold_k: 선 자리 되돌리는 속도 이득(1/s, 0이면 속도만 0, A112)
 	int squeeze_mode = 3;   // squeeze_mode: 1 = 낀 몸체 반복 60/30, 2 = 땅에 받친 가벼운 몸체 쪽 질량비 10 상한(충격 전파), 3 = 둘 다   // light_mass: 이보다 가벼운 동적 몸체의 섬은 반복 60/30(A81)
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };
@@ -179,6 +180,7 @@ struct World {
 	void release(int agent, int hand, int reason);
 	void held_inertia(uint32 id, bool on);
 	void held_inertia_bound(uint32 id, bool on);   // 같은 감기 묶음 전부(쥔 도구에 묶인 가벼운 날·끈, A36)
+	void refresh_inertia(uint32 id);                 // 지금 쥠·묶음 상태대로 관성을 다시 건다(A36·A113)
 	// 진행
 	void advance(int n);
 	void actuate();

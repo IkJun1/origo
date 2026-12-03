@@ -114,8 +114,7 @@ void World::set_shape(uint32 id, const std::vector<float> &hull, float mass, con
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = inertia[r * 3 + c];
 	lk.GetBody().GetMotionProperties()->SetMassProperties(dofs(bodies.at(id)), mp);
 	lk.ReleaseLock();
-	for (auto &ag : agents) for (int h = 0; h < 2; ++h)   // 쥔 물체(그 감기 묶음 포함)는 쥔 관성 하한을 다시 건다: 덮어쓰면 복원(하한을 다시 건다)과 어긋났다(A103)
-		if (ag.grip[h] >= 0) { uint32 g = cons[ag.grip[h]].b; int bd = bodies.at(g).bind; if (g == id || (bd != 0 && bd == s.bind)) held_inertia(id, true); }
+	refresh_inertia(id);   // 쥔 물체(그 감기 묶음 포함)·묶인 물체는 하한을 다시 건다: 덮어쓰면 복원(하한을 다시 건다)과 어긋났다(A103)
 	before.ExpandBy(Vec3::sReplicate(0.01f)); bi().ActivateBodiesInAABox(before, {}, {});   // 작아진 형상 위의 잠든 몸체(J-6)
 }
 
@@ -288,6 +287,8 @@ void World::grip(int k, int h) {
 	group_bound(best, k, 1); held_inertia_bound(best, true);
 }
 
+constexpr float NEEDLE = 1e-3f, NEEDLE_TO = 0.25f;   // 묶인 바늘꼴 몸체: 축 관성이 자기 가장 큰 축의 NEEDLE 밑이면 NEEDLE_TO 몫으로 올린다(감는 끈 1:1300만 걸린다. 자루 1:42, 날·송진·조각은 1:5 안)
+
 // 쥔 물체의 관성 하한(위임 결정 A36): 손(관성 ~1e-3)과 아주 작은 조각(~1e-7)을 고정 구속으로 이으면 반복 풀이가 수렴하지 않아
 // 조각만 각속도 상한까지 돈다. 쥔 동안만 관성에 prm.held_I를 더한다(물체는 손과 함께 움직여 감각에 드러나지 않는다). 놓으면 되돌린다
 void World::held_inertia(uint32 id, bool on) {
@@ -295,7 +296,15 @@ void World::held_inertia(uint32 id, bool on) {
 	BodyLockWrite lk(ps->GetBodyLockInterfaceNoLock(), BodyID(id)); if (!lk.Succeeded()) return;
 	MassProperties mp; mp.mMass = s.mass; mp.mInertia = Mat44::sIdentity();
 	for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) mp.mInertia(r, c) = s.inertia[r * 3 + c] + (on && r == c ? prm.held_I : 0.0f);
+	if (s.bind != 0) { float m = std::max({mp.mInertia(0, 0), mp.mInertia(1, 1), mp.mInertia(2, 2)}); for (int r = 0; r < 3; ++r) if (mp.mInertia(r, r) < NEEDLE * m) mp.mInertia(r, r) = NEEDLE_TO * m; }   // 묶인 동안 하한(A113): 끈(긴 축 3e-9, 다른 축 4e-6)이 놓인 묶음에서 47 rad/s로 돌며 도구에 에너지를 넣었다
 	lk.GetBody().GetMotionProperties()->SetMassProperties(dofs(bodies.at(id)), mp);
+}
+
+void World::refresh_inertia(uint32 id) {
+	bool on = false; int bd = bodies.at(id).bind;
+	for (auto &ag : agents) for (int h = 0; h < 2; ++h)
+		if (ag.grip[h] >= 0) { uint32 g = cons[ag.grip[h]].b; if (g == id || (bd != 0 && bodies.at(g).bind == bd)) on = true; }
+	held_inertia(id, on);
 }
 
 void World::held_inertia_bound(uint32 id, bool on) {
