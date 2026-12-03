@@ -11,3 +11,4 @@ build/
 src/wsim/_core*.so
 bench/history.jsonl
 bench/out/
+.wsenv/

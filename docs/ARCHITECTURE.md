@@ -417,7 +417,7 @@ legacy/              동결
 - **근거:** 2단계의 SAPIEN 환경에 나머지를 넣는 pip 시험(dry-run, 설치하지 않음)에서 충돌이 없었고 numpy 2.5.4가 유지됐다(10절). 한 프로세스에서 모두 import되는지는 미검증(12절 9).
 - **빌드:** 컴파일러는 시스템 g++ 13.3(2단계와 같음), Release, 단정밀도. `cmake -S cpp -B build && cmake --build build`가 `src/wsim/_core*.so`를 만든다(git 밖). 패키지 설치 없이 pytest 설정의 `pythonpath = ["src"]`로 찾는다.
 - **기존 것은 건드리지 않는다.** `world-simulator` 환경과 legacy 시험, `ws-s2-*` 환경은 그대로 둔다.
-- 2026-11-20에 만들었다. 만들기·빌드·시험 명령은 README '환경과 관례'에 있다.
+- 2026-11-20에 만들었다. 만들기·빌드·시험 명령은 저장소 루트 README.md의 '실행 방법'에 있다.
 
 ## 10. 3단계 측정 (`stage3/`, 2026-11-20)
 

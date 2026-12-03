@@ -1,4 +1,4 @@
-# ws-a: 4단계부터 쓰는 단일 환경(ARCHITECTURE 9.3절). 만들기: README '환경과 관례'
+# ws-a: 4단계부터 쓰는 단일 환경(ARCHITECTURE 9.3절). 만들기: 저장소 루트 README.md '실행 방법'
 name: ws-a
 channels:
   - conda-forge

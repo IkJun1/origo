@@ -2,52 +2,6 @@
 
 새 세션은 이 문서를 가장 먼저 읽는다. 범위와 완료 판정은 [REQUIREMENTS.md](REQUIREMENTS.md)에, 정확도 목표는 [ACCURACY_TARGET.md](ACCURACY_TARGET.md)에, 지난 구현의 시행착오는 [LESSONS_LEARNED.md](LESSONS_LEARNED.md)에 있다.
 
-## 처음 시작하기
-
-저장소를 처음 받은 컴퓨터에서 세계를 띄워 보기까지의 순서다.
-
-**필요한 것.** Linux x86_64, Vulkan이 되는 NVIDIA GPU 드라이버(렌더는 SAPIEN), C++ 컴파일러(g++ 13에서 확인), `git`·`patch`·`curl`, 첫 빌드 때 인터넷(물리 엔진 Jolt 소스를 받는다). 개발 PC 사양은 아래 '환경과 관례'에 있다.
-
-1. 받기:
-   ```bash
-   git clone https://github.com/IkJun1/world-simulator.git
-   cd world-simulator
-   ```
-2. micromamba가 없으면 설치한다(공식 설치 스크립트, 기본 위치 `~/.local/bin/micromamba`, 환경은 `~/micromamba/envs/` 아래):
-   ```bash
-   "${SHELL}" <(curl -L micro.mamba.pm/install.sh)
-   ```
-3. Python 환경 `ws-a` 만들기(정의는 `environment.yml`, 한 번만):
-   ```bash
-   ~/.local/bin/micromamba create -y -f environment.yml
-   ```
-   **conda(또는 mamba)를 이미 쓰면** 2·3 대신 같은 파일로 만든다. 그 뒤로는 환경을 켜 두고, 아래 명령의 `~/micromamba/envs/ws-a/bin/python`을 `python`으로 쓰며 4의 `PATH=...` 앞머리를 뺀다(`-DPython_EXECUTABLE="$(which python)"`):
-   ```bash
-   conda env create -f environment.yml
-   conda activate ws-a
-   ```
-4. C++ 코어 빌드(Jolt v5.6.0 tarball을 SHA-256으로 고정해 받고 `stage2/jolt/patches/contact_impulses.patch`를 적용한다. 결과 `src/wsim/_core*.so`, 둘 다 git 밖. C++ 코드를 고치거나 새로 받은 뒤에는 두 번째 줄만 다시 돌린다):
-   ```bash
-   PATH=~/micromamba/envs/ws-a/bin:$PATH cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$HOME/micromamba/envs/ws-a/bin/python
-   PATH=~/micromamba/envs/ws-a/bin:$PATH cmake --build build -j 18
-   ```
-5. 되는지 확인(관찰자 시험, 1분 안쪽):
-   ```bash
-   ~/micromamba/envs/ws-a/bin/python -m pytest -q tests/test_i03_observer.py
-   ```
-6. 실험 장면을 브라우저로 보기. 띄운 뒤 http://127.0.0.1:8000/ 을 연다. 실험은 화면 위 목록에서 바꾸고, 조작은 페이지 아래 버튼과 `?`에 있다:
-   ```bash
-   ~/micromamba/envs/ws-a/bin/python bench/exp_view.py --web 8000
-   ```
-   다른 컴퓨터에서 볼 때는 SSH 터널(`ssh -L 8000:127.0.0.1:8000 이 PC`)이나 VS Code 포트 전달로 연다.
-
-더 쓰는 명령:
-- 실험 보기 옵션: 실험 번호(예: `bench/exp_view.py 07 --web 8000`)로 그 실험부터, `--sim 600` 모의 시간(기본 3600초 뒤 끝난다), `--size 1280x720` 화면 크기, `--noise-seed N` 실행 잡음 시드, `--hold-k 5` 몸통 선 자리 켜기(A112). 화면을 두 번 누르면 그 자리를 찌른다(A114). 여러 잡음 시드의 실험 성공률: `PYTHONPATH=src ~/micromamba/envs/ws-a/bin/python -m wsim.experiments.seeds exp01 exp07 --seeds 0 1 2 3 4`
-- 자연 세계를 브라우저로 돌아다니며 보기: `~/micromamba/envs/ws-a/bin/python bench/world_view.py --web 8000` 뒤 http://127.0.0.1:8000/ (지도는 /map). `--seed`로 다른 세계, `--cam X Y Z YAW PITCH`로 첫 시점(예: 물길 `--cam -58 70 9 1.0 0.42`), `--speed 8`로 빨리
-- 전체 시험(약 10분): `~/micromamba/envs/ws-a/bin/python -m pytest -q`(패키지 설치 없이 `pyproject.toml`의 `pythonpath`로 찾는다). P08 속도 시험만: `~/micromamba/envs/ws-a/bin/python bench/p03.py`(결과는 `bench/history.jsonl`에 덧붙고 git 밖이다)
-
-그다음 읽을 것: 이 문서의 '큰 그림과 결정 위임'과 '진행 순서', 실험 목록은 [REQUIREMENTS.md](REQUIREMENTS.md), 구조와 결정 기록은 [ARCHITECTURE.md](ARCHITECTURE.md). 에이전트로 작업하면 저장소 루트 `AGENTS.md`부터.
-
 ## 무엇을 만드는가
 
 초기 인류 수준의 AI 개체가 3D 물리 세계에서 태어나 생존·도구 제작·불·토기·건축·사냥·소리 전달을 스스로 탐색하는 **실험 기반**을 만든다. 언어·문명의 창발은 검증할 연구 질문이지, 코드가 보장하는 결과가 아니다.
@@ -182,7 +136,7 @@ legacy 코드를 재사용할지는 2단계 측정 결과를 보고 정한다. �
   - 설치된 것: pychrono 10.0.0, Cantera 3.2.0, Newton 1.7.0. 의존성 정의는 `legacy/environment.yml`.
   - `systema` editable 설치가 `legacy/src`를 가리킨다. legacy 시험은 `legacy/`에서 `python -m pytest -q`로 돈다(CPU 역학은 `SYSTEMA_MECHANICS=cpu`).
 - 환경은 conda 단일 환경을 썼다(Chrono가 conda로만 설치됨). uv와 `.venv`는 쓰지 않는다.
-- **4단계부터의 환경 `ws-a`**(설계 근거는 [ARCHITECTURE.md](ARCHITECTURE.md) 9.3절). 정의는 저장소 루트 `environment.yml`이다. 위의 `world-simulator` 환경과 legacy 시험은 그대로 둔다. 만들기·빌드·보기·시험 명령은 위 '처음 시작하기'에 있다.
+- **4단계부터의 환경 `ws-a`**(설계 근거는 [ARCHITECTURE.md](ARCHITECTURE.md) 9.3절). 정의는 저장소 루트 `environment.yml`이다. 위의 `world-simulator` 환경과 legacy 시험은 그대로 둔다. 설치·빌드·보기·시험 명령은 저장소 루트 [README.md](../README.md)의 '실행 방법'에 있다(거기서는 저장소 안 `.wsenv/ws-a`에 만든다. 이 PC는 `~/micromamba/envs/ws-a`를 쓰니 명령의 `.wsenv/ws-a`를 그 경로로 바꾼다).
   - 커밋 전에 P08을 돌린다(아래 커밋 관례). git 훅으로 강제하지는 않는다(같은 폴더를 쓰는 다른 세션의 커밋을 막지 않으려고).
 - GitHub Actions는 계정 사용 한도 때문에 쓰지 않는다. 검증은 로컬(필요하면 Docker)에서 한다.
 - `main`에 직접 커밋·푸시한다. 위험한 구조 변경이나 병렬 작업만 브랜치를 쓴다.
