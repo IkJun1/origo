@@ -40,7 +40,8 @@ def package(w):
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
-    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick),
+    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick - w.clock.tick % SUN_TICKS),   # 해는 SUN_TICKS마다 바꾼다: 복원한 장면도 같은 해(복원 뒤 영상이 비트 같게)
+                
                 **(dict(terrain_bins=w.nature.terrain_bins(w.all_terrain_tris(), materials.get('soil')['color']), far=w.chunks.far_mesh(), sky=True) if w.nature.enabled else {}))
 
 
@@ -78,6 +79,7 @@ class Runner:
         self.on_restart = None    # 관찰자 '처음부터': 새 World를 돌려준다(실험 보기가 장면을 다시 만든다)
         self.on_world = None      # 복원으로 세계가 바뀐 뒤 부른다(새 World)
         self.status_extra = None  # 관찰자 상태 줄에 더할 dict를 돌려준다(실험 기록 등)
+        self.idle = None; self._resume = None; self._waiting = None; self.bconn = None   # Env 저장·복원(snapshot / load_snapshot)
         if observer:
             a, b = self.ctx.Pipe(); from ..i_interface import observer as O
             p = self.ctx.Process(target=O.main, args=(self.bus.args(), b), kwargs=observer, daemon=True); p.start(); self.procs.append(p); self.oconn = a
@@ -88,7 +90,8 @@ class Runner:
         self.bprocs = []
         if b_procs and b_body is not None:
             from ..b_body import process as BP
-            p = self.ctx.Process(target=BP.main, args=(self.bus.args(),), kwargs=dict(b_body, wait_image=render), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
+            self.bconn, bc = self.ctx.Pipe()                    # B 상태 묻기(스냅숏)
+            p = self.ctx.Process(target=BP.main, args=(self.bus.args(),), kwargs=dict(b_body, wait_image=render, conn=bc), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
         elif b_procs:
             from ..i_interface import b_mock
             for k in range(n):
@@ -243,6 +246,35 @@ class Runner:
         if self.render: self.rconn.send(('reset', pkg))
         if self.oconn: self.oconn.send(('reset', pkg))
 
+    def snapshot(self):
+        """잠금 걸음 쉼의 스냅숏(Env 저장, ARCHITECTURE 15.15): 물리가 명령 q를 기다리고(_wait_b 안에서만 부른다) B가 C의 행동 q를 기다리는 때.
+        세계 + 실행기(지연 대기열, 묶음 번호, 프레임 시각) + B가 아직 읽지 않은 감각 묶음과 그 프레임 영상 + B 상태(관측 q 포함)."""
+        from ..o_optics.bus import RENDERED, Bus as _B
+        q, kk = self._waiting; bus = self.bus
+        if self.render:
+            while bus.ctr[RENDERED] < bus.ctr[WRITTEN] and not bus.ctr[STOP]: time.sleep(0)
+        self.bconn.send('state'); b = self.bconn.recv()
+        if b['seq'] != q: raise RuntimeError(f'snapshot: B waits for {b["seq"]}, physics for {q}')
+        seqs = [q] + [x for x, _ in self.queue]
+        fts = {int(bus.sense[x % RING]['frame_tick'][0]) for x in seqs} | {self.frame_tick, self.prev_frame}
+        img = {}
+        for ft in sorted(f for f in fts if f >= 0):
+            sl = _B.img_slot(ft)
+            if (bus.img_tick[sl] == ft).all(): img[ft] = bus.img[sl].copy()
+            elif self.render and ft != self.frame_tick: raise RuntimeError(f'snapshot: frame {ft} image is gone')
+        return dict(world=self.w.save(), waiting=(q, kk), queue=list(self.queue), seq=self.seq, prev_frame=self.prev_frame, frame_tick=self.frame_tick,
+                    sense={x: bus.sense[x % RING].copy() for x in seqs}, img=img, gaze=bus.gaze.copy(), b=b)
+
+    def load_snapshot(self, snap):
+        """snapshot을 이 실행기에 건다(세계는 World.restore(snap['world'])로 만들어 넘긴 뒤). 첫 control_tick은 명령 q 기다리기부터다."""
+        from ..o_optics.bus import Bus as _B
+        bus = self.bus; self._resume = tuple(snap['waiting']); self.queue = list(snap['queue']); self.seq = snap['seq']
+        self.prev_frame = snap['prev_frame']; self.frame_tick = snap['frame_tick']
+        for x, S in snap['sense'].items(): bus.sense[x % RING] = S
+        for ft, im in snap['img'].items(): sl = _B.img_slot(ft); bus.img[sl] = im; bus.img_tick[sl] = ft
+        bus.gaze[:] = snap['gaze']; bus.ctr[SENSE_SEQ] = self.seq - 1
+        if self.sound: self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
+
     def control_tick(self):
         self.observer_commands()
         if self.oconn is not None:
@@ -252,25 +284,26 @@ class Runner:
         w = self.w; k = w.clock.tick; n = len(w.agents)
         if n != len(self.slots): raise RuntimeError('agent count changed without a corpse record (runner keeps one bus slot per agent)')
         t = time.perf_counter()
-        # 1) 감각 묶음 S_k를 보낸다(B가 있으면). 청각은 앞 제어 틱 작업의 블록(소리 프로세스가 한 틱 동안 합성한다)
-        if self.sound and len(self.sent) >= 2:                # 한 작업 앞 블록: 소리 프로세스가 물리 한 틱 동안 합성한다(청각 30 ms 늦음, A50)
-            t_s = time.perf_counter(); need = self.sent[-2]
-            while self.bus.ctr[SOUND_DONE] < need and not self.bus.ctr[STOP]:
-                if not self.sproc.is_alive(): raise RuntimeError("sound process died")
-                time.sleep(0)
-            w.acoustics.out = self.bus.audio[(need // 5) % 2][:n].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
-        if self.b_procs:
-            if n == len(self.S): self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
-            else:                                                 # 죽은 칸: 살아 있음 0인 빈 묶음(B가 C 연결을 끊는다, BP6)
-                S = np.zeros(len(self.S), self.S.dtype); S['version'] = contract.VERSION; S['tick'] = k; S['frame_tick'] = self.prev_frame
-                if n: S[self.slots] = contract.build_senses(w, k, self.prev_frame)
-                self.bus.sense[self.seq % RING] = S
-            self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
+        if self._resume is None:                              # 스냅숏에서 되살린 첫 틱은 감각을 이미 보냈다(명령 q를 기다리던 자리부터)
+            # 1) 감각 묶음 S_k를 보낸다(B가 있으면). 청각은 앞 제어 틱 작업의 블록(소리 프로세스가 한 틱 동안 합성한다)
+            if self.sound and len(self.sent) >= 2:                # 한 작업 앞 블록: 소리 프로세스가 물리 한 틱 동안 합성한다(청각 30 ms 늦음, A50)
+                t_s = time.perf_counter(); need = self.sent[-2]
+                while self.bus.ctr[SOUND_DONE] < need and not self.bus.ctr[STOP]:
+                    if not self.sproc.is_alive(): raise RuntimeError("sound process died")
+                    time.sleep(0)
+                w.acoustics.out = self.bus.audio[(need // 5) % 2][:n].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
+            if self.b_procs:
+                if n == len(self.S): self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
+                else:                                                 # 죽은 칸: 살아 있음 0인 빈 묶음(B가 C 연결을 끊는다, BP6)
+                    S = np.zeros(len(self.S), self.S.dtype); S['version'] = contract.VERSION; S['tick'] = k; S['frame_tick'] = self.prev_frame
+                    if n: S[self.slots] = contract.build_senses(w, k, self.prev_frame)
+                    self.bus.sense[self.seq % RING] = S
+                self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)
         rows = np.stack([contract.zero_row()] * n) if n else np.zeros((0, len(contract.zero_row())), np.float32); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
-        if self.b_procs and len(self.queue) > self.delay_ctl:
-            q, kk = self.queue.pop(0); self._wait_b(q)
+        if self.b_procs and (self._resume is not None or len(self.queue) > self.delay_ctl):
+            q, kk = self._resume or self.queue.pop(0); self._resume = None; self._wait_b(q, kk)
             C = self.bus.cmd[q % RING][self.slots].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
             w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
@@ -317,10 +350,11 @@ class Runner:
         if self.render: self.rconn.send(('reset', pkg))
         if self.oconn: self.oconn.send(('reset', pkg))
 
-    def _wait_b(self, q):
-        """모든 B가 묶음 q의 명령을 썼을 때까지 기다린다(A52: 공유 메모리 고리, 물리는 카운터만 본다)."""
-        t0 = time.perf_counter()
+    def _wait_b(self, q, kk=None):
+        """모든 B가 묶음 q의 명령을 썼을 때까지 기다린다(A52: 공유 메모리 고리, 물리는 카운터만 본다). 기다리는 동안 idle(q)를 부른다(Env 저장)."""
+        t0 = time.perf_counter(); self._waiting = (q, kk)
         while (self.bus.cmd_seq < q).any():
+            if self.idle is not None: self.idle(q)
             if time.perf_counter() - t0 > 1.0:
                 if not all(p.is_alive() for p in self.procs): raise RuntimeError('a child process died')
                 t0 = time.perf_counter()

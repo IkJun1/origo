@@ -43,7 +43,7 @@ def test_transform_is_deterministic_noisy_and_rejects_bad_actions():
     for bad in ('nan', 'l2', 'posture'):
         x = act.copy()
         if bad == 'nan': x['hand_x'][0, 0, 0] = np.nan
-        if bad == 'l2': x['l2'][0] = 5
+        if bad == 'l2': x['l2'][0] = 6                                   # 5는 멈추기(A115)
         if bad == 'posture': x['posture'][0] = 3
         C = a.act(x, S); assert a.rejected.tolist() == [1, 0], bad
         assert C['torso'][0, 0] == 0 and C['stiff'][0].max() == 0 and C['tick'][0] == S['tick'][0]

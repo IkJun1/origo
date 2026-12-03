@@ -2,7 +2,7 @@
 import numpy as np
 from . import body_spec as bs
 
-VERSION = 2                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리)
+VERSION = 3                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze
 def sense_dtype(spec='basic'):
     """감각 묶음 꼴. 사람 사양(B BD2)은 두 귀 32 kHz(320샘플), 촉각 가는 칸 384 × (법선 힘 N, 접선 힘 N, 온도 K, 진동 m/s), 손마다 근육 긴장(구동 힘 N, 손목 토크 N·m)을 더한다."""
     human = spec == 'human'
@@ -12,7 +12,7 @@ def sense_dtype(spec='basic'):
 
 _SENSE = ([
     ('version', '<u2'), ('tick', '<i8'), ('frame_tick', '<i8'),         # 시각 프레임 영상은 공유 메모리 고리(프레임 번호 % 3, 개체 번호)에 있고 여기에는 그 시각만(−1 = 아직 없음)
-    ('torso_vel', '<f4', 3), ('posture', '<u1'),                          # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기
+    ('torso_vel', '<f4', 3), ('posture', '<u1'), ('gaze', '<f4'),        # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기. 고개 숙임 rad(명령이 지연 뒤 걸린 값)
     ('shoulder_q', '<f4', (2, 4)), ('elbow', '<f4', 2), ('wrist_q', '<f4', (2, 4)),
     ('hand_pos', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_vel', '<f4', (2, 3)),   # 몸통 기준
     ('grip', '<u1', 2), ('saturated', '<u1', 2), ('grip_force', '<f4', (2, 3)), ('grip_torque', '<f4', (2, 3)),   # 쥐기 반력: 손 기준
@@ -153,6 +153,7 @@ def build_senses(world, tick, frame_tick, out=None):
     for name, m in PROPRIO:
         out[name] = X[:, c:c + m].reshape(out[name].shape); c += m
     out['posture'] = [2 if world.lying(k) else int(world.core.squat_depth(k) > 0) for k in range(n)] if world.posture.any() or world.squatting else 0
+    out['gaze'] = world.gaze
     bw = world.bodywater
     if len(bw.depth) == n: out['eaten'] = bw.eaten; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
     if len(world.physio.sig) == n: out['body'] = world.physio.sig

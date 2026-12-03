@@ -3,7 +3,7 @@
 import numpy as np
 from wsim.w_world.world import World
 from wsim.w_world.runner import Runner
-from wsim.o_optics.bus import E_BAD, E_CHECKED, RENDERED, WRITTEN, RENDER_GROUP
+from wsim.o_optics.bus import E_BAD, E_CHECKED, RENDERED, WRITTEN
 from wsim.m_matter.geometry import cut_convex
 
 
@@ -33,7 +33,8 @@ def test_render_left_right_shape_change_and_E():
         assert 0 < m2.sum() < 0.8 * m.sum()                                  # 형상이 바뀐 뒤 영상도 바뀐다
         assert r.bus.ctr[E_CHECKED] >= 4 and r.bus.ctr[E_BAD] == 0          # 16 제어 틱 = 프레임 5장
         assert r.bus.ctr[RENDERED] == r.bus.ctr[WRITTEN] and r.bus.img_tick[:, 0].max() == r.bus.ctr[WRITTEN]
-        assert r.bus.ctr[RENDER_GROUP] == 1                                  # 카메라 묶음 렌더가 첫 판 비교(하나씩 그린 것과 비트 같음)를 통과해 쓰인다(A78)
+        w.gaze[0] = 0.4; img3 = frame(r, 8)                                  # 몇 판 그린 뒤 고개를 숙이면 눈 영상도 바뀐다(카메라 묶음이 자세를 첫 판에 묶어 놓았다, A114)
+        assert np.abs(img3.astype(int) - img2.astype(int)).mean() > 5, np.abs(img3.astype(int) - img2.astype(int)).mean()
     finally:
         r.close()
 

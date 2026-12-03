@@ -1,7 +1,7 @@
 """렌더 프로세스(4.1절): 상태를 바꾸지 않는다. 받음: 자세·revision(공유 메모리), 메시(파이프). 보냄: 개체 카메라 영상(공유 메모리)."""
 import time
 import numpy as np
-from .bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, RENDER_GROUP
+from .bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_US, RENDER_FRAMES, RENDER_MAX_US
 from .scene import RenderScene, quat_mat
 from ..i_interface import body_spec as bs
 
@@ -16,46 +16,15 @@ def gpu_mib(pid):
 
 
 class Eyes:
-    """개체 눈 카메라 영상 읽기(A78). 카메라 하나마다 그리기·기다리기·내려받기에 약 0.43 ms가 고정으로 들어(빈 장면에서도 8대 3.4 ms)
-    SAPIEN 카메라 묶음(RenderCameraGroup)으로 한 번에 그리고 CUDA 드라이버(cuMemcpyDtoH)로 한 번에 내려받는다(8대 약 0.6 ms).
-    첫 판과 그 뒤 200판마다 두 길로 다 그려 비트가 같은지 본다(E 등급). 다르거나 묶음을 못 만들면 그 뒤로 하나씩 그린다. 색은 8비트(r8g8b8a8unorm)로 받는다."""
-    CHECK = 200
-    def __init__(self, rs, cams):
-        self.rs, self.cams, self.group, self.n = rs, cams, None, 0
-
-    def _make_group(self):
-        """카메라 묶음은 장면을 한 번 그린 뒤(update_render 뒤 첫 read)에 만든다: 장면을 만들자마자 묶으면 묶음 그림도, 그 뒤 하나씩 그린 그림도
-        깨졌다(눈높이에 땅 가장자리 줄만 보임). 세계를 300틱 넘게 돌린 뒤 러너를 띄우면(잠든 물체가 타일로 새로 붙음) 깨지지 않아 시험이 놓쳤다."""
-        try:
-            import ctypes
-            self.cu = ctypes.CDLL('libcuda.so.1'); self.ct = ctypes
-            g = self.rs.sapien.render.RenderSystemGroup([self.rs.scene.render_system]); self.group = (g, g.create_camera_group(self.cams, ['Color']))
-        except Exception:
-            self.group = None
-
-    def one_by_one(self):
-        for c in self.cams: c.take_picture()
-        return np.stack([c.get_picture('Color')[..., :3] for c in self.cams])
-
-    def grouped(self):
-        ct = self.ct; _, cg = self.group; cg.take_picture(); a = cg.get_picture_cuda('Color'); ci = a.__cuda_array_interface__
-        out = np.empty(ci['shape'], np.dtype(ci['typestr']))
-        if self.cu.cuCtxSynchronize() != 0 or self.cu.cuMemcpyDtoH_v2(out.ctypes.data_as(ct.c_void_p), ct.c_uint64(ci['data'][0]), ct.c_size_t(out.nbytes)) != 0:
-            raise RuntimeError('cuda copy failed')
-        return out[..., :3]
+    """개체 눈 카메라 영상 읽기: 카메라마다 그려 내려받는다(카메라 하나 약 0.43 ms, 8대 3.4 ms). 색은 8비트(r8g8b8a8unorm)로 받는다.
+    카메라 묶음(RenderSystemGroup, A78)은 쓰지 않는다: 묶음을 한 번 만들면 그 장면의 카메라 자세가 그때 값에 멈췄다(set_local_pose가 그림에 안 닿음,
+    하나씩 그려도 같음). 그래서 A78 뒤로 개체 눈이 첫 판의 자리·방향만 봤다(A114 고침, test_o01이 고개 숙임으로 잡는다)."""
+    def __init__(self, rs, cams): self.cams = cams
 
     def read(self):
         """scene.update_render() 뒤에 부른다. (카메라 수, h, w, 3) uint8."""
-        n = self.n; self.n += 1
-        if n == 0: self._make_group()
-        if self.group is not None and n % self.CHECK == 0:
-            try:
-                a = self.grouped(); b = self.one_by_one()
-                if not np.array_equal(a, b): self.group = None
-                return b
-            except Exception:
-                self.group = None
-        return self.grouped() if self.group is not None else self.one_by_one()
+        for c in self.cams: c.take_picture()
+        return np.stack([c.get_picture('Color')[..., :3] for c in self.cams])
 
 
 def main(bus_args, conn, e_every=0):
@@ -102,7 +71,6 @@ def main(bus_args, conn, e_every=0):
         rs.scene.update_render()
         imgs = eyes.read(); sl = bus.img_slot(tick)
         bus.img[sl, :len(cams)] = imgs; bus.img_tick[sl, :len(cams)] = tick
-        bus.ctr[RENDER_GROUP] = 1 if eyes.group is not None else 2
         if e_every and frames % e_every == 0:                # E 검사: 렌더에 넣은 자세 = 물리가 쓴 자세(단정밀도 비트)
             bad = 0
             for s in np.nonzero(rs.free_)[0]:

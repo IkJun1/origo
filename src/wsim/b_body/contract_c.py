@@ -49,7 +49,7 @@ def obs_dtype(spec='basic'):
     return {'basic': OBS, 'low': OBS_LOW, 'human': OBS_HUMAN}[spec]
 
 
-L2_NONE, L2_MAX = 0, 4
+L2_NONE, L2_STOP, L2_MAX = 0, 5, 5                                    # 1~4 동작(b_body/l2.py), 5 하던 동작 멈추기(그 틱부터 L1 손 명령을 따른다)
 ACT = np.dtype([
     ('version', '<u2'), ('tick', '<i8'),
     ('torso', '<f4', 3),                                                      # 걷기 vx vy(몸 기준 m/s), 돌기 rad/s

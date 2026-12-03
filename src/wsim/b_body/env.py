@@ -7,10 +7,9 @@
 
 - 결정론(BI4): 같은 시드·같은 행동 열이면 관측이 비트 같다. 행동은 관측 O_s에 대한 답 A_s이고, A는 40 ms 뒤에 적용한다(7.1절).
 - 보상은 없다(BI5). 몸 안 신호(obs['body'])를 보상으로 쓸지는 C가 정한다.
-- 저장·복원(BI5)과 기록(BI6)은 같은 것이다: 세계·B가 결정론이라 설정 + 지금까지의 행동 열이면 어느 시점이든 다시 만든다.
-  blob = env.save(); env.restore(blob)(새로 띄워 행동 열을 다시 돌린다), env.record(path) / Env.replay(path).
-shortcut: 복원 시간이 지금까지 돈 길이에 비례한다(4배속이면 모의 1시간에 약 15분). 긴 실행이 필요해지면 세계 스냅숏 + B 상태 + 지연 안 명령을
-  함께 담는 방식으로 올린다. reset은 프로세스를 새로 띄운다.
+- 저장·복원(BI5): blob = env.save()는 그 시점의 스냅숏(세계 + 지연 안의 감각·명령 + B 상태 + 지금 관측)과 행동 열을 담는다.
+  env.restore(blob)은 프로세스를 새로 띄워 스냅숏에서 이어 간다(돈 길이와 상관없이 몇 초). 행동 열만 있는 옛 blob(version 1)은 다시 돌린다.
+- 기록(BI6): 설정 + 행동 열이면 어느 시점이든 다시 만든다. env.record(path) / Env.replay(path). reset은 프로세스를 새로 띄운다.
   장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계)."""
 import multiprocessing as mp
 import time
@@ -19,16 +18,28 @@ from .ring import CRing, OBS_SEQ, ACT_SEQ, STOP
 from ..o_optics.bus import RING
 
 
-def a_main(cfg, cring_args, conn):
-    """A 프로세스: 세계를 만들고 러너(+ B 프로세스)를 돌린다. C가 멈추면 B가 끝나고 러너가 기다리다 멈춘다."""
+def a_main(cfg, cring_args, conn, snap=None):
+    """A 프로세스: 세계를 만들고(snap이 있으면 스냅숏에서) 러너(+ B 프로세스)를 돌린다. C가 멈추면 B가 끝나고 러너가 기다리다 멈춘다.
+    ('save', s)를 받으면 물리가 명령 s를 기다릴 때(잠금 걸음 쉼) 스냅숏을 돌려준다."""
     from ..w_world.world import World
     from ..w_world.runner import Runner
-    w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'])
-    for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
-    r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args))
-    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2])
+    if snap is None:
+        w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'])
+        for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
+    else: w = World.restore(snap['world'], cfg['threads'])
+    bb = dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args, resume=snap['b'] if snap else None)
+    r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb)
+    if snap is not None: r.load_snapshot(snap)
+    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]); msgs = []
+    def poll():
+        while conn.poll(): msgs.append(conn.recv())
+    def idle(q):
+        poll()
+        for m in [m for m in msgs if m[0] == 'save' and m[1] == q]: msgs.remove(m); conn.send(r.snapshot())
+    r.idle = idle
     try:
-        while not ring.ctr[STOP] and not conn.poll(): r.control_tick()
+        while not ring.ctr[STOP] and 'close' not in msgs:
+            r.control_tick(); poll()
     except RuntimeError:
         if not ring.ctr[STOP]: raise
     finally:
@@ -40,9 +51,9 @@ class Env:
         self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads)
         self.timeout = timeout; self.n = n_agents; self.proc = None; self.actions = []
 
-    def _start(self):
+    def _start(self, snap=None):
         ctx = mp.get_context('spawn'); self.ring = CRing(self.n, spec=self.cfg['spec']); self.conn, child = ctx.Pipe()
-        self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child)); self.proc.start(); self.seq = 0   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
+        self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child, snap)); self.proc.start(); self.seq = 0 if snap is None else snap['b']['seq']   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
 
     def _wait(self, s):
         t0 = time.perf_counter()
@@ -63,15 +74,23 @@ class Env:
         return self._wait(self.seq)
 
     def save(self):
-        """지금 시점: 설정과 행동 열(관측 0부터 지금까지)."""
-        return dict(version=1, cfg=dict(self.cfg), actions=np.array(self.actions, dtype=self.ring.act.dtype).reshape(-1, self.n))
+        """지금 시점(행동을 보내기 전): 설정, 행동 열(관측 0부터 지금까지), A·B 스냅숏."""
+        self.conn.send(('save', self.seq)); t0 = time.perf_counter()
+        while not self.conn.poll(0.01):
+            if not self.proc.is_alive(): raise RuntimeError('A process died')
+            if time.perf_counter() - t0 > self.timeout: raise TimeoutError('no snapshot')
+        snap = self.conn.recv()
+        return dict(version=2, cfg=dict(self.cfg), actions=np.array(self.actions, dtype=self.ring.act.dtype).reshape(-1, self.n), snap=snap)
 
     def restore(self, blob):
-        """저장한 시점으로: 새로 띄워 행동 열을 다시 돌린다. 반환: 그 시점의 관측."""
+        """저장한 시점으로. 반환: 그 시점의 관측. 스냅숏이 없는 옛 blob은 새로 띄워 행동 열을 다시 돌린다."""
         if blob['cfg'] != {k: v for k, v in self.cfg.items()}: raise ValueError('restore: different config')
-        obs = self.reset()
-        for a in blob['actions']: obs = self.step(a)
-        return obs
+        if blob.get('snap') is None:
+            obs = self.reset()
+            for a in blob['actions']: obs = self.step(a)
+            return obs
+        if self.proc is not None: self.close()
+        self._start(blob['snap']); self.actions = list(blob['actions']); return self._wait(self.seq)
 
     def record(self, path):
         b = self.save(); np.savez(path, actions=b['actions'], cfg=np.array(repr(b['cfg'])))

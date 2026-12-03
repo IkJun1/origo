@@ -4,7 +4,7 @@
   촉각: 압력·미끄러짐 상대 잡음 7%(힘 구별 문턱), 온도 잡음 0.5 K. 고유 감각: 위치 2 mm, 속도 1 cm/s, 자세 0.005.
 - 행동: 범위·유한·버전 검사를 A 계약(I02)과 같은 규칙으로 하고, 거부한 개체는 가만히 + 다음 관측 rejected = 1.
 상태: 청각 창(앞 묶음 240 샘플)과 rejected뿐(state/load).
-- L2(BM2): l2 > 0인 행동이 오면 그 손에 실행기를 시작하고(b_body/l2.py), 끝날 때까지 그 손의 L1 필드를 무시한다. 관측 고유 감각 l2_active = 1.
+- L2(BM2): l2 1~4인 행동이 오면 그 손에 실행기를 시작하고(b_body/l2.py), 끝나거나 l2 = 5(멈추기)가 올 때까지 그 손의 L1 필드를 무시한다. 관측 고유 감각 l2_active = 1.
 - 발성(BD5): voice 조음 매개변수 7개를 b_body/voice.py가 파형으로 합성해 A 명령 voice에 넣는다(거부된 개체는 조용하다).
   잡음 크기는 수용기 문턱에서 고른 어림이다(미검증, 측정은 B 4단계)."""
 import numpy as np
@@ -67,7 +67,7 @@ class BBody:
         g = self.rng('proprio', tick); cols = []
         for name, m in CC.PROPRIO:
             if name == 'l2_active': v = self.l2.active().astype(np.float32)[:, None]
-            elif name == 'gaze': v = np.zeros((n, 1), np.float32)          # 고개 각은 명령이 정한다(B가 안다): 지금은 0. shortcut: 명령한 고개 각을 되돌려 주지 않는다
+            elif name == 'gaze': v = np.asarray(S['gaze'], np.float32).reshape(n, 1) + p['quat'] * g.standard_normal((n, 1), np.float32)   # 지금 고개 숙임(A가 건 값, 목 고유감각 잡음은 자세와 같게)
             else:
                 v = np.asarray(S[name], np.float32).reshape(n, m).copy()
                 sd = dict(hand_pos=p['pos'], hand_vel=p['vel'], torso_vel=p['vel'], hand_q=p['quat'], elbow=p['quat'], grip_force=p['touch_rel']).get(name)
@@ -109,7 +109,8 @@ class BBody:
             for i in np.nonzero(bad)[0]: t = C['tick'][i]; C[i] = z[0]; C['tick'][i] = t
         tick = int(S['tick'][0])
         C['voice'] = np.where(bad[:, None], 0.0, self.voice.synth(np.where(bad[:, None], 0.0, act['voice']), tick))   # 발성 합성(거부된 개체는 조용)
-        for k in range(n):                                                    # L2: 시작하고 진행한다(자기 손 위치·자세만 쓴다)
+        for k in range(n):                                                    # L2: 멈추거나 시작하고 진행한다(자기 손 위치·자세만 쓴다)
+            if act['l2'][k] == CC.L2_STOP and not bad[k]: self.l2.run[k] = None; continue
             if self.l2.run[k] is None and not bad[k] and act['l2'][k] != CC.L2_NONE:
                 h = int(act['l2_hand'][k]); q = np.asarray(act['hand_q'][k, h], float); q = q / max(np.linalg.norm(q), 1e-9)
                 self.l2.start(k, int(act['l2'][k]), h, act['l2_args'][k], np.asarray(S['hand_pos'][k, h], float), q, tick, np.asarray(S['hand_q'][k, h], float))
@@ -125,8 +126,8 @@ class BBody:
                 if e == 'wrap': a = self.l2.run[k]['args'] if self.l2.run[k] else act['l2_args'][k]; C['wrap'][k] = [a[0], a[1], a[2], a[3], a[4]]
         return C
 
-    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy(), l2=self.l2.state(), voice=self.voice.state())
-    def load(self, st): self._low_img = None; self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self.voice.load(st['voice']); self._img_ft = None
+    def state(self): return dict(buf=self.buf.copy(), rejected=self.rejected.copy(), l2=self.l2.state(), voice=self.voice.state(), low_img=self._low_img)   # 영상 잡음은 프레임 번호로 다시 만든다(_img는 담지 않는다)
+    def load(self, st): self._low_img = st.get('low_img'); self.buf = st['buf'].copy(); self.rejected = st['rejected'].copy(); self.l2.load(st['l2']); self.voice.load(st['voice']); self._img_ft = None
 
 
 def act_from_rows(rows, grips, tick=0):

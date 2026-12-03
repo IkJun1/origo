@@ -3,7 +3,7 @@ from multiprocessing import shared_memory
 import numpy as np
 
 # 카운터 번호
-WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, SOUND_READY, SOUND_DONE, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, OBS_READY, OBS_FRAMES, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, OBS_GPU, SENSE_SEQ, RENDER_GROUP, N_CTR = range(20)   # RENDER_GROUP: 1 = 카메라 묶음 렌더(A78), 2 = 하나씩(묶음이 안 되거나 첫 판 비교가 틀림)
+WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, SOUND_READY, SOUND_DONE, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, OBS_READY, OBS_FRAMES, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, OBS_GPU, SENSE_SEQ, RENDER_GROUP, N_CTR = range(20)   # RENDER_GROUP: 쓰지 않는다(카메라 묶음을 뺐다, A114. 칸 번호를 지키려고 남긴다)
 RING = 8          # B 감각·명령 고리 칸 수: 지연 안에 밀린 묶음(최대 지연 제어 틱 + 1)보다 크다
 IMG_RING = 3      # 개체 영상 고리(프레임 번호 % 3): B는 한 프레임 앞 영상을 읽고(A57) 렌더는 그동안 다음 프레임을 쓴다
 FRAME_TICKS = 16
