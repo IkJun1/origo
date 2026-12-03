@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wsim 관찰자</title>
+<style>
+:root{--bg:#121416;--panel:#1b1e22;--line:#2c3137;--text:#e6e8eb;--dim:#9aa3ad;--acc:#5fb3ff;--warn:#ffb454;--bad:#ff6b6b;--ok:#6fd08c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif}
+body{display:grid;grid-template-rows:auto 1fr auto;height:100vh;overflow:hidden}
+header{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 6px 0 0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+.chip{padding:2px 8px;border-radius:999px;background:#252a30;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip b{color:var(--text);font-weight:600}
+.chip.play b{color:var(--ok)} .chip.pause b{color:var(--warn)}
+main{display:grid;grid-template-columns:1fr 280px;min-height:0}
+main.noside{grid-template-columns:1fr}
+main.noside aside{display:none}
+#stage{position:relative;min-height:0;min-width:0;background:#000;touch-action:none;cursor:grab;user-select:none}
+#stage.drag{cursor:grabbing}
+#v{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+#cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;pointer-events:none;opacity:.75}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross:before{left:8px;top:0;width:2px;height:18px}#cross:after{top:8px;left:0;height:2px;width:18px}
+#badge{position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.6);font-weight:600;color:var(--warn);display:none}
+#hint{position:absolute;left:12px;bottom:12px;padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.55);color:var(--dim);font-size:12px;pointer-events:none}
+#toasts{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:none}
+.toast{background:rgba(20,24,28,.92);border:1px solid var(--line);padding:6px 10px;border-radius:6px;animation:fade 4s forwards}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+#lost{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.65);text-align:center;padding:20px}
+#lost div{background:var(--panel);border:1px solid var(--bad);padding:16px 20px;border-radius:8px;max-width:420px}
+aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:10px 12px}
+aside h2{font-size:12px;letter-spacing:.04em;color:var(--dim);margin:12px 0 6px;font-weight:600;text-transform:uppercase}
+aside h2:first-child{margin-top:0}
+.agent{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px}
+.agent.on{border-color:var(--acc)}
+.agent .row{display:flex;justify-content:space-between;gap:6px}
+.agent .k{color:var(--dim)}
+.agent .btns{display:flex;gap:6px;margin-top:6px}
+table.rec{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.rec td{padding:3px 0;border-bottom:1px solid #23272c;vertical-align:top}
+table.rec td:first-child{color:var(--dim);padding-right:8px}
+.muted{color:var(--dim)}
+footer{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);background:var(--panel)}
+.grp{display:flex;gap:4px;align-items:center}
+.grp .lbl{color:var(--dim);font-size:12px;margin-right:2px}
+button{font:inherit;color:var(--text);background:#262b31;border:1px solid #343a41;border-radius:6px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+button:hover{background:#2f353c}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:#17324a;border-color:var(--acc);color:#cfe7ff}
+button:disabled{opacity:.4;cursor:default}
+button kbd{font:11px ui-monospace,monospace;color:var(--dim);margin-left:5px}
+.sm{padding:3px 8px;font-size:12px}
+#help{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+#help .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 20px;max-width:640px;width:calc(100% - 32px);max-height:85vh;overflow:auto}
+#help h3{margin:0 0 10px;font-size:16px}
+#help table{border-collapse:collapse;width:100%}
+#help td{padding:4px 6px;border-bottom:1px solid #262a2f;vertical-align:top}
+#help td:first-child{white-space:nowrap;color:var(--acc);font-family:ui-monospace,monospace}
+@media (max-width:820px){main{grid-template-columns:1fr}aside{display:none}header h1{max-width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">wsim 관찰자</h1>
+  <span class="chip" id="cPlay"><b>▶ 재생</b></span>
+  <span class="chip">배속 <b id="cSpeed">1×</b> <span id="cReal"></span></span>
+  <span class="chip">모의 시간 <b id="cTime">0:00.0</b></span>
+  <span class="chip">시점 <b id="cView">자유</b></span>
+  <span class="chip" id="cScript" style="display:none"></span>
+</header>
+<main id="main">
+  <div id="stage">
+    <img id="v" src="/stream" alt="시뮬레이션 화면">
+    <div id="cross" title="찌르기(g)는 이 + 방향의 물체"></div>
+    <div id="badge">⏸ 정지</div>
+    <div id="hint">끌기: 둘러보기 · 바퀴: 앞뒤/가까이 · 두 번 누르기: 그 물체 찌르기 · ? 도움말</div>
+    <div id="toasts"></div>
+    <div id="lost"><div><b>연결이 끊겼습니다</b><p class="muted">시뮬레이션이 끝났거나(--sim 시간) 서버가 꺼졌습니다. 다시 띄운 뒤 이 페이지를 새로 고치세요.</p></div></div>
+  </div>
+  <aside>
+    <h2>개체</h2>
+    <div id="agents"><p class="muted">개체가 없는 장면입니다.</p></div>
+    <h2 id="recH" style="display:none">실험 기록</h2>
+    <table class="rec" id="rec"></table>
+  </aside>
+</main>
+<footer>
+  <div class="grp">
+    <button id="bPlay" title="재생/정지 (space)">⏸ 정지<kbd>space</kbd></button>
+    <button id="bStep" title="정지한 채 0.1초 진행 (.)">⏭ 0.1초<kbd>.</kbd></button>
+  </div>
+  <div class="grp" id="speeds"><span class="lbl">배속</span></div>
+  <div class="grp">
+    <span class="lbl">시점</span>
+    <button id="bFree" title="자유 시점: w a s d 이동, 끌기 둘러보기 (v)">자유<kbd>v</kbd></button>
+    <button id="bFollow" title="개체 따라가기: 끌기로 돌기, 바퀴로 가까이 (t, 다시 누르면 다음 개체)">따라가기<kbd>t</kbd></button>
+    <button id="bEye" title="개체 눈으로 보기 (c, 다시 누르면 다음 개체)">개체 눈<kbd>c</kbd></button>
+    <button id="bHome" title="처음 시점으로 (0)">처음 시점<kbd>0</kbd></button>
+  </div>
+  <div class="grp">
+    <button id="bPoke" title="가운데 + 방향의 물체를 찌른다 (g). 화면을 두 번 누르면 그 자리의 물체">찌르기<kbd>g</kbd></button>
+  </div>
+  <div class="grp">
+    <button id="bSave" title="지금 상태 저장 (k)">저장<kbd>k</kbd></button>
+    <button id="bLoad" title="저장한 상태로 되돌리기 (l)">되돌리기<kbd>l</kbd></button>
+    <button id="bRestart" title="장면을 처음부터 다시">처음부터</button>
+  </div>
+  <div class="grp" style="margin-left:auto">
+    <button id="bSide" title="옆 패널 보이기/숨기기 (p)">패널<kbd>p</kbd></button>
+    <button id="bFull" title="전체 화면 (enter)">전체 화면</button>
+    <button id="bMap" title="세계 지도(새 탭)">지도</button>
+    <button id="bHelp" title="조작법 (?)">?</button>
+  </div>
+</footer>
+<div id="help"><div class="box">
+  <h3>조작법</h3>
+  <table>
+    <tr><td>화면 끌기</td><td>자유 시점: 둘러보기 · 따라가기: 개체 둘레를 돈다</td></tr>
+    <tr><td>마우스 바퀴</td><td>자유 시점: 보는 쪽으로 앞뒤(Shift 5배) · 따라가기: 가까이/멀리</td></tr>
+    <tr><td>두 번 누르기</td><td>그 자리의 물체를 그쪽으로 찌른다(충격량 상한 2 N·s)</td></tr>
+    <tr><td>w a s d · r f</td><td>자유 시점 이동 · 위/아래 (누르고 있는 동안, Shift 5배). 따라가기 중이면 그 자리에서 자유 시점이 된다</td></tr>
+    <tr><td>← → ↑ ↓</td><td>돌기 · 고개 들기/숙이기 (따라가기: 개체 둘레)</td></tr>
+    <tr><td>space</td><td>재생 / 정지</td></tr>
+    <tr><td>.</td><td>정지한 채 0.1초 진행(손과 물체가 닿는 순간을 볼 때)</td></tr>
+    <tr><td>n · b</td><td>배속 2배 · 절반 (⅛×~64×). 실제 배속은 상단에 괄호로 보인다(컴퓨터가 못 따라가면 낮다)</td></tr>
+    <tr><td>t · c · v · 0</td><td>따라가기 · 개체 눈 · 자유 시점 · 처음 시점. t·c를 다시 누르면 다음 개체</td></tr>
+    <tr><td>g</td><td>가운데 + 방향의 물체 찌르기</td></tr>
+    <tr><td>k · l</td><td>저장 · 되돌리기. 실험 장면은 되돌리면 실험 스크립트가 멈춘다(처음부터는 다시 돈다)</td></tr>
+    <tr><td>p · enter · ?</td><td>옆 패널 · 전체 화면 · 이 도움말 (esc 닫기)</td></tr>
+  </table>
+  <p class="muted">이 화면은 정답을 보는 관찰자 시점입니다. 세계 상태는 바꾸지 않고(찌르기는 기록되는 외부 힘), 개체의 감각과도 상관없습니다.</p>
+  <button id="bHelpClose">닫기</button>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+const MAT={granite:'화강암',flint:'부싯돌',obsidian:'흑요석',basalt:'현무암',sandstone:'사암',wood:'나무',bark:'나무껍질',fiber:'끈',resin:'송진',flesh:'살',cooked_flesh:'익은 살',skin:'가죽(살갗)',hide:'가죽',bone:'뼈',clay:'점토',fired_clay:'구운 점토',ochre:'황토',charcoal:'숯',seed:'씨앗',grass:'풀',foliage:'잎',plant_stem:'줄기',soil:'흙',ice:'얼음'};
+const REC={strikes:'타격 수',flake:'조각(번호)',picked:'집었나',cut_s:'자른 시각(s)',released:'놓쳤나',dead:'동물 죽음',parts:'사체 조각 수',knife_held:'칼 쥐고 있음',hare_held:'사체 붙잡음',
+  binding:'묶음 번호',bound_before_cut:'자르기 전 묶임',bound_after_cut:'자른 뒤 묶임',held_after_cut:'자른 뒤 쥐고 있음',overload_released:'과하중에 풀림',mode:'풀린 방식',separation:'날 떨어진 거리(m)',
+  stop:'멈춘 단계',edge:'날 모서리',end_grain:'결 따라(타격, 쪼개짐)',cross_grain:'결 가로(타격, 쪼개짐)',stick_parts:'막대 조각 수',ignite_s:'불붙은 시각(s)',heat_s:'데운 시간(s)'};
+const VIEW={free:'자유',follow:'따라가기',eye:'개체 눈'};
+const SPEEDS=[0.25,0.5,1,2,4,8,16,64];
+let S=null,lastSeq=0,fails=0,side=true;
+const q=(path)=>fetch(path).catch(()=>{});
+const cmd=(c,v)=>q('/cmd?c='+c+(v!==undefined?'&v='+encodeURIComponent(v):''));
+function fmtT(t){const m=Math.floor(t/60),s=t-60*m;return m+':'+(s<10?'0':'')+s.toFixed(1)}
+function fmtV(v){if(v===null||v===undefined)return '—';if(v===true)return '예';if(v===false)return '아니오';if(typeof v==='number')return Number.isInteger(v)?String(v):v.toFixed(3);if(Array.isArray(v))return v.map(fmtV).join(', ');return String(v)}
+function sp(x){return x===0.25?'¼':x===0.5?'½':x===0.125?'⅛':String(x)}
+SPEEDS.forEach(x=>{const b=document.createElement('button');b.className='sm';b.textContent=sp(x)+'×';b.dataset.v=x;b.title=x+'배속';b.onclick=()=>cmd('speed',x);$('speeds').appendChild(b)});
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;$('toasts').appendChild(d);setTimeout(()=>d.remove(),4200)}
+function render(){
+  if(!S)return; const st=S.status||{};
+  document.title=S.title+' · wsim'; $('title').textContent=S.title;
+  $('cPlay').className='chip '+(S.paused?'pause':'play'); $('cPlay').innerHTML=S.paused?'<b>⏸ 정지</b>':'<b>▶ 재생</b>';
+  $('bPlay').firstChild.textContent=S.paused?'▶ 재생':'⏸ 정지'; $('badge').style.display=S.paused?'block':'none';
+  $('cSpeed').textContent=sp(S.speed)+'×';
+  $('cReal').textContent=(!S.paused&&S.real!==null&&Math.abs(S.real-S.speed)>0.1*S.speed)?'(실제 '+S.real.toFixed(2)+'×)':'';
+  $('cTime').textContent=st.t!==undefined?fmtT(st.t):'—';
+  $('cView').textContent=VIEW[S.view]+(S.view!=='free'&&S.agents>1?' · 개체 '+(S.agent+1):'');
+  for(const b of $('speeds').querySelectorAll('button'))b.classList.toggle('on',Math.abs(+b.dataset.v-S.speed)<1e-6);
+  $('bFree').classList.toggle('on',S.view==='free');$('bFollow').classList.toggle('on',S.view==='follow');$('bEye').classList.toggle('on',S.view==='eye');
+  $('bFollow').disabled=$('bEye').disabled=!S.agents;
+  $('bLoad').disabled=!st.saved; $('bRestart').disabled=!st.restart; $('bStep').disabled=false;
+  $('cross').style.display=S.view==='eye'?'none':'block';
+  if(st.script){$('cScript').style.display='';$('cScript').innerHTML='실험 스크립트 <b>'+({running:'진행 중',done:'끝남',stopped:'멈춤(되돌린 뒤)'}[st.script]||st.script)+'</b>'}
+  const A=st.agents||[]; const box=$('agents');
+  if(!A.length){box.innerHTML='<p class="muted">개체가 없는 장면입니다.</p>'}
+  else{box.innerHTML=A.map((a,i)=>{const h=a.held||[];const on=S.view!=='free'&&S.agent===i;
+    return '<div class="agent'+(on?' on':'')+'"><div class="row"><b>개체 '+(i+1)+'</b><span class="muted">'+(on?VIEW[S.view]:'')+'</span></div>'+
+    '<div class="row"><span class="k">왼손</span><span>'+(h[0]?(MAT[h[0]]||h[0]):'—')+'</span></div>'+
+    '<div class="row"><span class="k">오른손</span><span>'+(h[1]?(MAT[h[1]]||h[1]):'—')+'</span></div>'+
+    '<div class="btns"><button class="sm" onclick="cmd(\'follow\','+i+')">따라가기</button><button class="sm" onclick="cmd(\'eye\','+i+')">눈</button></div></div>'}).join('')}
+  const R=st.rec||{}; const keys=Object.keys(R);
+  $('recH').style.display=keys.length?'':'none';
+  $('rec').innerHTML=keys.map(k=>'<tr><td>'+(REC[k]||k)+'</td><td>'+fmtV(R[k])+'</td></tr>').join('');
+  for(const [n,t] of S.events||[]) if(n>lastSeq){ if(lastSeq) toast(t); lastSeq=n }
+  if(!lastSeq&&S.events&&S.events.length)lastSeq=S.events[S.events.length-1][0];
+}
+async function poll(){
+  try{const r=await fetch('/state',{cache:'no-store'});S=await r.json();fails=0;$('lost').style.display='none';render()}
+  catch(e){if(++fails>=8)$('lost').style.display='flex'}
+  setTimeout(poll,250);
+}
+poll();
+// 버튼
+$('bPlay').onclick=()=>cmd('pause');$('bStep').onclick=()=>cmd('step',10);
+$('bFree').onclick=()=>cmd('free');$('bFollow').onclick=()=>cmd('follow');$('bEye').onclick=()=>cmd('eye');$('bHome').onclick=()=>cmd('home');
+$('bPoke').onclick=()=>q('/cmd?c=poke&u=0.5&v=0.5');
+$('bSave').onclick=()=>cmd('save');$('bLoad').onclick=()=>cmd('restore');
+$('bRestart').onclick=()=>{if(confirm('장면을 처음부터 다시 시작할까요? 저장한 상태는 지워집니다.'))cmd('restart')};
+$('bSide').onclick=()=>{side=!side;$('main').classList.toggle('noside',!side)};
+$('bFull').onclick=()=>{document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen()};
+$('bMap').onclick=()=>window.open('/map','_blank');
+const help=on=>$('help').style.display=on?'flex':'none';
+$('bHelp').onclick=()=>help(true);$('bHelpClose').onclick=()=>help(false);$('help').onclick=e=>{if(e.target===$('help'))help(false)};
+// 키
+const HOLD=new Set(['w','a','s','d','r','f','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Shift']);
+const KEY={' ':()=>cmd('pause'),'.':()=>cmd('step',10),'n':()=>cmd('speed',Math.min(64,(S?S.speed:1)*2)),'b':()=>cmd('speed',Math.max(0.125,(S?S.speed:1)/2)),
+  't':()=>cmd('follow'),'c':()=>cmd('eye'),'v':()=>cmd('free'),'0':()=>cmd('home'),'g':()=>q('/cmd?c=poke&u=0.5&v=0.5'),
+  'k':()=>cmd('save'),'l':()=>cmd('restore'),'p':()=>$('bSide').onclick(),'Enter':()=>$('bFull').onclick(),'?':()=>help(true),'Escape':()=>help(false)};
+function kname(e){const k=e.key;return k.length===1?k.toLowerCase():k}
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=kname(e);
+  if(HOLD.has(k)){if(!e.repeat)q('/hold?k='+k+'&on=1');e.preventDefault();return}
+  if(e.repeat)return;
+  const f=KEY[e.key]||KEY[k]; if(f){f();e.preventDefault()}
+});
+document.addEventListener('keyup',e=>{const k=kname(e);if(HOLD.has(k))q('/hold?k='+k+'&on=0')});
+window.addEventListener('blur',()=>q('/hold?k=all&on=0'));
+// 끌기·바퀴·두 번 누르기
+const st=$('stage');let drag=null,acc=[0,0,0];
+st.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];st.setPointerCapture(e.pointerId);st.classList.add('drag')});
+st.addEventListener('pointermove',e=>{if(!drag)return;acc[0]+=e.clientX-drag[0];acc[1]+=e.clientY-drag[1];drag=[e.clientX,e.clientY]});
+const up=()=>{drag=null;st.classList.remove('drag')};st.addEventListener('pointerup',up);st.addEventListener('pointercancel',up);
+st.addEventListener('wheel',e=>{acc[2]+=e.deltaY<0?1:-1;e.preventDefault()},{passive:false});
+st.addEventListener('dblclick',e=>{
+  const r=st.getBoundingClientRect(),W=(S&&S.size?S.size[0]:960),H=(S&&S.size?S.size[1]:540);
+  const s=Math.min(r.width/W,r.height/H),w=W*s,h=H*s,x0=r.left+(r.width-w)/2,y0=r.top+(r.height-h)/2;
+  const u=(e.clientX-x0)/w,v=(e.clientY-y0)/h; if(u<0||u>1||v<0||v>1)return;
+  q('/cmd?c=poke&u='+u.toFixed(4)+'&v='+v.toFixed(4));
+});
+setInterval(()=>{if(acc[0]||acc[1]||acc[2]){q('/look?dx='+acc[0]+'&dy='+acc[1]+'&dz='+acc[2]);acc=[0,0,0]}},50);
+</script>
+</body>
+</html>

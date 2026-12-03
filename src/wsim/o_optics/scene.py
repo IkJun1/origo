@@ -23,11 +23,13 @@ def quat_mat(q):
 class RenderScene:
     """칸(slot)마다 물체를 따로 그리거나(깨어 있음, 갓 잠듦), 16 m 타일의 정적 메시에 묶는다(4.2절). 칸 상태는 배열로 둔다."""
 
-    def __init__(self, pkg, n_slots):
+    def __init__(self, pkg, n_slots, shadows=False):
+        """shadows: 해 그림자(관찰자 화면만; 개체 눈 렌더는 끈다). 그림자 범위는 `aim`으로 옮긴 점 둘레 ±40 m(밖은 그늘로 그려진다)."""
         import sapien
         self.sapien = sapien
         self.scene = sapien.Scene()
-        self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([0.3, 0.2, -1], [1, 1, 1], shadow=False)
+        self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([1, 0, 0], [1, 1, 1], shadow=shadows, shadow_scale=40.0, shadow_near=-60.0, shadow_far=60.0, shadow_map_size=4096); self.sun_at = [0.0, 0.0, 0.0]
+        self.sun.set_local_pose(sapien.Pose([0, 0, 0], sapien.math.shortest_rotation([1, 0, 0], [0.3, 0.2, -1])))   # 방향은 local 자세에만 둔다(add_directional_light는 엔티티를 돌려 set_sun의 local 회전과 겹쳤다: 해가 위를 비췄다)
         if pkg.get('sun') is not None: self.set_sun(pkg['sun'])
         self.mats = {}; self.color = pkg.get('colors', {}); self.mat = self.material(pkg.get('terrain_color', (0.40, 0.33, 0.25)))
         self.terrain_ents = []
@@ -84,12 +86,16 @@ class RenderScene:
         self.sky_mat = self.sapien.render.RenderMaterial(emission=[0.55, 0.7, 0.9, 1.0], base_color=[0, 0, 0, 1])
         return self.add_static(T, self.sky_mat)
 
+    def aim(self, p):
+        """그림자 범위의 가운데를 p로 옮긴다(평행광이라 비추는 방향은 그대로)."""
+        self.sun_at = [float(x) for x in p[:3]]; q = self.sun.get_local_pose().q; self.sun.set_local_pose(self.sapien.Pose(self.sun_at, q))
+
     def set_sun(self, L):
         """해 조명(O03, Sky.light): 해 쪽 방향 dir의 반대로 비추는 평행광(세기 sun)과 하늘 주변광(sky). 해가 지면 평행광 0."""
         d = -np.asarray(L['dir'], float) if L['sun'] > 0 else np.array([0.0, 0.0, -1.0]); d /= np.linalg.norm(d)
         a = np.cross([1.0, 0, 0], d); sn = np.linalg.norm(a); ang = np.arctan2(sn, d[0])             # SAPIEN 평행광은 몸 x축으로 비춘다
         a = a / sn if sn > 1e-9 else np.array([0, 0, 1.0])
-        self.sun.set_local_pose(self.sapien.Pose([0, 0, 0], [np.cos(ang / 2), *(np.sin(ang / 2) * a)]))
+        self.sun.set_local_pose(self.sapien.Pose(self.sun_at, [np.cos(ang / 2), *(np.sin(ang / 2) * a)]))
         self.sun.set_color([L['sun']] * 3); self.scene.set_ambient_light([L['sky']] * 3); self.light = dict(L)
         if getattr(self, 'sky', None) is not None:
             k = float(np.clip(L['sky'] / 0.33, 0.05, 1.2)); self.sky_mat.set_emission([0.55 * k, 0.70 * k, 0.92 * k, 1.0])

@@ -73,6 +73,10 @@ class Runner:
             p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); self.procs.append(p); self.rconn = a
             a.send(self.package())
         self.oconn = None; self.paused = False; self.speed = None; self.saved = None; self.cam_chunk = None; self.map_tick = -1
+        self.step_n = 0; self.status_wall = 0.0                # 정지 중 한 걸음(제어 틱 수), 관찰자 상태 줄을 마지막으로 보낸 벽시계
+        self.on_restart = None    # 관찰자 '처음부터': 새 World를 돌려준다(실험 보기가 장면을 다시 만든다)
+        self.on_world = None      # 복원으로 세계가 바뀐 뒤 부른다(새 World)
+        self.status_extra = None  # 관찰자 상태 줄에 더할 dict를 돌려준다(실험 기록 등)
         if observer:
             a, b = self.ctx.Pipe(); from ..i_interface import observer as O
             p = self.ctx.Process(target=O.main, args=(self.bus.args(), b), kwargs=observer, daemon=True); p.start(); self.procs.append(p); self.oconn = a
@@ -163,18 +167,40 @@ class Runner:
         from .world import World
         while self.oconn is not None and self.oconn.poll():
             m = self.oconn.recv()
-            if m[0] == 'pause': self.paused = m[1]
+            if m[0] == 'pause': self.paused = m[1]; self.step_n = 0
             elif m[0] == 'speed': self.speed = float(m[1])
-            elif m[0] == 'save': self.saved = self.w.save()
-            elif m[0] == 'restore' and self.saved is not None:
+            elif m[0] == 'step': self.step_n += int(m[1])
+            elif m[0] == 'save': self.saved = self.w.save(); self.send_status('saved')
+            elif m[0] == 'restore':
+                if self.saved is None: self.send_status('no_save'); continue
                 self.restore(self.saved)
+                if self.on_world: self.on_world(self.w)
+                self.send_status('restored')
+            elif m[0] == 'restart':
+                if self.on_restart is None: self.send_status('no_restart'); continue
+                self._swap(self.on_restart()); self.saved = None; self.send_status('restarted')
             elif m[0] == 'cam': self.cam_chunk = (int(np.floor((m[1] + 64.0) / 128.0)), int(np.floor((m[2] + 64.0) / 128.0)))
             elif m[0] == 'poke':
                 b = int(self.ids[np.nonzero((self.ids & 0x7FFFFF) == m[1])[0][0]]) if (self.ids & 0x7FFFFF == m[1]).any() else None
                 if b is None: continue
                 J = np.asarray(m[2], np.float32); n = np.linalg.norm(J)
                 if n > POKE_N_S: J *= POKE_N_S / n
-                self.w.poke(b, J, np.asarray(m[3], float))
+                self.w.poke(b, J, np.asarray(m[3], float)); o = self.w.body_obj.get(b)
+                self.send_status('poked:' + (self.w.objects[o]['material'] if o is not None else 'body'))
+
+    def send_status(self, event=None):
+        """관찰자 상태 줄: 모의 시간, 저장 여부, 개체마다 손에 쥔 것(재료), 실행기가 더하는 것. event: 방금 한 일(알림)."""
+        if self.oconn is None: return
+        w = self.w; A = []
+        for k in range(len(w.agents)):
+            held = []
+            for h in (0, 1):
+                b = int(w.core.gripped(k, h)); o = w.body_obj.get(b) if b >= 0 else None
+                held.append(None if o is None else w.objects[o]['material'])
+            A.append(dict(held=held))
+        d = dict(t=float(w.clock.time), saved=self.saved is not None, restart=self.on_restart is not None, agents=A, event=event)
+        if self.status_extra: d.update(self.status_extra())
+        self.oconn.send(('status', d)); self.status_wall = time.perf_counter()
 
     def follow_camera(self):
         """개체가 없는 세계: 상세 창이 자유 시점의 청크로 간다(A97). 창 밖에서 움직이던 물체는 그 자세로 언다(속도를 잃는다)."""
@@ -196,8 +222,12 @@ class Runner:
     def restore(self, blob):
         """세계를 스냅숏으로 바꾸고 렌더·관찰자에 전체 장면을 다시 보낸다(5절 복원 절차 7)."""
         from .world import World
+        self._swap(World.restore(blob, self.w.threads))
+
+    def _swap(self, w):
+        """세계를 w(복원한 것이거나 새로 만든 같은 장면)로 바꾸고 렌더·관찰자에 전체 장면을 다시 보낸다."""
         periodic = self.w.periodic
-        self.w = World.restore(blob, self.w.threads); self.w.periodic = periodic; self.w.on_frame.append(self._frame)
+        self.w = w; self.w.periodic = periodic; self.w.on_frame.append(self._frame)
         if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
         self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True; self.frame_tick = self.prev_frame = -1   # 새 시간선: 앞 프레임이 없다
         if len(self.w.agents) == len(self.S): self.slots = list(range(len(self.S))); self.dead_eye = {}   # 죽기 전 스냅숏: 칸이 다 산다
@@ -214,6 +244,7 @@ class Runner:
         self.observer_commands()
         if self.oconn is not None:
             self.follow_camera()
+            if time.perf_counter() - self.status_wall > 0.2 or self.paused: self.send_status()   # 정지 중 한 걸음은 틱마다
             if self.w.clock.tick // 5000 != self.map_tick: self.map_tick = self.w.clock.tick // 5000; self.send_map()
         w = self.w; k = w.clock.tick; n = len(w.agents)
         if n != len(self.slots): raise RuntimeError('agent count changed without a corpse record (runner keeps one bus slot per agent)')
@@ -294,13 +325,19 @@ class Runner:
 
     def run(self, sim_s, realtime=False):
         """모의 sim_s초. realtime이면 관찰자의 배속(기본 1배)에 맞춰 벽시계를 따르고, 정지 중에는 틱을 진행하지 않는다."""
-        n = int(round(sim_s / 0.01)); t0 = time.perf_counter(); done = 0; sim0 = 0.0; wall0 = t0
+        n = int(round(sim_s / 0.01)); t0 = time.perf_counter(); done = 0; sim0 = 0.0; wall0 = t0; spd = self.speed
         while done < n:
             if realtime:
                 self.observer_commands()
-                if self.paused: time.sleep(0.005); wall0 = time.perf_counter(); sim0 = 0.0; continue
-                ahead = sim0 / (self.speed or 1.0) - (time.perf_counter() - wall0)
-                if ahead > 0: time.sleep(ahead)
+                if self.paused:
+                    wall0 = time.perf_counter(); sim0 = 0.0
+                    if self.step_n <= 0: time.sleep(0.005); continue
+                    self.step_n -= 1
+                else:
+                    if self.speed != spd: spd = self.speed; wall0 = time.perf_counter(); sim0 = 0.0   # 배속을 바꾸면 기준을 새로 잡는다(옛 기준으로는 몰아 돌거나 오래 멈춘다)
+                    ahead = sim0 / (spd or 1.0) - (time.perf_counter() - wall0)
+                    if ahead > 0: time.sleep(ahead)
+                    elif ahead < -0.25: wall0 = time.perf_counter(); sim0 = 0.0   # 계산이 밀렸다: 따라잡느라 몰아 돌지 않는다
             self.control_tick(); done += 1; sim0 += 0.01
         if self.render:
             while self.bus.ctr[RENDERED] < self.bus.ctr[WRITTEN]: time.sleep(0)

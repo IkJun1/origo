@@ -136,9 +136,10 @@ def test_eyes_fovea_and_stereo():
         env.close()
     V, Fv = o['vision'][0], o['fovea'][0]
     assert V.shape == (2, 256, 256, 3) and Fv.shape == (2, 128, 128, 3) and V.any() and Fv.any()
-    c = 128; h = 12; crop = lambda dx: V[0, c - h:c + h + 1, c - h + dx:c + h + 1 + dx].astype(float)
-    small = cv2.resize(Fv[0], (2 * h + 1, 2 * h + 1), interpolation=cv2.INTER_AREA).astype(float)
-    assert np.abs(small - crop(0)).mean() < 0.5 * np.abs(small - crop(25)).mean()
+    c = 128; h = 12; crop = lambda dx, dy=0: V[0, c - h + dy:c + h + 1 + dy, c - h + dx:c + h + 1 + dx].astype(float)
+    small = cv2.resize(Fv[0], (2 * h + 1, 2 * h + 1), interpolation=cv2.INTER_AREA).astype(float); err = lambda *d: np.abs(small - crop(*d)).mean()
+    # 장면 구조는 지평선(위아래)뿐이다: 2배 기준은 위아래로 잰다. 좌우 구조(다른 개체)는 해 방향 고침(A114) 뒤 땅과 밝기가 비슷해져 가운데가 가장 잘 맞는지만 본다
+    assert err(0) < 0.5 * min(err(0, 25), err(0, -25)) and err(0) < min(err(25), err(-25)), [err(0), err(25), err(-25), err(0, 25), err(0, -25)]
     d = shift(Fv[0], Fv[1]); assert 6 <= abs(d) <= 13, d
 
 

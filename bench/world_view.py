@@ -15,7 +15,7 @@ if __name__ == '__main__':
     chunk = (0, 0) if a.cam is None else (int(np.floor((a.cam[0] + 64) / 128)), int(np.floor((a.cam[1] + 64) / 128)))
     w = World(seed=a.seed, threads=4, nature=True, detail_chunk=chunk)
     cam0 = [0.0, -25.0, w.ground(0.0, -25.0) + 6.0, np.pi / 2, 0.2] if a.cam is None else list(a.cam)
-    obs = dict(mode='offscreen' if a.offscreen or a.web else 'window', cam0=cam0)
+    obs = dict(mode='offscreen' if a.offscreen or a.web else 'window', cam0=cam0, title=f'자연 세계 · 시드 {a.seed}')
     if a.web:
         host, _, port = a.web.rpartition(':'); obs['stream'] = (host or '127.0.0.1', int(port))
     r = Runner(w, render=False, sound=False, b_procs=False, fake=None, observer=obs); r.speed = a.speed

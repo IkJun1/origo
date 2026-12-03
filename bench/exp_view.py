@@ -1,20 +1,42 @@
 """실험 장면을 관찰자(I03)로 본다: 스크립트 제어기의 B 명령을 Runner의 driver로 넣고 실시간으로 진행한다.
-실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11|12 [--offscreen] [--web [HOST:]PORT] [--sim 120] [--speed 1] [--noise-seed N] [--hold-k 5]
+실행: ~/micromamba/envs/ws-a/bin/python bench/exp_view.py 01|02|03|04|05|07|09|10|11|12 [--offscreen] [--web [HOST:]PORT] [--sim 3600] [--speed 1] [--noise-seed N] [--hold-k 5] [--size 1280x720]
 --noise-seed: 실행 잡음 시드(세계는 그대로). --hold-k: 몸통 선 자리 지키기 이득(0 끔, A112).
 --web: 창 없이 그려 브라우저로 본다(기본 127.0.0.1, 예: --web 8000 → http://127.0.0.1:8000/).
-키(관찰자 창): space 정지/재생, n·b 빠르게·느리게, c 개체 시점, v 자유 시점, k 저장, l 복원."""
+브라우저 화면에 단추·상태 줄·개체 패널(쥔 것)·실험 기록이 있고 ?로 조작법을 본다. 되돌리기(복원)를 하면 실험 스크립트는 멈추고, '처음부터'는 장면을 다시 만든다."""
 import argparse, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
 from wsim.w_world.runner import Runner
 
 
-def scene(name, noise_seed=None, hold_k=None):
+def title(name, noise_seed=None, hold_k=None):
+    """화면 제목: 모듈 설명 첫머리(예: 'EXP07 수렵')와 바꾼 몸 조건."""
+    t = f'EXP{name}'
+    if name != '09':
+        import importlib
+        doc = (importlib.import_module(f'wsim.experiments.exp{name}').__doc__ or '').strip(); t = doc.split('(')[0].split(':')[0].strip() or t
+    else: t = 'EXP09 소리'
+    extra = ([f'잡음 시드 {noise_seed}'] if noise_seed is not None else []) + ([f'몸통 선 자리 {"켬" if hold_k else "끔"}'] if hold_k is not None else [])
+    return t + (' · ' + ', '.join(extra) if extra else '')
+
+
+def rec_view(rec):
+    """실험 기록 중 화면에 보일 것: 수·참거짓·글자·짧은 묶음(숫자 둘 정도)만."""
+    out = {}
+    for k, v in rec.items():
+        if isinstance(v, (bool, np.bool_)): out[k] = bool(v)
+        elif isinstance(v, (int, float, np.integer, np.floating)): out[k] = round(float(v), 4) if isinstance(v, (float, np.floating)) else int(v)
+        elif isinstance(v, str): out[k] = v[:40]
+        elif isinstance(v, tuple) and len(v) <= 3 and all(isinstance(x, (bool, int, float, np.integer, np.floating, np.bool_)) for x in v): out[k] = [x if isinstance(x, bool) else float(x) for x in v]
+    return out
+
+
+def scene(name, noise_seed=None, hold_k=None, rec=None):
     if name in ('01', '02', '03', '04', '05', '07', '10', '11', '12'):          # 장면 + 스크립트 제어기가 있는 실험(EXP06은 빨리감기가 끼어 여기서 못 본다)
         import importlib
         E = importlib.import_module(f'wsim.experiments.exp{name}'); sc = E.build(); sc['puppet'].noise_seed = noise_seed
         if hold_k is not None: sc['world'].core.set_params({'hold_k': hold_k})
-        return sc, E.script(sc, {}), [sc['puppet']]
+        return sc, E.script(sc, {} if rec is None else rec), [sc['puppet']]
     if name == '09':                                         # 두 개체: 개체 0이 0.5초마다 짧게 말한다
         from wsim.w_world.world import World
         from wsim.i_interface.puppet import Puppet
@@ -42,22 +64,32 @@ def side_view(w, k=0):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('exp'); ap.add_argument('--offscreen', action='store_true')
     ap.add_argument('--web', default=None, help='[HOST:]PORT')
-    ap.add_argument('--sim', type=float, default=120.0); ap.add_argument('--speed', type=float, default=1.0)
+    ap.add_argument('--sim', type=float, default=3600.0); ap.add_argument('--speed', type=float, default=1.0)
     ap.add_argument('--noise-seed', type=int, default=None); ap.add_argument('--hold-k', type=float, default=None)
+    ap.add_argument('--size', default='960x540', help='화면 크기 WxH(클수록 선명하고 렌더가 무겁다)')
     a = ap.parse_args()
-    sc, gen, puppets = scene(a.exp, a.noise_seed, a.hold_k)
-    obs = dict(mode='offscreen' if a.offscreen or a.web else 'window')
+    rec = {}; sc, gen, puppets = scene(a.exp, a.noise_seed, a.hold_k, rec)
+    obs = dict(mode='offscreen' if a.offscreen or a.web else 'window', title=title(a.exp, a.noise_seed, a.hold_k), size=tuple(int(x) for x in a.size.lower().split('x')))
     if a.web:
         host, _, port = a.web.rpartition(':'); obs['stream'] = (host or '127.0.0.1', int(port))
     obs['cam0'] = side_view(sc['world'])
     r = Runner(sc['world'], render=True, sound=True, b_procs=False, fake=None, observer=obs)
-    done = [False]
+    run = dict(gen=gen, puppets=puppets, rec=rec, script='running')
     def driver():
-        if not done[0]:
-            try: next(gen)
-            except StopIteration: done[0] = True
-        return np.stack([p.apply() for p in puppets])
-    r.driver = driver; r.speed = a.speed
+        if run['script'] == 'running':
+            try: next(run['gen'])
+            except StopIteration: run['script'] = 'done'
+        return np.stack([p.apply() for p in run['puppets']])
+    def on_world(w):                                 # 되돌리기: 스크립트는 옛 세계를 들고 있어 멈추고, 꼭두각시는 새 세계에서 손을 그 자리에 둔다
+        run['script'] = 'stopped'
+        for p in run['puppets']:
+            p.w = w
+            for h in range(2): p.hold(h)
+    def on_restart():                                # 처음부터: 장면을 다시 만든다
+        run['rec'] = {}; sc2, run['gen'], run['puppets'] = scene(a.exp, a.noise_seed, a.hold_k, run['rec']); run['script'] = 'running'
+        return sc2['world']
+    r.driver = driver; r.speed = a.speed; r.on_world = on_world; r.on_restart = on_restart
+    r.status_extra = lambda: dict(script=run['script'], rec=rec_view(run['rec']))
     try: r.run(a.sim, realtime=True)
     finally: r.close()
     print('ok', r.w.clock.time)
