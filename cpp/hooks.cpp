@@ -11,7 +11,7 @@ void World::advance(int n) {
 	if (n < 0) throw std::invalid_argument("advance: n must be >= 0");
 	std::fill(touch.begin(), touch.end(), 0.0f); for (uint32 id : fwork_ids) fwork[BodyID(id).GetIndex()] = 0; fwork_ids.clear(); ev_start.clear(); ev_end.clear(); ev_release.clear(); ev_impact.clear(); ev_pairs.clear();
 	for (auto &kv : pairs) { auto &s = kv.second; s.adv_jn = s.adv_work = s.adv_slip = 0; s.adv_steps = 0; for (int k = 0; k < 3; ++k) s.adv_p[k] = s.adv_n[k] = 0; for (int k = 0; k < 6; ++k) s.adv_S[k] = 0; }
-	for (auto &a : agents) a.sat[0] = a.sat[1] = 0;
+	for (auto &a : agents) { a.sat[0] = a.sat[1] = 0; for (auto &t : a.tens) t[0] = t[1] = 0; }
 	steps_in_advance = n;
 	BodyIDVector act;
 	for (int s = 0; s < n; ++s) {
@@ -92,7 +92,7 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			float fn = F.Length(); if (fn > Fm) { F *= Fm / fn; ag.sat[h] = 1; }
 			float P = F.Dot(v - vt); if (P > Pm) { F *= Pm / P; ag.sat[h] = 1; }
 			hand->AddForce(F); torso->AddForce(-F, sh);   // 작용·반작용(A11)
-			ag.work[h] += std::max(0.0f, F.Dot(v - vt)) * dt;
+			ag.work[h] += std::max(0.0f, F.Dot(v - vt)) * dt; ag.tens[h][0] += F.Length();
 			F.StoreFloat3(reinterpret_cast<Float3 *>(ag.force[h]));
 			// 손목: 명시적 회전 PD 토크(J-10과 같은 이유로 구속 모터 대신), 토크 상한
 			Quat qe = (qt * Quat(cm.q[h][1], cm.q[h][2], cm.q[h][3], cm.q[h][0]).Normalized()) * hand->GetRotation().Conjugated();
@@ -102,23 +102,31 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			float Dr = std::min(2.0f * std::sqrt(prm.Kr * Imin), 0.5f * Imin / dt);   // 명시적 감쇠가 dt에서 안정한 한도
 			Vec3 tau = s * (prm.Kr * ang * ax - Dr * (hand->GetAngularVelocity() - fore->GetAngularVelocity()));
 			float tn = tau.Length(); if (tn > prm.Tmax) tau *= prm.Tmax / tn;
-			hand->AddTorque(tau); fore->AddTorque(-tau);
+			hand->AddTorque(tau); fore->AddTorque(-tau); ag.tens[h][1] += tau.Length();
 		}
 	}
 }
 
-// 촉각 칸 번호(개체마다 96칸): 몸통 0~15(방위 8 × 위아래), 위팔 L·R 16~31, 아래팔 32~47(방위 4 × 위아래), 손 L 48~71, R 72~95(6면 × 2 × 2)
-static int touch_cell(int part, Vec3 p, const BodySpec &s) {
-	if (part == 0 || part <= 4) {
+// 촉각 칸 번호. 거친 칸(I02, 96칸): 몸통 0~15(방위 8 × 위아래), 위팔 L·R 16~31, 아래팔 32~47(방위 4 × 위아래), 손 L 48~71, R 72~95(6면 × 2 × 2).
+// 가는 칸(B 사람 사양, 384칸): 몸통·팔 거친 칸 c는 6칸(c·6 + 방위 반 × 3 + 높이 셋째), 손 거친 칸 c는 2칸(288 + (c − 48)·2 + 첫 면 축 반).
+// 높이 셋째는 그 반쪽(위·아래) 안에서 |z| / (반길이 + 반지름)의 셋째다. 돌려주는 것은 가는 칸이다
+static int touch_cell(int part, Vec3 p, Vec3 nl, const BodySpec &s) {   // nl: 그 몸 바깥쪽 접촉 법선(몸체 좌표). 손 면은 법선으로 고른다(모서리·꼭짓점 점은 면이 모호하다)
+	if (part <= 4) {
 		int sectors = part == 0 ? 8 : 4; float a = std::atan2(p.GetY(), p.GetX()) + JPH_PI;
-		int k = std::min(sectors - 1, int(a / (2 * JPH_PI) * sectors)), up = p.GetZ() > 0;
+		int k2 = std::min(2 * sectors - 1, int(a / (2 * JPH_PI) * 2 * sectors)), up = p.GetZ() > 0;
 		static const int off[5] = {0, 16, 24, 32, 40};
-		return off[part] + k * 2 + up;
+		int third = std::min(2, int(std::fabs(p.GetZ()) / (s.p[0] + s.p[1]) * 3));
+		return (off[part] + (k2 / 2) * 2 + up) * 6 + (k2 % 2) * 3 + third;
 	}
-	float r[3] = {p.GetX() / s.p[0], p.GetY() / s.p[1], p.GetZ() / s.p[2]};
-	int ax = 0; for (int i = 1; i < 3; ++i) if (std::fabs(r[i]) > std::fabs(r[ax])) ax = i;
-	int face = ax * 2 + (r[ax] > 0), u = r[(ax + 1) % 3] > 0, v = r[(ax + 2) % 3] > 0;
-	return (part == 5 ? 48 : 72) + face * 4 + u * 2 + v;
+	float r[3] = {p.GetX() / s.p[0], p.GetY() / s.p[1], p.GetZ() / s.p[2]}, nn[3] = {nl.GetX(), nl.GetY(), nl.GetZ()};
+	int ax = 0; for (int i = 1; i < 3; ++i) if (std::fabs(nn[i]) > std::fabs(nn[ax])) ax = i;
+	float ru = r[(ax + 1) % 3]; int u4 = std::clamp(int((ru + 1) * 2), 0, 3);
+	int face = ax * 2 + (nn[ax] > 0), u = u4 >= 2, v = r[(ax + 2) % 3] > 0;
+	return 288 + ((part == 5 ? 0 : 24) + face * 4 + u * 2 + v) * 2 + (u4 % 2);
+}
+int World::touch_cell_of(uint32 id, float x, float y, float z, float nx, float ny, float nz) const {
+	auto it = parts.find(id); if (it == parts.end()) throw std::invalid_argument("touch_cell: not an agent body");
+	return touch_cell(it->second.part, Vec3(x, y, z), Vec3(nx, ny, nz), bodies.at(id));
 }
 
 void World::hook() {
@@ -158,11 +166,18 @@ void World::hook() {
 		for (int k = 0; k < 3; ++k) { q.p[k] += jn * P[k]; q.n[k] += jn * n[k]; q.vv[k] += jn * vpre[k]; }
 		add_fwork(A, 0.5 * w); add_fwork(B, 0.5 * w);
 		// 촉각
+		// 촉각: 접촉 다양체의 점마다 그 점의 칸에(면 접촉의 가운데 한 점으로 모으면 칸 경계에서 스텝마다 칸이 바뀐다). 접선 힘은 법선 몫으로 나눈다
 		for (BodyID X : {A, B}) {
 			int ag = agent_ix[X.GetIndex()]; if (ag < 0) continue;
-			Vec3 loc = Vec3((X == A ? ba : bb)->GetCenterOfMassTransform().InversedRotationTranslation() * P);
-			int cell = touch_cell(part_ix[X.GetIndex()], loc, bodies[X.GetIndexAndSequenceNumber()]);
-			float *tc = &touch[(size_t(ag) * 96 + cell) * 3]; tc[0] += jn / dt; tc[1] += lt.Length() / dt; tc[2] += jn / dt * temp_ix[(X == A ? B : A).GetIndex()];
+			const Body *bx = X == A ? ba : bb; RMat44 Ti = bx->GetCenterOfMassTransform().InversedRotationTranslation(); float T = temp_ix[(X == A ? B : A).GetIndex()], ltn = lt.Length() / jn;
+			Vec3 nl = bx->GetRotation().Conjugated() * (X == A ? n : -n);   // n은 A → B: A의 바깥쪽
+			{ size_t q = size_t(ag) * 7 + part_ix[X.GetIndex()]; Vec3 vo = X == A ? vpre : -vpre; for (int k = 0; k < 3; ++k) vib_v[q * 3 + k] += vo[k]; ++vib_n[q]; }   // 닿은 것의 스텝 앞 상대 속도(진동: 스텝 뒤 속도는 부딪친 뒤라 다가온 속도가 없다)
+			for (uint i = 0; i < c.mNumPoints; ++i) {
+				float ji = c.mNonPenetrationLambda[i]; if (!(ji > 0)) continue;
+				int cell = touch_cell(part_ix[X.GetIndex()], Vec3(Ti * (T1 * Vec3(c.mPosition1[i]))), nl, bodies[X.GetIndexAndSequenceNumber()]);
+				size_t ci = size_t(ag) * TOUCH_FINE + cell; float *tc = &touch[ci * 4]; tc[0] += ji / dt; tc[1] += ji * ltn / dt; tc[2] += ji / dt * T;
+				vib_cur[ci] += ji / dt;
+			}
 		}
 		// 구름 저항(3.6절): τ = −μ_r N r ω̂_t, 한 스텝에 접선 상대 각속도를 뒤집지 않게 자른다
 		for (int side = 0; side < 2; ++side) {
@@ -180,6 +195,28 @@ void World::hook() {
 			add_fwork(X, double(tau) * wl * dt);
 		}
 	}
+	// 진동(100~250 Hz): 몸 부위(7개)마다 닿은 것들의 상대 속도 평균(닿은 것이 없으면 0)의 2차 차분(2 ms 스텝, 이득 4 sin²(πf·dt): 10 Hz 0.016,
+	// 100 Hz 1.4, 250 Hz 4)의 크기 제곱을 그 부위에서 이번 스텝 힘이 가장 큰 칸(닿은 것이 없으면 마지막 그 칸)에 더한다. 닿을 때·뗄 때의 속도 뜀도 들어간다.
+	// 힘으로 재지 않는 이유: 면 접촉의 점 사이 힘 나눔과 손 전체 힘이 2 ms 풀이기 잡음으로 흔들려(35~50 Hz ±1.5 N, 한 스텝 튐) 가만히 눌러도 진동이 됐다.
+	// 부위마다인 이유: 파치니 소체의 수용장은 손바닥만큼 넓다.
+	// shortcut: 2 ms 스텝이라 250 Hz 위(파치니 소체가 가장 예민한 250~300 Hz의 위쪽)는 없다. 부위 상태는 스냅숏에 없어 복원 뒤 두 스텝은 0에서 시작한다
+	static const int part0[8] = {0, 96, 144, 192, 240, 288, 336, 384};
+	for (size_t ag = 0; ag < agents.size(); ++ag) for (int q = 0; q < 7; ++q) {
+		size_t i = ag * 7 + q;
+		if (!vib_n[i] && vib_p1[i * 3] == 0 && vib_p1[i * 3 + 1] == 0 && vib_p1[i * 3 + 2] == 0 && vib_p2[i * 3] == 0 && vib_p2[i * 3 + 1] == 0 && vib_p2[i * 3 + 2] == 0) continue;   // 닿은 것도 남은 속도도 없다: 진동 0
+		if (vib_n[i]) {                                          // 힘이 가장 큰 칸을 찾고 그 부위 칸을 비운다(닿은 것이 없는 부위의 칸은 이미 0)
+			float *f = &vib_cur[ag * TOUCH_FINE]; float best = 0; int bc = -1;
+			for (int c = part0[q]; c < part0[q + 1]; ++c) { if (f[c] > best) { best = f[c]; bc = c; } f[c] = 0; }
+			if (bc >= 0) vib_cell[i] = bc;
+		}
+		float d2 = 0;
+		for (int k = 0; k < 3; ++k) {
+			float v = vib_n[i] ? vib_v[i * 3 + k] / vib_n[i] : 0.0f, d = v - 2 * vib_p1[i * 3 + k] + vib_p2[i * 3 + k];
+			d2 += d * d; vib_p2[i * 3 + k] = vib_p1[i * 3 + k]; vib_p1[i * 3 + k] = v; vib_v[i * 3 + k] = 0;
+		}
+		vib_n[i] = 0; if (vib_cell[i] >= 0) touch[(ag * TOUCH_FINE + vib_cell[i]) * 4 + 3] += d2;
+	}
+
 	std::sort(step.begin(), step.end(), [](auto &x, auto &y) { return x.first < y.first; });
 	// 접촉 사건 누적: 충격량 > 0인 첫 스텝이 시작, 3스텝 연속으로 없으면 끝
 	size_t W = std::max<size_t>(1, size_t(std::lround(0.010f / dt)));   // 접촉 사건 창 10 ms(충돌 충격량, 소리 크기)

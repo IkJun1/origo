@@ -2,7 +2,7 @@
 import time
 import numpy as np
 from .bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, RENDER_GROUP
-from .scene import RenderScene
+from .scene import RenderScene, quat_mat
 from ..i_interface import body_spec as bs
 
 MERGE_TICKS = 500       # 잠든 물체 편입 주기(모의 1초)
@@ -22,10 +22,14 @@ class Eyes:
     CHECK = 200
     def __init__(self, rs, cams):
         self.rs, self.cams, self.group, self.n = rs, cams, None, 0
+
+    def _make_group(self):
+        """카메라 묶음은 장면을 한 번 그린 뒤(update_render 뒤 첫 read)에 만든다: 장면을 만들자마자 묶으면 묶음 그림도, 그 뒤 하나씩 그린 그림도
+        깨졌다(눈높이에 땅 가장자리 줄만 보임). 세계를 300틱 넘게 돌린 뒤 러너를 띄우면(잠든 물체가 타일로 새로 붙음) 깨지지 않아 시험이 놓쳤다."""
         try:
             import ctypes
             self.cu = ctypes.CDLL('libcuda.so.1'); self.ct = ctypes
-            g = rs.sapien.render.RenderSystemGroup([rs.scene.render_system]); self.group = (g, g.create_camera_group(cams, ['Color']))
+            g = self.rs.sapien.render.RenderSystemGroup([self.rs.scene.render_system]); self.group = (g, g.create_camera_group(self.cams, ['Color']))
         except Exception:
             self.group = None
 
@@ -43,6 +47,7 @@ class Eyes:
     def read(self):
         """scene.update_render() 뒤에 부른다. (카메라 수, h, w, 3) uint8."""
         n = self.n; self.n += 1
+        if n == 0: self._make_group()
         if self.group is not None and n % self.CHECK == 0:
             try:
                 a = self.grouped(); b = self.one_by_one()
@@ -55,12 +60,15 @@ class Eyes:
 
 def main(bus_args, conn, e_every=0):
     import os
-    bus = Bus(*bus_args[:3], name=bus_args[3])
+    bus = Bus(*bus_args)
     pkg = conn.recv()
     import sapien as _sapien
     _sapien.render.set_picture_format('Color', 'r8g8b8a8unorm')           # 8비트 색(A78): B가 받는 영상이 원래 uint8이다
     rs = RenderScene(pkg, bus.n_slots); sapien = rs.sapien
-    cams = [rs.scene.add_camera(f'eye{k}', bus.res, bus.res, bs.CAMERA['fov'], 0.05, 200.0) for k in range(bus.n_cams)]
+    # 카메라 번호 = 개체 × eyes + 눈. 사람 사양(B BD2): 왼·오른 넓은 시야, 왼·오른 오목(눈 사이 6.4 cm, 같은 묶음이라 오목도 넓은 시야 해상도로 그리고 B가 줄인다)
+    fovs, eye_y = (bs.HUMAN['fov'], bs.HUMAN['eye_y']) if bus.eyes > 1 else ((bs.CAMERA['fov'],), (0.0,))
+    add_cams = lambda rs: [rs.scene.add_camera(f'eye{k}_{e}', bus.res, bus.res, fovs[e], 0.05, 200.0) for k in range(bus.n_cams) for e in range(bus.eyes)]
+    cams = add_cams(rs)
     torso = pkg['torso_slots']; eye = np.array([0.0, 0.0, bs.EYE_Z - bs.TORSO['z']])
     eyes = Eyes(rs, cams)
     bus.ctr[RENDER_READY] = 1
@@ -71,7 +79,7 @@ def main(bus_args, conn, e_every=0):
             if rs.apply(m): pass
             else:
                 rs = RenderScene(m[1], bus.n_slots); torso = m[1]['torso_slots']; last = None
-                cams = [rs.scene.add_camera(f'eye{k}', bus.res, bus.res, bs.CAMERA['fov'], 0.05, 200.0) for k in range(bus.n_cams)]; eyes = Eyes(rs, cams)
+                cams = add_cams(rs); eyes = Eyes(rs, cams)
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
         tick = int(bus.ctr[WRITTEN]); G = bus.gaze.copy(); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
@@ -85,10 +93,12 @@ def main(bus_args, conn, e_every=0):
                 m = conn.recv()
                 rs.apply(m)
         last = tick
-        for k, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다
+        for i, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다. 두 눈은 몸통 y로 ±3.2 cm
+            k, e = divmod(i, bus.eyes)
             qt = P[torso[k], 3:7]; g = float(G[k]); qg = np.array([np.cos(g / 2), 0, np.sin(g / 2), 0])       # 고개 숙임: 몸통 y축 둘레(+ 아래)
             q = np.array([qt[0] * qg[0] - qt[2] * qg[2], qt[1] * qg[0] - qt[3] * qg[2], qt[0] * qg[2] + qt[2] * qg[0], qt[3] * qg[0] + qt[1] * qg[2]])   # qt ⊗ qg
-            c.set_local_pose(sapien.Pose(P[torso[k], :3] + eye, q))
+            off = eye + (quat_mat(qt[None].astype(float))[0] @ [0.0, eye_y[e], 0.0] if eye_y[e] else 0.0)
+            c.set_local_pose(sapien.Pose(P[torso[k], :3] + off, q))
         rs.scene.update_render()
         imgs = eyes.read(); sl = bus.img_slot(tick)
         bus.img[sl, :len(cams)] = imgs; bus.img_tick[sl, :len(cams)] = tick

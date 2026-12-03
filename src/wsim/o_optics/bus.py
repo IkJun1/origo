@@ -10,10 +10,13 @@ FRAME_TICKS = 16
 
 
 class Bus:
-    def __init__(self, n_slots, n_cams, res, name=None):
-        self.n_slots, self.n_cams, self.res = n_slots, n_cams, res
-        from ..i_interface.contract import SENSE, CMD
-        sizes = [N_CTR * 8, n_slots * 7 * 4, n_slots * 4, n_slots, IMG_RING * n_cams * res * res * 3, IMG_RING * n_cams * 8, 2 * n_cams * 2 * 160 * 4,   # 소리 블록(작업 순서로 두 칸 고리)
+    def __init__(self, n_slots, n_cams, res, name=None, spec='basic'):
+        """n_cams: 개체 수(이름은 카메라가 개체마다 하나였던 때부터). spec: 감각 사양(B BD2). '사람'이면 개체마다 카메라 넷(eyes), 소리 블록 320샘플(32 kHz)."""
+        self.n_slots, self.n_cams, self.res, self.spec = n_slots, n_cams, res, spec
+        self.eyes, self.block = (4, 320) if spec == 'human' else (1, 160)
+        from ..i_interface.contract import sense_dtype, CMD
+        SENSE = sense_dtype(spec); nc = n_cams * self.eyes
+        sizes = [N_CTR * 8, n_slots * 7 * 4, n_slots * 4, n_slots, IMG_RING * nc * res * res * 3, IMG_RING * nc * 8, 2 * n_cams * 2 * self.block * 4,   # 소리 블록(작업 순서로 두 칸 고리)
                  RING * n_cams * SENSE.itemsize, RING * n_cams * CMD.itemsize, n_cams * 8, n_cams * 4]   # 끝: 개체 고개 숙임                                       # B 감각·명령 고리(A52), 개체별 마지막 명령 번호
         sizes = [-(-z // 8) * 8 for z in sizes]
         self.offs = np.concatenate([[0], np.cumsum(sizes)]).astype(int)
@@ -26,9 +29,9 @@ class Bus:
         self.pose = np.ndarray((n_slots, 7), np.float32, b, o[1])
         self.rev = np.ndarray((n_slots,), np.uint32, b, o[2])
         self.active = np.ndarray((n_slots,), np.uint8, b, o[3])
-        self.img = np.ndarray((IMG_RING, n_cams, res, res, 3), np.uint8, b, o[4])
-        self.img_tick = np.ndarray((IMG_RING, n_cams), np.int64, b, o[5])
-        self.audio = np.ndarray((2, n_cams, 2, 160), np.float32, b, o[6])
+        self.img = np.ndarray((IMG_RING, nc, res, res, 3), np.uint8, b, o[4])          # 카메라 번호 = 개체 × eyes + 눈
+        self.img_tick = np.ndarray((IMG_RING, nc), np.int64, b, o[5])
+        self.audio = np.ndarray((2, n_cams, 2, self.block), np.float32, b, o[6])
         self.sense = np.ndarray((RING, n_cams), SENSE, b, o[7])
         self.cmd = np.ndarray((RING, n_cams), CMD, b, o[8])
         self.cmd_seq = np.ndarray((n_cams,), np.int64, b, o[9])
@@ -40,10 +43,10 @@ class Bus:
 
     def latest(self, k):
         """개체 k의 가장 최근 영상(시험·관찰용)."""
-        return self.img[int(np.argmax(self.img_tick[:, k])), k]
+        c = k * self.eyes; return self.img[int(np.argmax(self.img_tick[:, c])), c]
 
     def args(self):
-        return (self.n_slots, self.n_cams, self.res, self.shm.name)
+        return (self.n_slots, self.n_cams, self.res, self.shm.name, self.spec)
 
     def close(self):
         for a in ('ctr', 'pose', 'rev', 'active', 'img', 'img_tick', 'audio', 'sense', 'cmd', 'cmd_seq', 'gaze'): delattr(self, a)

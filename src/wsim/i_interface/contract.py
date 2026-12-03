@@ -3,18 +3,25 @@ import numpy as np
 from . import body_spec as bs
 
 VERSION = 2                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리)
-SENSE = np.dtype([
+def sense_dtype(spec='basic'):
+    """감각 묶음 꼴. 사람 사양(B BD2)은 두 귀 32 kHz(320샘플), 촉각 가는 칸 384 × (법선 힘 N, 접선 힘 N, 온도 K, 진동 m/s), 손마다 근육 긴장(구동 힘 N, 손목 토크 N·m)을 더한다."""
+    human = spec == 'human'
+    i = [f[0] for f in _SENSE].index('smell')
+    return np.dtype(_SENSE[:i] + [('audio', '<f4', (2, 320 if human else 160))] + _SENSE[i:] + ([('touch_fine', '<f4', (bs.TOUCH_FINE, 4)), ('tension', '<f4', (2, 2))] if human else []))
+
+
+_SENSE = ([
     ('version', '<u2'), ('tick', '<i8'), ('frame_tick', '<i8'),         # 시각 프레임 영상은 공유 메모리 고리(프레임 번호 % 3, 개체 번호)에 있고 여기에는 그 시각만(−1 = 아직 없음)
     ('torso_vel', '<f4', 3), ('posture', '<u1'),                          # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기
     ('shoulder_q', '<f4', (2, 4)), ('elbow', '<f4', 2), ('wrist_q', '<f4', (2, 4)),
     ('hand_pos', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_vel', '<f4', (2, 3)),   # 몸통 기준
     ('grip', '<u1', 2), ('saturated', '<u1', 2), ('grip_force', '<f4', (2, 3)), ('grip_torque', '<f4', (2, 3)),   # 쥐기 반력: 손 기준
     ('touch', '<f4', (bs.TOUCH_CELLS, 3)),                                # 칸마다 법선 압력 Pa, 접선 힘 N, 표면 온도 K
-    ('audio', '<f4', (2, 160)),                                           # 두 귀 16 kHz 10 ms
     ('smell', '<f4', 4), ('smoke', '<f4'), ('oxygen', '<f4'), ('eaten', '<f4', 4), ('taste', '<f4', 4), ('air_temp', '<f4'),
     ('water', '<f4', 2),                                                  # 발밑 수심(m), 수면 높이 − 눈 높이(m, 양수 = 눈이 물속. 마른 땅이면 땅 − 눈)
     ('body', '<f4', 8),                                                   # 몸 안: 배고픔, 목마름(0~1), 체온 K, 졸림(0~1), 피로, 아픔, 의식, 살아 있음(B 생리, 1초마다 바뀐다)
-])
+])                                                                        # touch 다음에 audio: 두 귀 10 ms(기본 16 kHz 160샘플)
+SENSE = sense_dtype()
 CMD = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('torso', '<f4', 3), ('hand_x', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_v', '<f4', (2, 3)),
     ('stiff', '<f4', 2), ('ff', '<f4', (2, 3)), ('grip', '<i1', 2), ('wrap', '<f4', 5), ('eat', '<u1'), ('voice', '<f4', 160),
@@ -162,7 +169,10 @@ def build_senses(world, tick, frame_tick, out=None):
         out['touch'][..., 2] = np.where(t[..., 0] > 1e-6, t[..., 2] / np.maximum(t[..., 0], 1e-12), out['air_temp'][:, None])
     else:
         out['touch'][..., 2] = out['air_temp'][:, None]
-    if world.acoustics.out is not None and world.acoustics.out.shape[0] == n: out['audio'] = world.acoustics.out   # 두 귀 16 kHz 10 ms(A04)
+    if world.acoustics.out is not None and world.acoustics.out.shape == out['audio'].shape: out['audio'] = world.acoustics.out   # 두 귀 10 ms(A04, 사양의 표본화)
+    if 'touch_fine' in out.dtype.names and world.last_touch_fine is not None:      # 사람 사양: 가는 칸(압력은 B가 넓이로 나눈다), 근육 긴장
+        out['touch_fine'] = world.last_touch_fine; out['tension'] = world.last_tension
+        f = out['touch_fine']; f[..., 2] = np.where(f[..., 0] > 1e-6, f[..., 2] / np.maximum(f[..., 0], 1e-12), out['air_temp'][:, None])
     heat = world.heat.bodies
     for k in range(n):                                    # 쥔 물체는 손과 부딪치지 않는다(A27): 손바닥 칸(손 −z 면 4칸)에 그 겉 온도를 준다
         for h in range(2):
@@ -170,4 +180,5 @@ def build_senses(world, tick, frame_tick, out=None):
             b = int(world.core.gripped(k, h))
             if b >= 0 and world.body_obj.get(b) in heat:
                 base = 48 + 24 * h + 4 * 4; out['touch'][k, base:base + 4, 2] = world.heat.T_surface(world.body_obj[b])
+                if 'touch_fine' in out.dtype.names: out['touch_fine'][k, 288 + 2 * (base - 48):288 + 2 * (base - 44), 2] = world.heat.T_surface(world.body_obj[b])
     return out

@@ -62,7 +62,7 @@ class World:
         self.periodic = []           # (주기 틱, 함수(tick)) — 필드 갱신 자리
         self.on_frame = []           # 함수(tick): 시각 경계(16틱)
         self.events = dict(start=[], end=[], release=[], impact=[], pairs=[])
-        self.last_touch = None; self.last_sat = None; self.fwork = {}
+        self.last_touch = None; self.last_sat = None; self.fwork = {}; self.last_touch_fine = None; self.last_tension = None
         self.rng = np.random.default_rng(seed)
         self.inputs = []             # 외부 입력 기록(관찰자 찌르기): (틱, 몸체, 충격량, 점). 재생할 수 있다
         self.pending = []
@@ -694,7 +694,7 @@ class World:
         a = self.agents.pop(k); self.core.remove_agent(k)
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
         self.gaze = np.delete(self.gaze, k); self.posture = np.delete(self.posture, k); self.torso_shape.pop(k); self.physio.remove(k); self.bodywater.remove(k)
-        for f in ('last_touch', 'last_sat'):                                    # 직전 제어 틱의 개체별 배열
+        for f in ('last_touch', 'last_sat', 'last_touch_fine', 'last_tension'):                                    # 직전 제어 틱의 개체별 배열
             v = getattr(self, f, None)
             if v is not None and len(v) > k: setattr(self, f, np.delete(v, k, axis=0))
         self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
@@ -773,7 +773,7 @@ class World:
             self.core.add_impulse(b, J, P); self.inputs.append((self.clock.tick, b, J, P))
         n = PERIODS['control']; k0 = self.clock.tick
         cuts = sorted(set(self.clock.boundaries(n, PERIODS['frame']) + [k0 + n]))
-        touch = None; steps = 0; self.fwork = {}
+        touch = None; tens = None; steps = 0; self.fwork = {}
         for e in self.events.values(): e.clear()
         for cut in cuts:
             m = cut - self.clock.tick
@@ -781,13 +781,15 @@ class World:
             for key in self.events:
                 if len(r[key]): self.events[key].append(r[key])
             for bid, w in r['fwork']: self.fwork[int(bid)] = self.fwork.get(int(bid), 0.0) + w
-            touch = r['touch'] * m if touch is None else touch + r['touch'] * m; steps += m
+            touch = r['touch'] * m if touch is None else touch + r['touch'] * m; tens = r['tension'] * m if tens is None else tens + r['tension'] * m; steps += m
             self.last_sat = r['sat'] if self.last_sat is None or steps == m else np.maximum(self.last_sat, r['sat'])
             if cut % PERIODS['frame'] == 0:
                 for f in self.on_frame: f(cut)
             for period, fn in self.periodic_core + self.periodic:
                 if cut % period == 0: fn(cut)
-        self.last_touch = touch / max(steps, 1)
+        fine = touch / max(steps, 1); fine[..., 3] = np.sqrt(fine[..., 3])    # 진동: 2차 차분 법선 힘의 실효값(N)
+        self.last_touch_fine = fine; self.last_tension = tens / max(steps, 1)
+        self.last_touch = np.add.reduceat(fine[..., :3], bs.FINE_STARTS, axis=1) if len(fine) else np.zeros((0, bs.TOUCH_CELLS, 3), np.float32)
         # 사건 소비(2절 4): 깨짐·절단 → 형상 변경 → 조각 등록
         import time
         t0 = time.perf_counter(); imp = self.events['impact']; prs = self.events['pairs']

@@ -6,14 +6,15 @@ from .acoustics import Renderer
 
 
 def main(bus_args, conn):
-    bus = Bus(*bus_args[:3], name=bus_args[3]); rd = Renderer(bus.n_cams); bus.ctr[SOUND_READY] = 1
+    bus = Bus(*bus_args); mk = lambda: Renderer(bus.n_cams, fs=32000 if bus.spec == 'human' else 16000, shadow=bus.spec == 'human')   # 사람 사양: 32 kHz + 머리 그림자
+    rd = mk(); bus.ctr[SOUND_READY] = 1
     while not bus.ctr[STOP]:
         if not conn.poll(0.001): continue
         m = conn.recv()
         if m[0] == 'job':
             bus.audio[(m[1]['tick'] // 5) % 2] = rd.render(m[1]); bus.ctr[SOUND_DONE] = m[1]['tick']
         elif m[0] == 'replay':
-            rd = Renderer(bus.n_cams)
+            rd = mk()
             for j in m[1]: rd.render(j)
             if m[1]: bus.audio[(m[1][-1]['tick'] // 5) % 2] = rd.out; bus.ctr[SOUND_DONE] = m[1][-1]['tick']
     bus.close()

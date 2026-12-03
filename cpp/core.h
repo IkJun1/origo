@@ -61,6 +61,7 @@ struct Command {   // 제어 틱마다 바뀌는 구동기 명령(몸통 기준 
 	float v[3] = {0, 0, 0};                                 // 몸통 목표 속도 vx vy (몸 기준), 회전 속도
 	float x[2][3] = {}, q[2][4] = {{1, 0, 0, 0}, {1, 0, 0, 0}}, xv[2][3] = {}, stiff[2] = {0, 0}, ff[2][3] = {};
 };
+constexpr int TOUCH_FINE = 384;   // 촉각 가는 칸(개체마다): 몸통·팔 거친 칸 48 × 6 + 손 거친 칸 48 × 2
 struct Agent {
 	uint32 torso, upper[2], fore[2], hand[2]; int base = -1; int grip[2] = {-1, -1};
 	float shoulder[2][3];                                   // 어깨 점(몸통 몸체 좌표)
@@ -68,7 +69,7 @@ struct Agent {
 	         // 쪼그리기(M9): 몸통을 지금 depth만큼 낮췄고 squat까지 squat_rate로 간다
 	float ground0 = 0, zoff = 0, zterr = 0; bool follow = false;   // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth), 마지막 땅 차이(높이장 밖이면 그대로 쓴다)
 	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
-	double work[2] = {0, 0}; uint8 limp = 0; float cap[2] = {1, 1};   // work: 손마다 구동기가 한 양의 기계 일(J, take_work가 비운다, 생리 B BP1). limp: 의식 잃음·죽음(명령을 영으로 본다). cap: 손마다 힘·일률 상한 배율(피로·부상 BM5·BM6)
+	double work[2] = {0, 0}; uint8 limp = 0; float cap[2] = {1, 1}; float tens[2][2] = {};   // tens: 손마다 이번 advance의 Σ 구동 힘 |F|(N), Σ 손목 토크 |τ|(N·m)(근육 긴장, B 사람 사양)   // work: 손마다 구동기가 한 양의 기계 일(J, take_work가 비운다, 생리 B BP1). limp: 의식 잃음·죽음(명령을 영으로 본다). cap: 손마다 힘·일률 상한 배율(피로·부상 BM5·BM6)
 };
 struct BodyPart { int agent = -1, part = -1; };              // part: 0 몸통, 1·2 위팔 L·R, 3·4 아래팔, 5·6 손
 struct PairState {     // 접촉 사건 누적(3.1절)
@@ -136,7 +137,9 @@ struct World {
 	std::vector<std::pair<uint32, std::array<float, 6>>> push_force;   // clear_push까지 스텝마다 거는 힘(힘 3, 점 3): 시험 하중. World.control_tick이 제어 틱 끝에 비운다(한 제어 틱에 advance가 여러 번일 수 있다)
 	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
-	std::vector<float> touch;                                // 개체마다 96칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도) 합
+	std::vector<float> touch;                                // 개체마다 384칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도, 진동 (2차 차분 법선 힘)²) 합(B BD6: 칸 수가 아니라 접촉점 수에 비례)
+	std::vector<float> vib_cur, vib_v, vib_p1, vib_p2; std::vector<int> vib_n, vib_cell;   // vib_cur: 칸마다 이번 스텝 법선 힘. 나머지는 부위(개체 × 7)마다: 이번 스텝 닿은 상대 속도 합(3)·수, 앞·앞앞 스텝 상대 속도(3), 진동을 둘 칸
+	void touch_reset() { size_t m = agents.size() * TOUCH_FINE, q = agents.size() * 7; touch.assign(m * 4, 0.0f); vib_cur.assign(m, 0.0f); vib_v.assign(q * 3, 0.0f); vib_p1.assign(q * 3, 0.0f); vib_p2.assign(q * 3, 0.0f); vib_n.assign(q, 0); vib_cell.assign(q, -1); }
 	std::vector<float> temp_ix;                              // 몸체 인덱스별 표면 온도(K, 열 모듈이 넣는다. 촉각 온도용)
 	std::vector<uint32> fluid_ids; std::vector<std::array<float, 12>> fluid;   // 물에 닿은 몸체: 수면 점 3, 법선 3, 물 속도 3, 밀도, 선형·회전 항력 계수(물 모듈이 40 ms마다 넣는다)
 	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
@@ -166,6 +169,7 @@ struct World {
 	void remove_constraint(int h);
 	// 개체
 	int add_agent(const Agent &a);
+	int touch_cell_of(uint32 id, float x, float y, float z, float nx, float ny, float nz) const;   // 개체 몸체 좌표의 점 → 가는 촉각 칸(시험)
 	void remove_last_agent();
 	void remove_agent(int k);
 	void reshape(uint32 id, int kind, const std::vector<float> &p);

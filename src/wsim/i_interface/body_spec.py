@@ -21,7 +21,11 @@ def torso_capsule(depth):
     if bottom <= -top: return [T['half_len'], T['radius']]
     return [(top - bottom) / 2 - T['radius'], T['radius'], (top + bottom) / 2]
 CAMERA = dict(res=128, fov=1.2, period_ticks=16)
+HUMAN = dict(res=256, eye_gap=0.064, fov=(2.0, 2.0, 0.3, 0.3), eye_y=(0.032, -0.032, 0.032, -0.032), fs=32000)   # 사람 사양(B BD2): 카메라 넷 = 왼·오른 넓은 시야, 왼·오른 오목(오목은 B가 128²로 줄인다), 두 귀 32 kHz
 TOUCH_CELLS = 96
+TOUCH_FINE = 384                                                    # 가는 칸(B 사람 사양, 코어가 늘 계산한다): 몸통·팔 거친 칸 48 × 6 + 손 48 × 2
+FINE_STARTS = [6 * c for c in range(48)] + [288 + 2 * c for c in range(48)]   # 거친 칸 c의 첫 가는 칸(np.add.reduceat으로 묶는다)
+FINE_TO_COARSE = [c for c in range(48) for _ in range(6)] + [48 + c for c in range(48) for _ in range(2)]
 DELAY_TICKS = 20                                                   # 감각 → 명령 고정 지연 40 ms
 
 

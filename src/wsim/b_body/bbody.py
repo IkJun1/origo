@@ -15,15 +15,19 @@ from ..i_interface import contract as A, body_spec as bs
 
 SPECS = dict(basic=dict(img=3, touch_rel=0.07, temp=0.5, pos=0.002, vel=0.01, quat=0.005))
 SPECS['low'] = {k: 2 * v for k, v in SPECS['basic'].items()}          # 낮음: 잡음 2배(B_REQUIREMENTS 3절)
+SPECS['human'] = SPECS['basic']                                          # 사람: 잡음은 기본과 같다
 FS, WIN = 16000, 400
 _fr = np.fft.rfftfreq(WIN, 1 / FS); EDGES = np.searchsorted(_fr, np.geomspace(100, 7000, CC.BANDS + 1)); HANN = np.hanning(WIN).astype(np.float32)
+EAR = dict(basic=(WIN, EDGES, HANN), human=(2 * WIN, np.searchsorted(np.fft.rfftfreq(2 * WIN, 1 / 32000), CC.EDGES_HUMAN), np.hanning(2 * WIN).astype(np.float32)))   # 창 25 ms
+AREAS_FINE = A.AREAS[bs.FINE_TO_COARSE] / np.where(np.arange(bs.TOUCH_FINE) < 288, 6, 2)
 SEED_KEY = dict(vision=1, touch=2, proprio=3)
 
 
 class BBody:
     def __init__(self, n, seed=0, spec='basic', motor_noise=True):
         CC.obs_dtype(spec); self.n, self.seed, self.p, self.spec = n, int(seed), SPECS[spec], spec; self._low_img = None; self.l2 = L2(n, seed, motor_noise); self.voice = Voice(n, seed)
-        self.buf = np.zeros((n, 2, WIN), np.float32); self.rejected = np.zeros(n, np.uint8)
+        self.human = spec == 'human'; self.win, self.edges, self.hann = EAR['human' if self.human else 'basic']
+        self.buf = np.zeros((n, 2, self.win), np.float32); self.rejected = np.zeros(n, np.uint8)
         self._img_ft = None; self._img = None
 
     def rng(self, kind, count):
@@ -31,8 +35,9 @@ class BBody:
 
     # ---- 감각 ----
     def sense(self, S, img=None):
-        """S: A 감각 묶음 (n,) contract.SENSE. img: 그 묶음 frame_tick의 영상 (n, res, res, 3) uint8 또는 None. 반환: (n,) OBS."""
-        n, p = self.n, self.p; O = np.zeros(n, CC.OBS); tick = int(S['tick'][0])
+        """S: A 감각 묶음 (n,) contract.sense_dtype(사양). img: 그 묶음 frame_tick의 영상 (n, res, res, 3)(사람 사양은 (n, 4, 256, 256, 3)) uint8 또는 None.
+        반환: (n,) 사양의 관측."""
+        n, p = self.n, self.p; O = np.zeros(n, CC.OBS_HUMAN if self.human else CC.OBS); tick = int(S['tick'][0])
         O['version'] = CC.VERSION; O['tick'] = S['tick']; O['rejected'] = self.rejected
         alive = S['body'][:, 7] > 0.5; awake = S['body'][:, 6] > 0.5
         ft = int(S['frame_tick'][0])
@@ -40,12 +45,24 @@ class BBody:
             if ft != self._img_ft:                                            # 잡음은 프레임마다 한 번(같은 프레임은 같은 영상)
                 g = self.rng('vision', ft)
                 self._img = np.clip(img.astype(np.int16) + g.integers(-p['img'], p['img'] + 1, img.shape, dtype=np.int16), 0, 255).astype(np.uint8); self._img_ft = ft
-            O['vision'] = np.where(awake[:, None, None, None], self._img, 0)
-        self.buf[:, :, :-160] = self.buf[:, :, 160:]; self.buf[:, :, -160:] = S['audio']
-        P = np.abs(np.fft.rfft(self.buf * HANN, axis=2)) ** 2 * (2.0 / (WIN * WIN)); cs = np.cumsum(P, axis=2)
-        O['hearing'] = cs[:, :, EDGES[1:]] - cs[:, :, EDGES[:-1]]
-        g = self.rng('touch', tick); T = S['touch'].astype(np.float32).copy()
-        T[..., :2] = np.maximum(0.0, T[..., :2] * (1 + p['touch_rel'] * g.standard_normal(T[..., :2].shape, np.float32)))
+                if self.human:                                                # 오목 두 눈: 2×2 평균으로 128²(프레임마다 한 번)
+                    v = self._img[:, 2:].astype(np.uint16); self._fov = ((v[:, :, 0::2, 0::2] + v[:, :, 1::2, 0::2] + v[:, :, 0::2, 1::2] + v[:, :, 1::2, 1::2]) // 4).astype(np.uint8)
+            if self.human: O['vision'] = self._img[:, :2]; O['fovea'] = self._fov   # 넓은 시야 두 눈, 오목 두 눈
+            else: O['vision'] = self._img
+            if not awake.all():                                               # 자거나 죽으면 눈 감음
+                O['vision'][~awake] = 0
+                if self.human: O['fovea'][~awake] = 0
+        b = S['audio'].shape[2]; self.buf[:, :, :-b] = self.buf[:, :, b:]; self.buf[:, :, -b:] = S['audio']
+        P = np.abs(np.fft.rfft(self.buf * self.hann, axis=2)) ** 2 * (2.0 / (self.win * self.win)); cs = np.cumsum(P, axis=2)
+        O['hearing'] = cs[:, :, self.edges[1:]] - cs[:, :, self.edges[:-1]]
+        g = self.rng('touch', tick)
+        if self.human:                                                        # 가는 칸: 힘 → 압력, 진동도 상대 잡음
+            T = S['touch_fine'].astype(np.float32).copy(); T[..., 0] /= AREAS_FINE
+            for c in (0, 1, 3): T[..., c] = np.maximum(0.0, T[..., c] * (1 + p['touch_rel'] * g.standard_normal(T[..., c].shape, np.float32)))
+            O['tension'] = np.maximum(0.0, S['tension'] * (1 + p['touch_rel'] * g.standard_normal(S['tension'].shape, np.float32)))
+        else:
+            T = S['touch'].astype(np.float32).copy()
+            T[..., :2] = np.maximum(0.0, T[..., :2] * (1 + p['touch_rel'] * g.standard_normal(T[..., :2].shape, np.float32)))
         T[..., 2] += p['temp'] * g.standard_normal(T[..., 2].shape, np.float32); O['touch'] = T
         g = self.rng('proprio', tick); cols = []
         for name, m in CC.PROPRIO:
@@ -61,7 +78,7 @@ class BBody:
         O['air'][:, 0] = S['air_temp']; O['air'][:, 1] = S['smoke']; O['air'][:, 2] = S['oxygen']; O['mouth'] = S['eaten'][:, :2]
         dead = ~alive
         if dead.any():                                                        # 죽은 개체: 살아 있음 0만 남긴다(C 연결 끊김)
-            t = O['tick'][dead].copy(); O[dead] = np.zeros((), CC.OBS); O['version'][dead] = CC.VERSION; O['tick'][dead] = t
+            t = O['tick'][dead].copy(); O[dead] = np.zeros((), O.dtype); O['version'][dead] = CC.VERSION; O['tick'][dead] = t
         return self._low(O, ft) if self.spec == 'low' else O
 
     def _low(self, O, ft):

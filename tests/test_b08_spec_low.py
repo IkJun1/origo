@@ -1,5 +1,5 @@
 """감각 사양 '낮음'(B_REQUIREMENTS BD2·3절). 기준은 돌리기 전에 적었다:
-- 계약: 낮음 관측 필드(시각 64², 청각 한 귀, 촉각 24칸, 냄새·맛 없음)에 정답 이름이 없다. '사람' 사양은 아직 없다고 분명히 거부한다.
+- 계약: 낮음 관측 필드(시각 64², 청각 한 귀, 촉각 24칸, 냄새·맛 없음)에 정답 이름이 없다.
 - 변환: 시각 = 원본 영상의 2×2 평균(잡음 ±6 + 내림 1 안)이고 두 프레임에 한 번만 바뀐다(15.6 Hz). 청각 = 두 귀 평균의 4 kHz 밑 대역. 촉각 = 손 면마다 두 칸의 압력 평균.
 - 잡음: 고유 감각 잡음 표준편차가 기본의 2배 ±20%.
 - 세계는 사양과 무관하다(BD3): 같은 시드·같은 행동이면 기본과 낮음의 몸 안 신호·고유 감각 원값이 같다(잡음 전 값: 몸 안 신호는 잡음이 없다). Env(spec='low')가 20스텝 돈다."""
@@ -16,7 +16,6 @@ def test_low_contract():
     assert CC.OBS_LOW.names == ('version', 'tick', 'rejected', 'vision', 'hearing', 'touch', 'proprio', 'body', 'air', 'mouth')
     for n in CC.OBS_LOW.names: assert not any(f in n for f in CC.FORBIDDEN), n
     assert CC.OBS_LOW['vision'].shape == (64, 64, 3) and CC.OBS_LOW['hearing'].shape == (1, CC.BANDS_LOW) and CC.OBS_LOW['touch'].shape == (24, 1)
-    with pytest.raises(ValueError): CC.obs_dtype('human')
 
 
 def senses():

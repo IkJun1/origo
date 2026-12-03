@@ -29,9 +29,24 @@ OBS_LOW = np.dtype([
 ])
 
 
+# 사양 '사람'(B_REQUIREMENTS 3절): 두 눈(6.4 cm) 넓은 시야 256²(2.0 rad) + 가운데 오목 128²(0.3 rad), 두 귀 32 kHz(기본 대역 간격으로 14.7 kHz까지 47대역),
+# 촉각 384칸 × 압력·미끄러짐·온도·진동, 근육 긴장. 냄새·맛은 기본과 같다(shortcut: 8 + 6 통로는 A에 냄새 화학이 없어 못 만든다)
+BANDS_HUMAN = 47
+EDGES_HUMAN = 100 * 70 ** (np.arange(BANDS_HUMAN + 1) / BANDS)              # 기본 40대역(100 Hz~7 kHz 로그)의 가장자리를 그대로 이어 간다
+OBS_HUMAN = np.dtype([
+    ('version', '<u2'), ('tick', '<i8'), ('rejected', '<u1'),
+    ('vision', '<u1', (2, bs.HUMAN['res'], bs.HUMAN['res'], 3)),             # 왼·오른 넓은 시야
+    ('fovea', '<u1', (2, bs.HUMAN['res'] // 2, bs.HUMAN['res'] // 2, 3)),    # 왼·오른 가운데 오목
+    ('hearing', '<f4', (2, BANDS_HUMAN)),
+    ('touch', '<f4', (bs.TOUCH_FINE, 4)),                                     # 칸마다 압력 Pa, 미끄러짐 N, 온도 K, 진동(닿은 상대 속도 2차 차분 실효값, m/s, 100~250 Hz)
+    ('proprio', '<f4', N_PROPRIO),
+    ('tension', '<f4', (2, 2)),                                               # 손마다 근육 긴장: 구동 힘 N, 손목 토크 N·m
+    ('body', '<f4', 8), ('chem', '<f4', 8), ('air', '<f4', 3), ('mouth', '<f4', 2),
+])
+
+
 def obs_dtype(spec='basic'):
-    if spec == 'human': raise ValueError("spec 'human' needs A changes (two eyes + fovea, 32 kHz ears, 384 touch cells): not built yet")
-    return {'basic': OBS, 'low': OBS_LOW}[spec]
+    return {'basic': OBS, 'low': OBS_LOW, 'human': OBS_HUMAN}[spec]
 
 
 L2_NONE, L2_MAX = 0, 4

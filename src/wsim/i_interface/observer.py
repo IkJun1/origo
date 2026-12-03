@@ -129,7 +129,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
     """script: 시험용 키 입력 열[(프레임, 키)]. 창 없이도 같은 명령 길을 탄다. shot: (프레임, png 경로) 화면 저장.
     cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다)."""
     import sapien
-    bus = Bus(*bus_args[:3], name=bus_args[3])
+    bus = Bus(*bus_args)
     pkg = conn.recv(); rs = RenderScene(pkg, bus.n_slots); torso = pkg['torso_slots']
     viewer = cam = None
     if mode == 'window':

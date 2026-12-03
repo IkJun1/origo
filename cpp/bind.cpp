@@ -43,9 +43,12 @@ struct PyWorld {
 		py::dict d; d["start"] = rows(w->ev_start, 11); d["end"] = rows(w->ev_end, 15); d["release"] = rows(w->ev_release, 5); d["impact"] = rows(w->ev_impact, 30); d["pairs"] = rows(w->ev_pairs, 18);
 		std::vector<uint32> fi = w->fwork_ids; std::sort(fi.begin(), fi.end());
 		std::vector<double> fw; for (uint32 id : fi) fw.insert(fw.end(), {double(id), w->fwork[BodyID(id).GetIndex()]}); d["fwork"] = rows(fw, 2);
-		py::array_t<float> t({py::ssize_t(w->agents.size()), py::ssize_t(96), py::ssize_t(3)}); float *tp = t.mutable_data();
-		for (size_t i = 0; i < w->touch.size(); ++i) tp[i] = n > 0 ? w->touch[i] / n : 0.0f;   // 제어 틱 평균 힘(셋째: 힘 × 닿은 표면 온도)
+		py::array_t<float> t({py::ssize_t(w->agents.size()), py::ssize_t(TOUCH_FINE), py::ssize_t(4)}); float *tp = t.mutable_data();
+		for (size_t i = 0; i < w->touch.size(); ++i) tp[i] = n > 0 ? w->touch[i] / n : 0.0f;   // 가는 칸의 스텝 평균(셋째: 힘 × 닿은 표면 온도, 넷째: 진동 제곱 평균)
 		d["touch"] = t;
+		py::array_t<float> te({py::ssize_t(w->agents.size()), py::ssize_t(2), py::ssize_t(2)}); float *tep = te.mutable_data();
+		for (size_t k = 0; k < w->agents.size(); ++k) for (int h = 0; h < 2; ++h) for (int j = 0; j < 2; ++j) tep[k * 4 + h * 2 + j] = n > 0 ? w->agents[k].tens[h][j] / n : 0.0f;
+		d["tension"] = te;
 		py::array_t<uint8> s({py::ssize_t(w->agents.size()), py::ssize_t(2)}); for (size_t k = 0; k < w->agents.size(); ++k) for (int h = 0; h < 2; ++h) s.mutable_data()[k * 2 + h] = w->agents[k].sat[h];
 		d["sat"] = s; return d;
 	}
@@ -210,6 +213,7 @@ PYBIND11_MODULE(_core, m) {
 			for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) o.mutable_data()[r * 3 + c] = I(r, c);
 			Vec3 com = b->GetShape()->GetCenterOfMass();
 			return py::make_tuple(1.0 / mp->GetInverseMass(), o, std::vector<float>{com.GetX(), com.GetY(), com.GetZ()}); })
+		.def("touch_cell", [](PyWorld &s, uint32 id, float x, float y, float z, float nx, float ny, float nz) { return s.w->touch_cell_of(id, x, y, z, nx, ny, nz); })
 		.def("hand_forces", [](PyWorld &s) { py::array_t<float> o({py::ssize_t(s.w->agents.size()), py::ssize_t(2), py::ssize_t(3)}); for (size_t k = 0; k < s.w->agents.size(); ++k) std::copy(&s.w->agents[k].force[0][0], &s.w->agents[k].force[0][0] + 6, o.mutable_data() + k * 6); return o; })
 		.def("set_rev", [](PyWorld &s, uint32 id, uint32 rev) { s.w->bodies.at(id).rev = rev; })   // 얼렸다가 되살린 몸체가 같은 revision을 갖게
 		.def("set_group", [](PyWorld &s, uint32 id, int g, int sub) { s.w->set_group(id, g, sub); }, py::arg("id"), py::arg("g"), py::arg("sub") = 0)

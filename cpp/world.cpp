@@ -223,7 +223,7 @@ int World::add_agent(const Agent &a) {
 	agents.push_back(a); int k = int(agents.size()) - 1;
 	uint32 ids[7] = {a.torso, a.upper[0], a.upper[1], a.fore[0], a.fore[1], a.hand[0], a.hand[1]};
 	for (int i = 0; i < 7; ++i) { parts[ids[i]] = {k, i}; agent_ix[BodyID(ids[i]).GetIndex()] = k; part_ix[BodyID(ids[i]).GetIndex()] = i; }
-	touch.assign(agents.size() * 96 * 3, 0.0f);
+	touch_reset();
 	return k;
 }
 
@@ -242,7 +242,7 @@ void World::remove_agent(int k) {
 	for (uint32 id : ids) { parts.erase(id); remove_body(id); }
 	for (auto &pp : parts) if (pp.second.agent > k) { --pp.second.agent; agent_ix[BodyID(pp.first).GetIndex()] = pp.second.agent; }
 	for (auto &c : cons) if (c.alive && c.agent > k) --c.agent;
-	touch.assign(agents.size() * 96 * 3, 0.0f);
+	touch_reset();
 }
 
 // 쪼그리기(M9): 몸통 구속의 z 이동을 −depth에 고정한다(서기 0)

@@ -9,7 +9,7 @@ from .bbody import BBody, act_from_rows
 def main(bus_args, seed=0, spec='basic', cring_args=None, policy=None, wait_image=True):
     from ..o_optics.bus import Bus, STOP, SENSE_SEQ, RING
     from .ring import CRing, OBS_SEQ, ACT_SEQ, STOP as C_STOP
-    bus = Bus(*bus_args[:3], name=bus_args[3]); n = bus.n_cams
+    bus = Bus(*bus_args); n = bus.n_cams
     cr = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]) if cring_args else None
     b = BBody(n, seed, spec); seq = 0
     stop = lambda: bus.ctr[STOP] or (cr is not None and cr.ctr[C_STOP])
@@ -20,6 +20,7 @@ def main(bus_args, seed=0, spec='basic', cring_args=None, policy=None, wait_imag
             sl = bus.img_slot(ft)
             while wait_image and (bus.img_tick[sl] != ft).any() and not stop(): time.sleep(0)
             img = bus.img[sl].copy()
+            if bus.eyes > 1: img = img.reshape(n, bus.eyes, *img.shape[1:])
         O = b.sense(S, img)
         if cr is not None:
             cr.obs[seq % RING] = O; cr.ctr[OBS_SEQ] = seq

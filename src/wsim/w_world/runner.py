@@ -55,7 +55,8 @@ class Runner:
         self.w = world; self.t = Timers(); self.ctx = mp.get_context('spawn'); self.procs = []
         world.acoustics.remote = sound; world.acoustics.last_job = None; self.sent = []   # 앞서(장면 만들기) 그린 작업은 소리 프로세스에 없다
         n = len(world.agents)
-        self.bus = Bus(MAX_SLOTS, n, bs.CAMERA['res'])          # 칸 = Jolt 몸체 인덱스
+        spec = (b_body or {}).get('spec', 'basic')
+        self.bus = Bus(MAX_SLOTS, n, bs.HUMAN['res'] if spec == 'human' else bs.CAMERA['res'], spec=spec)          # 칸 = Jolt 몸체 인덱스
         self.ids = np.array(world.core.ids(), np.uint32)
         self.render = render; self.sound = sound; self.b_procs = b_procs; self.observer = observer
         self.fake = fake or {}
@@ -64,7 +65,7 @@ class Runner:
         world.on_frame.append(self._frame)
         self.prev = np.zeros(0, np.uint32); self.first_frame = True; self.gone = set()   # gone: 앞 프레임 뒤 지운 칸(막 잠든 몸체 목록에서 뺀다)
         self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
-        self.S = np.zeros(n, contract.SENSE)
+        self.S = np.zeros(n, self.bus.sense.dtype)
         self.slots = list(range(n)); self.dead_eye = {}; self.n_corpse = len(getattr(world, 'corpses', []))   # slots: 개체 번호 → 버스 칸(죽으면 칸이 빠진다)
         self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
@@ -227,7 +228,7 @@ class Runner:
         if self.b_procs:
             if n == len(self.S): self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
             else:                                                 # 죽은 칸: 살아 있음 0인 빈 묶음(B가 C 연결을 끊는다, BP6)
-                S = np.zeros(len(self.S), contract.SENSE); S['version'] = contract.VERSION; S['tick'] = k; S['frame_tick'] = self.prev_frame
+                S = np.zeros(len(self.S), self.S.dtype); S['version'] = contract.VERSION; S['tick'] = k; S['frame_tick'] = self.prev_frame
                 if n: S[self.slots] = contract.build_senses(w, k, self.prev_frame)
                 self.bus.sense[self.seq % RING] = S
             self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
