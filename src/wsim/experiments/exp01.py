@@ -78,8 +78,10 @@ def usable(w, obj, margin=0.04, clear_r=0.08):
     return abs(thin[2]) > 0.8 and inside and clear and choose_edge(w, obj) is not None
 
 
-def knap_until_flake(sc, rec, tries=10, speed=5.0):
-    """쓸 만한 조각(D9 이상)이 나올 때까지 모서리 안쪽 여러 곳을 친다(사람도 여러 번 떼고 좋은 조각을 고른다). rec['flake']."""
+def knap_until_flake(sc, rec, tries=10, speed=4.0):
+    """쓸 만한 조각(D9 이상)이 나올 때까지 모서리 안쪽 여러 곳을 친다(사람도 여러 번 떼고 좋은 조각을 고른다). rec['flake'].
+    speed 4 m/s(A122): 팔이 헛돌지 않게 된 뒤 5 m/s 명령은 실제 5.3 m/s로 맞아 쥐기 토크 상한(15 N·m)을 넘어 망치를 놓쳤다. 예전 팔은 5 m/s 명령에 3.6~4.2 m/s였다.
+    3.5·4·4.5 m/s 모두 1~2번에 조각이 나고 놓치지 않는다"""
     w = sc['world']; rec['flake'] = None; made = []
     for i in range(tries):
         yield from knap(sc, rec, speed=speed, inset=0.006 + 0.003 * (i % 4), along=0.015 * ((i // 4) % 3 - 1))

@@ -114,7 +114,33 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			float Dr = std::min(2.0f * std::sqrt(prm.Kr * Imin), 0.5f * Imin / dt);   // 명시적 감쇠가 dt에서 안정한 한도
 			Vec3 tau = s * (prm.Kr * ang * ax - Dr * (hand->GetAngularVelocity() - fore->GetAngularVelocity()));
 			float tn = tau.Length(); if (tn > prm.Tmax) tau *= prm.Tmax / tn;
-			hand->AddTorque(tau); fore->AddTorque(-tau); ag.tens[h][1] += tau.Length();
+			hand->AddTorque(tau); torso->AddTorque(-tau); ag.tens[h][1] += tau.Length();   // 반작용은 몸통에(A122, 손 힘과 같이 A11): 아래팔에 걸면 곧은 팔이 그 축으로 팽이처럼 돌았다(30 N·m에 19 rad/s)
+			// 위팔 비틀림(A122): 어깨–손목 선 둘레로 팔이 도는 것은 손 자리를 바꾸지 않는 자유도다. 사람은 근긴장으로 팔꿈치를 몸통 아래·뒤로 두고
+			// 그 돌림을 늦춘다. 없으면 몸통이 돌 때 팔이 팽이처럼 계속 돌았다. 명시적 토크(K·φ − D·ω)는 구속과 엮여 팔을 오히려 돌려(누르는 손 떨림)
+			// 속도 수준으로 건다: 위팔·아래팔을 그 선 둘레 강체 회전으로만 바꿔(손을 밀지 않는다) 목표 돌림 속도(rate·φ)로 당기고, 든 토크를 상한으로 자르고 몸통에 반작용을 준다.
+			// 늘어짐(limp)이면 목표를 0으로(멈추게만) 한다
+			RVec3 wr = hand->GetCenterOfMassPosition() - hand->GetRotation() * V(prm.palm);   // 손목 = 손바닥(−z 면) 반대쪽 끝
+			Vec3 u = Vec3(wr - sh).NormalizedOr(Vec3::sAxisZ());
+			Vec3 e = Vec3(upper->GetCenterOfMassPosition() - sh); e -= u * e.Dot(u);
+			Vec3 n = qt * Vec3(-1, 0, -1); n -= u * n.Dot(u);
+			float target = 0;
+			if (!ag.limp && e.Length() > 1e-4f && n.Length() > 1e-3f) {
+				Vec3 en = e.Normalized(), nn = n.Normalized();
+				target = prm.swivel_rate * std::min(1.0f, e.Length() / 0.02f) * std::atan2(u.Dot(en.Cross(nn)), en.Dot(nn));   // 곧은 팔(팔꿈치가 선 위)에서는 방향이 없어 0으로 줄인다
+			}
+			float Isw = 0;
+			for (Body *l : {upper, fore}) { Vec3 r = Vec3(l->GetCenterOfMassPosition() - sh); r -= u * r.Dot(u); Isw += u.Dot(l->GetInverseInertia().Inversed3x3() * u) + r.LengthSq() / l->GetMotionProperties()->GetInverseMass(); }
+			// 돌림 속도 = 팔꿈치(위팔 중심)가 그 선 둘레로 도는 빠르기(몸통 기준). ω_위팔·u로 재면 손을 옮기는 팔 움직임(위팔이 다른 축으로 도는 몫)까지 세어 막았다(공이 점토를 못 눌렀다).
+			// 곧은 팔(팔꿈치가 선 위)에서는 그 빠르기가 정의되지 않아 위팔 축 둘레 돌림으로 바꿔 간다
+			float el = e.Length(), f = std::min(1.0f, el / 0.02f), sr = (upper->GetAngularVelocity() - torso->GetAngularVelocity()).Dot(u);
+			if (f > 0) {
+				Vec3 rel = upper->GetLinearVelocity() - (vt + torso->GetAngularVelocity().Cross(Vec3(sh - T.GetTranslation())));
+				sr = f * (rel.Dot(u.Cross(e / el)) / el - torso->GetAngularVelocity().Dot(u)) + (1 - f) * sr;
+			}
+			float dw = target - sr;
+			dw = std::clamp(0.5f * dw, -prm.swivel_T * dt / Isw, prm.swivel_T * dt / Isw);   // 한 스텝에 절반만 당긴다(넘어가지 않는다)
+			for (Body *l : {upper, fore}) { l->SetAngularVelocity(l->GetAngularVelocity() + dw * u); l->SetLinearVelocity(l->GetLinearVelocity() + dw * u.Cross(Vec3(l->GetCenterOfMassPosition() - sh))); }
+			torso->AddAngularImpulse(-dw * Isw * u);
 		}
 	}
 }
@@ -269,9 +295,27 @@ void World::hook() {
 		float span = float(W) * dt;
 		// λ는 물체에 건 충격량이다. 손바닥은 손 −z 면: 물체를 손 쪽(+z)으로 당기는 몫이 당김, 반대가 손바닥으로 미는 압축(뼈가 받친다, 상한 없음).
 		// 상한은 당김과, 압축에 비례해 커지는 마찰(μ·압축)을 뺀 전단에만 건다
-		Vec3 z = ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(agents[k].hand[h]))->GetRotation() * Vec3::sAxisZ();
-		float fn = sp.Dot(z) / span, shear = (sp - sp.Dot(z) * z).Length() / span;
-		bool over = std::max(fn, 0.0f) > c.fmax || shear > c.fmax + prm.grip_mu * std::max(-fn, 0.0f) || sr.Length() / span > c.tmax;
+		const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
+		Quat hq = L.TryGetBody(BodyID(agents[k].hand[h]))->GetRotation(); Vec3 z = hq * Vec3::sAxisZ();
+		// 토크는 손바닥 점 기준(A123): λ는 구속점(손 질량 중심, 손바닥 8 cm 위)에 걸린다. 그 점 기준이면 손바닥에 붙은 물체를 옆으로 미는 힘이 꺾는 토크로 잘못 셌다
+		Vec3 F = sp / span, Tq = sr / span - (hq * V(prm.palm)).Cross(F);
+		float fn = F.Dot(z), comp = std::max(-fn, 0.0f), fric = prm.grip_mu * comp;
+		bool over = fn > c.fmax || (F - fn * z).Length() > c.fmax + fric || Tq.Length() > c.tmax;
+		// 길쭉한 물체(자루·막대)는 손가락이 감싼다(A123): 떼는 쪽·가로로 밀기는 감싼 손이 버티고(grip_break), 축 방향 미끄럼과 축 둘레 비틀기는 마찰만 버틴다(grip_fric, 반지름 r).
+		// 길쭉함은 쥔 몸체의 관성 주축: 가장 작은 관성이 가운데의 grip_long 밑, 그 축을 손바닥 면에 투영한 것이 자루 축
+		const BodySpec &os = bodies.at(c.b); MassProperties mp; mp.mMass = os.mass;
+		for (int r = 0; r < 3; ++r) for (int q = 0; q < 3; ++q) mp.mInertia(r, q) = os.inertia[r * 3 + q];
+		Mat44 Rp; Vec3 Id;
+		if (os.mass > 0 && mp.DecomposePrincipalMomentsOfInertia(Rp, Id)) {
+			int lo = 0; for (int i = 1; i < 3; ++i) if (Id[i] < Id[lo]) lo = i;
+			float mid = std::min(Id[(lo + 1) % 3], Id[(lo + 2) % 3]);
+			Vec3 a = L.TryGetBody(BodyID(c.b))->GetRotation() * Rp.GetColumn3(lo); a -= z * a.Dot(z);
+			if (Id[lo] <= prm.grip_long * mid && a.Length() > 0.5f) {
+				a = a.Normalized(); float ax = F.Dot(a), tw = Tq.Dot(a), r = std::sqrt(2 * Id[lo] / os.mass);
+				over = fn > prm.grip_break || (F - fn * z - ax * a).Length() > prm.grip_break + fric || std::abs(ax) > prm.grip_fric + fric
+					|| std::abs(tw) > (prm.grip_fric + fric) * r || (Tq - tw * a).Length() > c.tmax;
+			}
+		}
 		if (over) release(int(k), h, 1);
 	}
 	// 묶음(감기 결합, 3.7절): 같은 창 평균의 힘·토크가 상한을 넘으면 그 묶음의 구속을 모두 푼다

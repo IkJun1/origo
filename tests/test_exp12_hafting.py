@@ -21,6 +21,8 @@ def test_exp12_resin_haft_cut_and_overload():
     assert all(abs(F / (1e6 * cap) - 1) <= 1e-9 for F in rec['joint_F']), (rec['joint_F'], cap)
     assert rec['joined_before_cut'] and rec['joined_after_cut'] and rec['held_after_cut'] and rec['cut_s'] is not None, rec
     assert rec['overload_released'] and rec['separation'] > 0.01, rec
+    # 날이 돌을 밀어 풀렸다(A123 전의 거짓 통과: 돌이 어깨에서 0.73 m라 손이 닿지 못해 날이 돌에 닿지 않은 채 톱 자국에 끌려 풀렸다). 손은 자루 끝을 받쳐 쥔 채다
+    assert rec['butt_gripped'] and abs(rec['edge_gap']) < 0.01, rec
     w.ledger.check_closed(); w.water.check(); w.air.check()
 
 

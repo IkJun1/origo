@@ -80,7 +80,7 @@ struct PairState {     // 접촉 사건 누적(3.1절)
 	double adv_jn = 0, adv_work = 0, adv_slip = 0, adv_p[3] = {0, 0, 0}, adv_n[3] = {0, 0, 0}, adv_S[6] = {}; int adv_steps = 0;   // adv_S: Σ v_t v_tᵀ dt(미끄럼 축)   // 이번 advance 요약(절단·열 입력)
 };
 struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
-	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f, hold_k = 5.0f;   // hold_k: 선 자리 되돌리는 속도 이득(1/s, 0이면 속도만 0, A112)
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f, hold_k = 5.0f, swivel_rate = 2.0f, swivel_T = 10.0f, grip_break = 600, grip_fric = 200, grip_long = 0.35f;   // 길쭉한 물체 쥐기(A123): 감싼 손이 버티는 힘(N), 축 방향 마찰 한계(N), 길쭉함 문턱(가장 작은 관성/가운데).   // 위팔 비틀림(팔꿈치 돌림, A122): 팔꿈치를 되돌리는 속도 이득(1/s)·그 근긴장 토크 상한(N·m). hold_k: 선 자리 되돌리는 속도 이득(1/s, 0이면 속도만 0, A112)
 	int squeeze_mode = 3;   // squeeze_mode: 1 = 낀 몸체 반복 60/30, 2 = 땅에 받친 가벼운 몸체 쪽 질량비 10 상한(충격 전파), 3 = 둘 다   // light_mass: 이보다 가벼운 동적 몸체의 섬은 반복 60/30(A81)
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };

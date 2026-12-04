@@ -80,9 +80,14 @@ class Puppet:
         self.gaze_angle = float(np.clip(angle, -0.6, 1.2))
 
     def squat(self, on=True):
-        """쪼그리기(1)·서기(0)를 명령하고 몸통이 다 내려가거나 올라갈 때까지 기다린다. 손은 몸통 기준 자리를 따라간다."""
+        """쪼그리기(1)·서기(0)를 명령하고 몸통이 다 내려가거나 올라갈 때까지 기다린다. 손은 몸통 기준 자리를 따라가되 땅 위(손 중심이 땅 + 0.1 m)에 둔다:
+        늘어뜨린 손 목표가 땅 밑으로 가면 손이 땅에 박혀 비틀렸다(손목 반작용이 몸통으로 가면서(A122) 혼자 풀리지 않는다)."""
         self.posture = int(on); goal = bs.SQUAT['depth'] if on else 0.0
         for _ in range(400):
+            c, qt = self.torso(); R = quat_mat(np.asarray(qt)[None])[0]
+            for h in range(2):
+                x = c + R @ self.row[3 + 3 * h:6 + 3 * h]; lift = self.w.ground(x[0], x[1]) + 0.1 - x[2]
+                if lift > 0: self.row[3 + 3 * h:6 + 3 * h] += R.T @ [0, 0, lift]
             yield
             if self.w.core.squat_depth(self.k) == goal: break
         yield from self.wait(0.2)

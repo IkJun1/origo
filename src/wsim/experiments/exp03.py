@@ -52,8 +52,10 @@ def tip(w, o):
     V, _ = w.mesh_world(o); return V[V[:, 2] < V[:, 2].min() + 1e-3].mean(0)
 
 
-def grip_end(sc, rec, overlap=0.03, h=1):
-    """막대의 몸 쪽(−x) 끝 overlap만 손바닥으로 덮어 쥔다: 나머지가 손 앞으로 나온다."""
+def grip_end(sc, rec, overlap=0.06, h=1):
+    """막대의 몸 쪽(−x) 끝 overlap만 손바닥으로 덮어 쥔다: 나머지가 손 앞으로 나온다.
+    overlap 0.06(A123): 0.03이면 끝을 50 N으로 누를 때 손바닥 기준 꺾는 토크가 15.9 N·m로 쥐기 상한(15)을 넘어 3.5초에 놓쳤다
+    (예전 판정은 손 중심 기준이라 13.2로 덜 셌다). 손을 3 cm 더 앞으로 쥔다."""
     w, p = sc['world'], sc['puppet']
     V, _ = w.mesh_world(sc['stick']); end = V[:, 0].min(); top = V[:, 2].max(); y = V[:, 1].mean()
     hx = bs.HAND['half'][0]; xy = np.array([end + overlap - hx, y]); qd = np.asarray(p.torso()[1], float)

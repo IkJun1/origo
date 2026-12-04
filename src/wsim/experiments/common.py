@@ -30,6 +30,11 @@ def lowest_point(w, obj):
     V, _ = w.mesh_world(obj); return V[np.argmin(V[:, 2])]
 
 
+def bottom_center(w, obj, tol=0.003):
+    """가장 낮은 면의 가운데(그 높이에서 tol 안 꼭짓점의 평균). 납작한 끝으로 누를 때 겨냥 점: 가장 낮은 꼭짓점(모서리)을 겨누면 끝이 반 폭만큼 비켜 났다."""
+    V, _ = w.mesh_world(obj); return V[V[:, 2] < V[:, 2].min() + tol].mean(0)
+
+
 def strike(p, h, tool_point, target, d=(0, 0, -1), speed=3.0, run=0.30):
     """L2 휘두르기(B 실행기, B_REQUIREMENTS BM3): 쥔 도구의 점 tool_point(세계, 지금)를 target으로 방향 d, 속도 speed로 친다.
     이 함수는 C 대용이다: 정답에서 겨냥 점·방향(몸통 기준)과 도구 점(손 기준)을 어림해 넘기고, 궤적은 B가 자기 몸 감각으로 만든다."""

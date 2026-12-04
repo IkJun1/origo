@@ -7,7 +7,7 @@ import numpy as np
 from ..w_world.world import World
 from ..i_interface.puppet import Puppet
 from ..i_interface import body_spec as bs
-from .common import prism, lowest_point
+from .common import prism, lowest_point, bottom_center
 from .exp01 import step, TOP, HOME, pick
 
 BENCH = (0.22, 0.74, -0.45, 0.25)
@@ -57,7 +57,7 @@ def press(sc, rec, depth=0.04, strokes=12, push=0.035, h=1):
         R_, xo = w.body_frame(o); floor = xo + R_ @ [0, 0, st['H'] - st['d']]
         d0 = st['d']
         from ..b_body import l2 as L2                                        # 누르기는 B 실행기(BM3): 공이 끝(손 기준 어림)을 바닥에 대고 K × push 힘으로 0.6 s
-        for _ in p.l2(L2.PRESS, [*p.to_body(floor), 0, 0, 0, L2.K * push, 0.6, 1, *p.in_hand(lowest_point(w, sc['pestle']), h)], h):
+        for _ in p.l2(L2.PRESS, [*p.to_body(floor), 0, 0, 0, L2.K * push, 0.6, 1, *p.in_hand(bottom_center(w, sc['pestle']), h)], h):
             yield
             if pot(w) in w.clay.p and w.clay.p[pot(w)]['d'] >= depth: break
         x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [0, 0, 0.06], q=q, T=0.4)

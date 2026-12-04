@@ -122,3 +122,95 @@ def test_torso_follows_terrain_on_slopes():
     blob = w.save(); run(w, [p], p.wait(0.5)); a = w.state_hash()
     w2 = World.restore(blob, 2); p2 = Puppet(w2, k); p2.row = p.row.copy(); p2.posture = 1
     run(w2, [p2], p2.wait(0.5)); assert w2.state_hash() == a
+
+
+def arm_frames(w, k=0):
+    """몸통 기준 (위팔 L·R 회전행렬, 팔꿈치 L·R 위치, 어깨·손목 L·R 위치). 캡슐 축은 몸체 z."""
+    a = w.agents[k]; X = w.core.poses64(np.array([a['torso'], *a['upper'], *a['fore']], np.uint32))
+    from wsim.o_optics.scene import quat_mat
+    R = quat_mat(X[:, 3:7]); c = X[0, :3]; Rt = R[0]
+    up = [Rt.T @ R[1 + h] for h in range(2)]
+    p = lambda i, s: Rt.T @ (X[i, :3] + R[i][:, 2] * s - c)
+    return up, [p(1 + h, -bs.UPPER['length'] / 2) for h in range(2)], [p(1 + h, bs.UPPER['length'] / 2) for h in range(2)], [p(3 + h, -bs.FORE['length'] / 2) for h in range(2)]
+
+
+def rot_deg(A, B): return float(np.degrees(np.arccos(np.clip((np.trace(A.T @ B) - 1) / 2, -1, 1))))
+
+
+def test_arm_twist_settles_and_elbow_hangs():
+    """위팔 축 둘레 비틀림(손 위치를 바꾸지 않는 자유도)은 근육·연조직이 잡는다(A122). 기준은 고치기 전에 적었다:
+    - 늘어뜨린 팔: 제자리에서 2 rad/s로 1.5초 돈 뒤 멈추면, 멈춘 뒤 1~3초 사이 위팔의 몸통 기준 회전이 10° 안이다(계속 돌지 않는다).
+    - 굽힌 팔(오른손 몸통 앞 0.35, 오른쪽 0.2, 위 0.05 m): 1초 뒤부터 걷고 돌고(1 m/s, 1.5 rad/s 2초) 멈추는(1초) 동안 0.1초마다
+      팔꿈치가 어깨–손목 선에서 몸통 아래·뒤쪽으로 나와 있다: 팔꿈치 방향과 (−x −z)의 선에 수직인 성분 사이 각이 45° 안이다.
+    - 손 자리는 그대로 따른다: 굽힌 팔이 멈춘 뒤 손이 목표에서 3 cm 안."""
+    w = one_agent(); w.core.set_vmax(0, bs.WALK); cmd = hold_cmd()
+    cmd[0, 0:3] = [0, 0, 2.0]
+    for _ in range(150): w.control_tick(cmd)
+    cmd[0, 0:3] = 0
+    for _ in range(100): w.control_tick(cmd)
+    u0 = arm_frames(w)[0]
+    for _ in range(200): w.control_tick(cmd)
+    u1 = arm_frames(w)[0]
+    assert max(rot_deg(u0[h], u1[h]) for h in range(2)) < 10.0, [rot_deg(u0[h], u1[h]) for h in range(2)]
+    w = one_agent(); w.core.set_vmax(0, bs.WALK); carry = np.array([0.35, -0.2, 0.05]); cmd = hold_cmd(x=carry)
+    for _ in range(100): w.control_tick(cmd)
+    bad = []
+    for i, v in enumerate([(1.0, 0, 1.5)] * 200 + [(0, 0, 0)] * 100):
+        cmd[0, 0:3] = v; w.control_tick(cmd)
+        if i % 10: continue
+        _, el, sh, wr = arm_frames(w); u = wr[1] - sh[1]; u /= np.linalg.norm(u)
+        perp = lambda d: (d - u * (d @ u)) / np.linalg.norm(d - u * (d @ u))
+        e = perp(el[1] - sh[1]); n = perp(np.array([-1.0, 0, -1.0]))
+        if np.degrees(np.arccos(np.clip(e @ n, -1, 1))) > 45: bad.append((i, round(float(np.degrees(np.arccos(np.clip(e @ n, -1, 1)))))))
+    assert not bad, bad
+    hx = w.core.poses64(np.array([w.agents[0]['hand'][1]], np.uint32))[0, :3]
+    from wsim.o_optics.scene import quat_mat
+    T = w.core.poses64(np.array([w.agents[0]['torso']], np.uint32))[0]
+    assert np.linalg.norm(quat_mat(T[None, 3:7])[0].T @ (hx - T[:3]) - carry) < 0.03
+
+
+GRIPPED = {'stick': ('wood', [0.15, 0.0125, 0.0125]), 'bar': ('granite', [0.15, 0.02, 0.02]), 'cube': ('granite', [0.02] * 3)}
+
+
+def stick_in_hand(kind='stick'):
+    """손 밑면(쥐는 면, 손 −z)을 x로 가로지르는 막대(stick: 0.30 × 0.025 × 0.025 m 나무, bar: 0.30 × 0.04 × 0.04 m 화강암)
+    또는 작은 육면체(cube: 4 cm 화강암)를 쥔 개체."""
+    w = one_agent(); hand = w.agents[0]['hand'][1]; p = pose(w, hand)
+    mat, half = GRIPPED[kind]
+    o = w.add_object(mat, 'box', half, p[:3] + [0, 0, -bs.HAND['half'][2] - half[2] - 0.001], sleep_allowed=False)
+    w.core.grip(0, 1); assert w.core.gripped(0, 1) == w.objects[o]['body']
+    for _ in range(5): w.control_tick(hold_cmd(x=[0.0, -bs.SHOULDER['y'], -0.2]))
+    return w, o
+
+
+def load_holds(kind, force=None, torque=None, sec=0.1):
+    """쥔 물체 중심에 힘(N, 세계) 또는 짝힘 토크(N·m, 세계 축)를 sec 동안 건다. 끝까지 쥐고 있는가."""
+    w, o = stick_in_hand(kind); b = w.objects[o]['body']
+    for _ in range(int(round(sec / 0.01))):
+        c = w.core.poses64(np.array([b], np.uint32))[0, :3]
+        if force is not None: w.core.push(b, np.float32(force), c)
+        if torque is not None:                                                     # 짝힘: 축에 수직인 두 점에 반대 힘
+            t = np.asarray(torque, float); n = np.linalg.norm(t); ax = t / n                  # 힘은 수평(손바닥으로 밀지 않게): 점은 축에 수직인 위쪽 u, 힘은 ax × u
+            u = np.array([0, 0, 1.0]) - ax[2] * ax if abs(ax[2]) < 0.9 else np.array([1.0, 0, 0]); u /= np.linalg.norm(u)
+            v = np.cross(ax, u); F = v * n / (2 * 0.01)                             # 두 점 ±0.01 u에 ±F: 토크 = 2 × 0.01 × |F| = n
+            w.core.push(b, np.float32(F), c + 0.01 * u); w.core.push(b, np.float32(-F), c - 0.01 * u)
+        w.control_tick(hold_cmd(x=[0.0, -bs.SHOULDER['y'], -0.2]))
+        if w.core.gripped(0, 1) < 0: return False
+    return True
+
+
+def test_grip_directional_limits():
+    """쥐기 상한이 방향마다 다르다(A123, 사람 손 측정값). 기준은 고치기 전에 적었다. 막대는 손 밑면을 x로 가로지르고, 하중은 0.1초:
+    - 막대 축(x) 방향: 150 N 유지, 260 N 놓침(축 방향은 마찰 한계 ≈ 200 N, 한 손 밀기·당기기 198 ± 87 N).
+    - 손바닥에서 떼는 방향(아래, −z): 450 N 유지(예전 300 N에서 놓쳤다), 700 N 놓침(손잡이 빼앗김 세기 550~690 N).
+    - 막대 축 둘레 비틀기(4 cm 화강암 막대): 3.0 N·m 유지, 6.5 N·m 놓침(마찰 200 N × 반지름 0.023 m ≈ 4.6 N·m. 45~50 mm 손잡이 최대 4.6~4.9 N·m).
+      처음 기준은 2.5 cm 나무 막대에 1.5 유지·4.5 놓침이었다. 짝힘(push)은 막대 각속도로 먼저 적분되는데 Jolt 각속도 상한(47 rad/s)이
+      관성이 작은 그 막대(쥔 동안 1.1e-4 kg·m²)에서 스텝마다 1.1e-4 × 47 / 0.002 ≈ 2.6 N·m 넘는 몫을 잘라 4.5 N·m를 걸 수 없었다(3, 4.5, 9 N·m 모두 쥐기 토크 2.67).
+      관성이 4배인 막대(상한 ≈ 10 N·m)로 바꾸고 두 값의 상한 대비 몫을 조였다(유지 0.52 → 0.65, 놓침 1.55 → 1.41).
+    - 막대를 꺾는 쪽(y축 둘레): 10 N·m 유지, 20 N·m 놓침(손목 15 N·m).
+    - 작은 육면체(길지 않은 물체)는 예전대로: 떼는 방향 250 N 유지, 350 N 놓침."""
+    assert load_holds('stick', force=[150.0, 0, 0]) and not load_holds('stick', force=[260.0, 0, 0])
+    assert load_holds('stick', force=[0, 0, -450.0]) and not load_holds('stick', force=[0, 0, -700.0])
+    assert load_holds('bar', torque=[3.0, 0, 0]) and not load_holds('bar', torque=[6.5, 0, 0])
+    assert load_holds('stick', torque=[0, 10.0, 0]) and not load_holds('stick', torque=[0, 20.0, 0])
+    assert load_holds('cube', force=[0, 0, -250.0]) and not load_holds('cube', force=[0, 0, -350.0])

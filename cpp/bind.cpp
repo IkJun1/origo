@@ -152,7 +152,7 @@ struct PyWorld {
 		Params &p = w->prm;
 		for (auto kv : d) { std::string k = py::str(kv.first); float v = kv.second.cast<float>();
 			if (k == "K") p.K = v; else if (k == "D") p.D = v; else if (k == "Fmax") p.Fmax = v; else if (k == "Pmax") p.Pmax = v; else if (k == "Kr") p.Kr = v; else if (k == "Tmax") p.Tmax = v;
-			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "hold_k") p.hold_k = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
+			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "hold_k") p.hold_k = v; else if (k == "swivel_rate") p.swivel_rate = v; else if (k == "swivel_T") p.swivel_T = v; else if (k == "grip_break") p.grip_break = v; else if (k == "grip_fric") p.grip_fric = v; else if (k == "grip_long") p.grip_long = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
 			else if (k == "palm_z") p.palm[2] = v; else throw std::invalid_argument("unknown param " + k); }
 	}
 };

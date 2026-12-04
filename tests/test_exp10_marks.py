@@ -1,7 +1,9 @@
 """EXP10 문양(REQUIREMENTS 4절, M02 확장 S04 O01). 기준은 돌리기 전에 적었다:
 - 스크립트 제어기가 황토 덩이로 돌판에 긋고(눌러 문지르기) 부싯돌 새기개로 나무판에 그으면, 진한 흔적(α ≥ 0.25)이 각각 8 cm 넘게 남는다.
   도구를 놓치지 않는다. 황토 덩이에서 빠진 질량 = 돌판의 흔적 계정(장부 A).
-- 보인다(O01): 개체가 물러서서 본 영상에서 흔적을 지우면 화소가 바뀐다(100화소 넘게).
+- 보인다(O01): 개체가 두 손을 옆으로 내리고 물러서서 돌판 쪽을 보면(사람 사양의 오목 눈, 0.3 rad), 흔적을 지울 때 화소가 바뀐다(100화소 넘게).
+  같은 장면을 두 번 그린 차이는 10화소 이하다(A122에서 더함: 넓은 눈으로 재던 때는 혼자 돌던 팔이 두 영상 사이에 움직여 2,000화소 넘게 바뀌었고,
+  흔적 자체는 넓은 눈에서 수십 화소라 이 시험이 팔 움직임으로 통과하고 있었다).
 - 지속된다: 10초 뒤에도 그대로이고, 저장 → 복원 → 계속 실행이 비트 동일하며 흔적이 같다(M02 확장 '저장 → 복원').
 - 물성·힘에서 나온다: 같은 황토로 약하게 누르면(1 N, F_MIN 아래) 흔적이 없고, 세게 누를수록 진하다."""
 import numpy as np
@@ -32,13 +34,17 @@ def test_exp10_lines_ledger_and_persistence():
 
 def test_exp10_marks_are_visible():
     sc, rec = run_script(); w = sc['world']; p = sc['puppet']
-    step(sc, p.walk_to(-0.25, -0.12, 0.0)); p.look(0.7); step(sc, p.wait(0.1))   # 조금 물러서 고개를 숙여 작업대를 내려다본다(A62)
-    r = Runner(w, render=True, sound=False, b_procs=False, fake=None)
-    def img():
+    def lower():                                                             # 두 손을 몸 옆으로 내린다(돌판 위에 들려 있으면 시야를 가린다)
+        for h, y in ((0, 0.3), (1, -0.3)):
+            _, q, _ = p.hand_pose(h); yield from p.goto(h, p.torso()[0] + [0.05, y, -0.15], q=q, T=0.6)
+    step(sc, lower()); step(sc, p.walk_to(-0.25, -0.12, -0.2)); p.look(0.9); step(sc, p.wait(0.3))   # 조금 물러서 돌판 쪽으로 돌아 고개를 숙인다(A62)
+    r = Runner(w, render=True, sound=False, b_procs=False, fake=None, b_body=dict(spec='human'))
+    def img():                                                               # 왼 오목 눈(카메라 2, 사람 사양 B BD2)
         for _ in range(8): r.control_tick()
-        r.run(0.0); return r.bus.latest(0).astype(int)
+        r.run(0.0); return r.bus.img[int(np.argmax(r.bus.img_tick[:, 2])), 2].astype(int)
     try:
-        a = img()
+        a = img(); a2 = img()
+        assert (np.abs(a - a2).max(-1) > 12).sum() <= 10, (np.abs(a - a2).max(-1) > 12).sum()
         for o in list(w.marks.segs): w.marks.drop(o)
         r.mesh_changed(); b = img()
         assert (np.abs(a - b).max(-1) > 12).sum() > 100, (np.abs(a - b).max(-1) > 12).sum()

@@ -2,14 +2,15 @@
 식으면 날을 단 자루로 널을 자르고, 과하중이면 날이 떨어진다.
 작업대(EXP11 배치를 넓힘) 위에 나무 자루·부싯돌 날(EXP11과 같은 쐐기)·소켓에 세운 널·멈춤 돌, 뒤쪽에 화덕(받침돌 두 줄, 그 위에 걸친 돌판, 판 위에 송진).
 스크립트 제어기(B 명령만): 장작에 불이 붙어 송진이 무르면(판 열량 평균 85 °C) 송진을 쥐어 자루 +x 끝 위에 놓고 → 날을 쥐어 송진 위에 놓고 눌렀다 놓는다
-→ 송진이 식어 굳으면(이음) 자루를 쥐어 날로 널을 자르고 → 날 끝을 멈춤 돌에 밀어 이음 상한을 넘긴다(떨어진다).
+→ 송진이 식어 굳으면(이음) 자루를 쥐어 날로 널을 자르고 → 도구를 작업대에 눕혀 자루 끝을 손바닥으로 받쳐 날 끝을 멈춤 돌에 밀어 이음 상한을 넘긴다(떨어진다).
 불붙이기는 EXP05와 같이 장작 하나에 불꽃 열흐름을 준다. 무름·굳음·이음 세기는 열 모듈과 접착 모듈(s_solids/bond.py)이 물성에서 정한다."""
 import numpy as np
 from ..w_world.world import World
 from ..i_interface.puppet import Puppet
+from ..i_interface import body_spec as bs
 from . import exp01, exp05, exp11
 from .common import prism
-from .exp01 import step, TOP, STICK_AT
+from .exp01 import step, TOP, STICK_AT, mat_quat
 
 BENCH = (0.22, 0.74, -0.45, 0.42)
 FIRE_AT = np.array([0.50, 0.30]); RESIN = (0.015, 0.012, 0.003)            # 송진 판 반변(3 × 2.4 × 0.6 cm, 약 4.6 g): 날이 얹혀 기울지 않게 자루 끝을 덮는다
@@ -103,20 +104,36 @@ def joined(w):
     return len(w.bonds.joints) >= 2
 
 
-def overload(sc, rec, push=0.12, h=1):
-    """날 끝을 멈춤 돌의 −x 면에 대고 손 목표를 push만큼 안쪽에 둔다(EXP11과 같다). 이음 상한을 넘으면 날이 떨어진다."""
+def overload(sc, rec, push=0.12, h=1, gap=0.03):
+    """자루 끝을 손바닥(손 끝면, 손 −z)으로 받쳐 날 끝을 멈춤 돌의 −x 면에 민다. 이음 상한을 넘으면 날이 떨어진다.
+    자루를 위에서 쥔 채 축 방향으로 밀면 손이 마찰 한계(200 N, A123)에서 먼저 미끄러진다(이음은 265 N). 사람도 세게 밀 때는
+    자루 끝을 손바닥에 댄다: 그 힘은 손바닥 압축이라 뼈가 받친다(A34). 그래서 도구를 작업대에 날 끝이 돌 gap 앞에 오게 x로 눕혀 놓고,
+    손을 수평으로(손 −z = +x) 자루 끝 뒤에 대어 쥔 뒤 민다."""
     w, p = sc['world'], sc['puppet']
     def edge_mid():
         V, _ = w.mesh_world(sc['blade']); return (V[rec['edge'][0]] + V[rec['edge'][1]]) / 2
     face = np.array([exp11.STOP_AT[0] - exp11.STOP_HALF[0], exp11.STOP_AT[1], TOP + 0.05])
-    x, q, _ = p.hand_pose(h); yield from p.goto(h, [face[0] - 0.35, face[1], face[2]], q=q, T=1.0)
-    x, q, _ = p.hand_pose(h); off = edge_mid() - x
-    yield from p.goto(h, face - [0.02, 0, 0] - off, q=q, T=0.8)
-    x, q, _ = p.hand_pose(h)
-    for i in range(150):
-        p.set_hand(h, x + [(0.02 + push) * min(1.0, i / 50), 0, 0], q_world=q); yield
-        if not joined(w): break
-    rec['overload_released'] = not joined(w)
+    yield from exp01.route(p, (BENCH[0] - 0.20, exp11.STOP_AT[1] + bs.SHOULDER['y'], 0.0))
+    V, _ = w.mesh_world(sc['handle'])
+    yield from place(sc, rec, sc['handle'], np.array([face[0] - gap - (edge_mid()[0] - V[:, 0].mean()), face[1], TOP]), 'tool_off')
+    V, _ = w.mesh_world(sc['handle']); butt = V[V[:, 0] < V[:, 0].min() + 0.003].mean(0)
+    q = mat_quat(np.array([[0, 0, -1.0], [0, 1, 0], [1, 0, 0]]))         # 손 x = 위, 손 y = 세계 y, 손 z = −x(손바닥 −z가 +x를 본다): 손 폭 5 cm가 수평이라 널 소켓 옆을 지난다
+    hz = TOP + bs.HAND['half'][0] + 0.008                                   # 손 옆면이 작업대에서 8 mm 뜬다
+    x0 = np.array([butt[0] - bs.HAND['half'][2] - 0.04, butt[1], hz])
+    x, qh, _ = p.hand_pose(h); yield from p.goto(h, [x0[0], x0[1], x[2]], q=q, T=0.8)
+    yield from p.goto(h, x0, q=q, T=0.6)
+    for i in range(1, 121):                                                # 수평으로 다가가며 틱마다 쥐기(5 mm 안이면 쥔다)
+        p.set_hand(h, x0 + [0.045 * i / 120, 0, 0], [0.045 / 1.2, 0, 0], q); p.grip(h); yield
+        if p.held(h) == w.objects[sc['handle']]['body']: break
+        if p.held(h) is not None: p.release(h)
+    p.hold(h); yield from p.wait(0.1)
+    rec['butt_gripped'] = p.held(h) == w.objects[sc['handle']]['body']
+    from ..b_body import l2 as L2                                          # 밀기는 B 누르며 움직이기 실행기(BM3): 날 끝을 +x로 K × (2 cm + push), 구동기 상한 300 N
+    F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push))
+    for _ in p.l2(L2.PRESS, [*p.to_body(face), 0, 0, 0, F, 1.5, 1, *p.in_hand(edge_mid(), h), *p.dir_body([1.0, 0, 0]), 0], h):
+        yield
+        if not joined(w) or p.held(h) is None: break
+    rec['overload_released'] = not joined(w); rec['edge_gap'] = float(face[0] - edge_mid()[0])   # 풀린 때 날 끝과 돌 면 사이(m)
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x - [0.10, 0, -0.05], q=q, T=0.6); yield from p.wait(1.0)
 
 
