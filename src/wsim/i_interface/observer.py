@@ -3,7 +3,7 @@
 키: space 정지/재생, . 한 걸음(0.1초), n 빠르게, b 느리게, t 개체 따라가기(3인칭), c 개체 눈 시점, v 자유 시점, 0 처음 시점,
 g 앞(가운데 +)의 물체를 찌름, k 저장, l 복원.
 tools(세계 보기, A121): 화면을 눌러 사람·동물·돌·나무를 땅에 놓고(놀이터, 물리 프로세스의 sandbox), 개체 하나를 조종한다(play: w s 앞뒤, a d 옆,
-Shift 달리기, 끌기·← → 돌기, e 집기/놓기, z 쪼그리기). 조종 중 시점은 그 개체 뒤 3인칭이다.
+Shift 달리기, 끌기·← → 돌기, e 집기/놓기, z 쪼그리기, [ ] 고개 좌우). 조종 중 시점은 그 개체 뒤 3인칭이다.
 stream=(host, port): 창 없이(offscreen) 그린 화면을 브라우저로 보낸다(MJPEG). 브라우저 키는 같은 명령 길을 타고, w a s d r f와 화살표는 누르는 동안
 자유 시점을 움직이고(초당 3 m·60°, Shift면 이동 5배), 화면을 끌면 둘러본다. 자유 시점이 다른 청크로 가면 물리 프로세스에 알린다(개체 없는 세계는 상세 창이 따라온다, A97)."""
 import time
@@ -298,6 +298,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
                 p_, q_ = cam_now(); conn.send(('play', None if v is None else int(v), p_.tolist(), cam_ray(q_, 0.5, 0.5, size).tolist(), cam_state[3]))
                 mode_v, view, play_t, sent_drive = 'play', -1, time.perf_counter(), None
             elif c == 'act' and mode_v == 'play' and v in ('grab', 'squat'): conn.send(('act', v))
+            elif c == 'head' and mode_v == 'play' and v in ('left', 'right'): conn.send(('head', v))
         for c in todo:
             name = c.get('c')
             if name == 'poke':
@@ -325,6 +326,8 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         if pressed('t'): go('follow')
         if pressed('e'): go('act', 'grab')
         if pressed('z'): go('act', 'squat')
+        if pressed('['): go('head', 'left')
+        if pressed(']'): go('head', 'right')
         if pressed('v'): go('free')
         if pressed('0'): go('home')
         if pressed('k'): go('save')

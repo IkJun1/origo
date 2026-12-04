@@ -89,6 +89,8 @@ class Sandbox:
             self.player = k; self.task = None; self.drive = (0.0, 0.0, 0.0, False); return f'개체 {k + 1}{"을" if k + 1 in (1, 3, 6, 7, 8) else "를"} 조종합니다'
         if c == 'play_stop': self.player = None; self.task = None; return None
         if c == 'drive': self.drive = tuple(m[1:5]); return None
+        if c == 'head' and self.player is not None:               # [ ]: 고개 좌우 한 칸(1.3/3 rad, A125). 몸통은 그대로, 동작 중에도 된다
+            p = self.p[self.player]; p.turn_head(p.gaze_yaw + (1.3 / 3 if m[1] == 'left' else -1.3 / 3)); return None
         if c == 'act' and self.player is not None:
             if self.task is not None: return '앞 동작을 하는 중입니다'
             p = self.p[self.player]
