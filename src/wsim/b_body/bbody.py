@@ -69,7 +69,7 @@ class BBody:
         g = self.rng('proprio', tick); cols = []
         for name, m in CC.PROPRIO:
             if name == 'l2_active': v = self.l2.active().astype(np.float32)[:, None]
-            elif name == 'gaze': v = np.asarray(S['gaze'], np.float32).reshape(n, 1) + p['quat'] * g.standard_normal((n, 1), np.float32)   # 지금 고개 숙임(A가 건 값, 목 고유감각 잡음은 자세와 같게)
+            elif name in ('gaze', 'gaze_yaw'): v = np.asarray(S[name], np.float32).reshape(n, 1) + p['quat'] * g.standard_normal((n, 1), np.float32)   # 지금 고개 숙임(A가 건 값, 목 고유감각 잡음은 자세와 같게)
             else:
                 v = np.asarray(S[name], np.float32).reshape(n, m).copy()
                 sd = dict(hand_pos=p['pos'], hand_vel=p['vel'], torso_vel=p['vel'], hand_q=p['quat'], elbow=p['quat'], grip_force=p['touch_rel']).get(name)
@@ -99,7 +99,7 @@ class BBody:
     def act(self, act, S):
         """C 행동 (n,) ACT → A 명령 (n,) contract.CMD. 묶음 S의 틱을 명령 틱으로 쓴다(A가 그 틱의 명령인지 본다)."""
         n = self.n; C = np.zeros(n, A.CMD); C['version'] = A.VERSION; C['tick'] = S['tick']
-        for f in ('torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'gaze', 'posture', 'eat'): C[f] = act[f]
+        for f in ('torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'gaze', 'posture', 'eat', 'gaze_yaw'): C[f] = act[f]
         bad = act['version'] != CC.VERSION
         for f in ('l2_args', 'voice'): bad |= ~np.isfinite(act[f].reshape(n, -1)).all(1)
         bad |= (act['l2'] > CC.L2_MAX) | (act['l2_hand'] > 1) | ~voice_valid(act['voice'])

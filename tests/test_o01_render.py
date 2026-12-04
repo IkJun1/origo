@@ -39,6 +39,29 @@ def test_render_left_right_shape_change_and_E():
         r.close()
 
 
+def test_head_turn_sees_sideways_without_turning_torso():
+    """고개 좌우 돌리기(A125, 기준은 고치기 전에 적었다): 바로 왼쪽(+y, 90°)에 둔 물체는 정면 눈(화각 1.2 rad)에 보이지 않고,
+    고개를 왼쪽으로 1.3 rad 돌리면 몸통은 그대로(0.01 rad 안)인 채 보인다(50화소 넘게, 화면 가운데에서 왼쪽). 오른쪽으로 돌리면 보이지 않는다.
+    두 귀도 고개를 따라 돈다: 왼쪽으로 돌면 왼쪽 귀는 몸통 기준 뒤(−x 5 cm 넘게), 오른쪽 귀는 앞으로 간다."""
+    w = World(seed=0, threads=2); w.add_agent(0, 0, 0)
+    w.add_object('ochre', 'box', [0.15, 0.15, 0.4], [0.0, 3.0, 0.41]); w.ledger.open(('dust', 0))
+    for _ in range(80): w.control_tick()
+    T0 = w.core.poses64(np.array([w.agents[0]['torso']], np.uint32))[0, 3:7]
+    r = Runner(w, render=True, sound=False, b_procs=False, fake=None)
+    try:
+        assert red_mask(frame(r, 8)).sum() == 0
+        w.gaze_yaw[0] = 1.3; img = frame(r, 8); m = red_mask(img)
+        assert m.sum() > 50 and np.nonzero(m)[1].mean() < img.shape[1] / 2, m.sum()
+        T1 = w.core.poses64(np.array([w.agents[0]['torso']], np.uint32))[0, 3:7]
+        assert 2 * np.arccos(min(1.0, abs(float(T0 @ T1)))) < 0.01
+        _, ears = w.acoustics.heads(); c = w.core.poses64(np.array([w.agents[0]['torso']], np.uint32))[0, :3]
+        assert ears[0, 0, 0] - c[0] < -0.05 < 0.05 < ears[0, 1, 0] - c[0], ears[0] - c   # 왼쪽으로 돌면 왼쪽 귀(+y)는 뒤로, 오른쪽 귀는 앞으로
+        w.gaze_yaw[0] = -1.3
+        assert red_mask(frame(r, 8)).sum() == 0
+    finally:
+        r.close()
+
+
 def test_render_many_frames_with_tiles(small_world):
     r = Runner(small_world, render=True, sound=False, b_procs=True, fake=None, e_every=3)
     try:

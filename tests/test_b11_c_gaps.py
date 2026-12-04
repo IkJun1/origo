@@ -1,5 +1,5 @@
 """C를 붙이기 전 빈틈(2026-12-03). 기준은 돌리기 전에 적었다:
-① 고개 숙임 0.5 rad를 명령하면 지연(40 ms) 뒤 고유감각 gaze가 0.5 ± 0.02 rad다(잡음 0.005의 4배).
+① 고개 숙임 0.5 rad를 명령하면 지연(40 ms) 뒤 고유감각 gaze가 0.5 ± 0.02 rad다(잡음 0.005의 4배). 고개 좌우 −0.8 rad도 같다(gaze_yaw, A125).
 ② 휘두르기(L2) 중 멈추기(l2 = 5)를 보내면 2스텝 안에 l2_active가 0이 된다.
 ③ 렌더를 켜고 휘두르기·발성 도중 저장 → 15스텝 더 간 관측과, 스냅숏으로 복원한 뒤 같은 15스텝의 관측이 시각까지 비트 같다."""
 import time
@@ -8,7 +8,8 @@ from wsim.b_body.env import Env
 from wsim.b_body import contract_c as CC
 
 GAZE_I = sum(m for name, m in CC.PROPRIO[:[p[0] for p in CC.PROPRIO].index('gaze')])
-L2_I = GAZE_I + 1
+YAW_I = sum(m for name, m in CC.PROPRIO[:[p[0] for p in CC.PROPRIO].index('gaze_yaw')])
+L2_I = YAW_I + 1
 
 
 def swing(a, k=0):
@@ -23,6 +24,9 @@ def test_gaze_proprio_and_l2_stop():
         assert abs(o['proprio'][0, GAZE_I]) < 0.02
         for _ in range(8): a = CC.still(1); a['gaze'] = 0.5; o = env.step(a)
         assert abs(o['proprio'][0, GAZE_I] - 0.5) < 0.02, o['proprio'][0, GAZE_I]
+        assert abs(o['proprio'][0, YAW_I]) < 0.02
+        for _ in range(8): a = CC.still(1); a['gaze'] = 0.5; a['gaze_yaw'] = -0.8; o = env.step(a)   # 고개 좌우(A125)도 같다
+        assert abs(o['proprio'][0, YAW_I] + 0.8) < 0.02 and abs(o['proprio'][0, GAZE_I] - 0.5) < 0.02, o['proprio'][0, [GAZE_I, YAW_I]]
         a = CC.still(1); swing(a); o = env.step(a)
         for _ in range(3): o = env.step(CC.still(1))
         assert o['proprio'][0, L2_I] == 1

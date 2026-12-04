@@ -4,10 +4,10 @@
 import numpy as np
 from ..i_interface import body_spec as bs
 
-VERSION = 1
+VERSION = 2                                                                   # 2: 고개 좌우 gaze_yaw(행동·고유 감각, A125)
 BANDS = 40
 PROPRIO = [('torso_vel', 3), ('posture', 1), ('elbow', 2), ('hand_pos', 6), ('hand_q', 8), ('hand_vel', 6), ('grip', 2), ('grip_force', 6),
-           ('saturated', 2), ('water', 2), ('gaze', 1), ('l2_active', 1)]          # 고유 감각 40(몸통·손 기준)
+           ('saturated', 2), ('water', 2), ('gaze', 1), ('gaze_yaw', 1), ('l2_active', 1)]   # 고유 감각 41(몸통·손 기준)
 N_PROPRIO = sum(m for _, m in PROPRIO)
 OBS = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('rejected', '<u1'),                 # rejected: 바로 앞 행동을 거부했다(BI3)
@@ -58,6 +58,7 @@ ACT = np.dtype([
     ('l2', '<u1'), ('l2_hand', '<u1'), ('l2_args', '<f4', 16),               # L2 동작 형태(0 없음, 1 휘두르기, 2 누르며 움직이기, 3 감기, 4 던지기: b_body/l2.py), 손 0 왼쪽·1 오른쪽
     ('voice', '<f4', 7),                                                      # 조음 매개변수(BD5, b_body/voice.py): f0 Hz, 크기 dB SPL(1 m, 0 = 조용), 유성 몫, F1, F2, F3, 마찰 대역 Hz
     ('gaze', '<f4'), ('posture', '<u1'), ('eat', '<u1'),                      # 고개 숙임 rad, 자세 0 서기·1 쪼그리기·2 눕기, 먹기·마시기
+    ('gaze_yaw', '<f4'),                                                      # 고개 좌우 rad(+ 왼쪽, ±1.3, A125)
 ])
 FORBIDDEN = ('id', 'object', 'material', 'world', 'global')
 

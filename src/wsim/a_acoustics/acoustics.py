@@ -168,7 +168,10 @@ class Acoustics:
         """개체마다 입 위치(n, 3)와 두 귀 위치(n, 2, 3)(세계)."""
         w = self.w
         if getattr(self, '_tid', None) is None or len(self._tid) != len(w.agents): self._tid = np.array([a['torso'] for a in w.agents], np.uint32)
-        X = w.core.poses64(self._tid); R = quat_mat(X[:, 3:7]); c = X[:, :3]
+        X = w.core.poses64(self._tid); c = X[:, :3]
+        y = np.asarray(w.gaze_yaw, float)[:len(X)] if len(w.gaze_yaw) == len(X) else np.zeros(len(X))
+        Rz = np.zeros((len(X), 3, 3)); Rz[:, 0, 0] = Rz[:, 1, 1] = np.cos(y); Rz[:, 1, 0] = np.sin(y); Rz[:, 0, 1] = -np.sin(y); Rz[:, 2, 2] = 1
+        R = quat_mat(X[:, 3:7]) @ Rz                                    # 귀·입은 고개를 따라 돈다(고개 좌우, A125)
         z = bs.EYE_Z - bs.TORSO['z']
         ears = np.stack([c + R @ np.array([0, EAR_Y, z]), c + R @ np.array([0, -EAR_Y, z])], 1)
         mouth = c + R @ np.array([0.10, 0, z - 0.08])

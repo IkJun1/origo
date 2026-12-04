@@ -55,7 +55,7 @@ class World:
         self.seed, self.threads, self.hull_radius, self.linear_cast_small = seed, threads, hull_radius, linear_cast
         self.detail_chunk = tuple(int(c) for c in detail_chunk); self.origin = np.array([128.0 * self.detail_chunk[0], 128.0 * self.detail_chunk[1]])
         self.clock = Clock(); self.ledger = Ledger(); self.geom = GeometryStore()
-        self.posture = np.zeros(0, int); self.gaze = np.zeros(0); self.torso_shape = []; self.squatting = False; self.frozen = {}; self.dormant = {}; self.side = {}   # 얼린 물체, 보관 청크, 곁 창(A76·A83·A84)   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
+        self.posture = np.zeros(0, int); self.gaze = np.zeros(0); self.gaze_yaw = np.zeros(0); self.torso_shape = []; self.squatting = False; self.frozen = {}; self.dormant = {}; self.side = {}   # 얼린 물체, 보관 청크, 곁 창(A76·A83·A84)   # 자세 명령(B), 개체별 쪼그린 몸통 캡슐(없으면 선 몸)
         self.objects = {}            # 물체 id -> dict(body, kind, material)
         self.body_obj = {}
         self.agents = []             # 개체마다 몸체 id dict
@@ -466,7 +466,7 @@ class World:
 
     def add_agent(self, x, y, yaw):
         k, ids = ka.add_agent(self.core, x, y, yaw, self.ground(x, y))
-        self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']])
+        self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.gaze_yaw = np.append(self.gaze_yaw, 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']])
         self.physio.add(k, x, y); return k
 
     def ground(self, x, y):
@@ -695,7 +695,7 @@ class World:
         k = len(self.agents) - 1 if k is None else int(k)
         a = self.agents.pop(k); self.core.remove_agent(k)
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
-        self.gaze = np.delete(self.gaze, k); self.posture = np.delete(self.posture, k); self.torso_shape.pop(k); self.physio.remove(k); self.bodywater.remove(k)
+        self.gaze = np.delete(self.gaze, k); self.gaze_yaw = np.delete(self.gaze_yaw, k); self.posture = np.delete(self.posture, k); self.torso_shape.pop(k); self.physio.remove(k); self.bodywater.remove(k)
         for f in ('last_touch', 'last_sat', 'last_touch_fine', 'last_tension'):                                    # 직전 제어 틱의 개체별 배열
             v = getattr(self, f, None)
             if v is not None and len(v) > k: setattr(self, f, np.delete(v, k, axis=0))
@@ -838,7 +838,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), bodywater=self.bodywater.state(), physio=self.physio.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), gaze_yaw=self.gaze_yaw.copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), bodywater=self.bodywater.state(), physio=self.physio.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -852,7 +852,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.posture = py['posture'].copy(); w.torso_shape = list(py['torso_shape']); w.squatting = any(s is not None for s in w.torso_shape) or any(w.core.squat_depth(k) for k in range(len(w.agents))); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.gaze_yaw = np.asarray(py.get('gaze_yaw', np.zeros(len(w.agents))), float).copy(); w.posture = py['posture'].copy(); w.torso_shape = list(py['torso_shape']); w.squatting = any(s is not None for s in w.torso_shape) or any(w.core.squat_depth(k) for k in range(len(w.agents))); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water

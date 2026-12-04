@@ -164,7 +164,7 @@ class Runner:
         self.w.core.poses_into(ids, P, R, A)
         self.w.check_state((P,))                     # 정지 규칙: 프레임마다
         sl = slot(ids); self.bus.pose[sl] = P; self.bus.rev[sl] = R; self.bus.active[sl] = A
-        self.bus.gaze[self.slots] = self.w.gaze                          # 눈 카메라 숙임(자세와 같은 프레임)
+        self.bus.gaze[self.slots] = self.w.gaze; self.bus.gaze_yaw[self.slots] = self.w.gaze_yaw   # 눈 카메라 숙임·좌우(자세와 같은 프레임)
         self.bus.ctr[WRITTEN] = tick; self.prev_frame = self.frame_tick; self.frame_tick = tick
         self.t.add('frame_export', time.perf_counter() - t1)
 
@@ -270,7 +270,7 @@ class Runner:
             if (bus.img_tick[sl] == ft).all(): img[ft] = bus.img[sl].copy()
             elif self.render and ft != self.frame_tick: raise RuntimeError(f'snapshot: frame {ft} image is gone')
         return dict(world=self.w.save(), waiting=(q, kk), queue=list(self.queue), seq=self.seq, prev_frame=self.prev_frame, frame_tick=self.frame_tick,
-                    sense={x: bus.sense[x % RING].copy() for x in seqs}, img=img, gaze=bus.gaze.copy(), b=b)
+                    sense={x: bus.sense[x % RING].copy() for x in seqs}, img=img, gaze=bus.gaze.copy(), gaze_yaw=bus.gaze_yaw.copy(), b=b)
 
     def load_snapshot(self, snap):
         """snapshot을 이 실행기에 건다(세계는 World.restore(snap['world'])로 만들어 넘긴 뒤). 첫 control_tick은 명령 q 기다리기부터다."""
@@ -279,7 +279,7 @@ class Runner:
         self.prev_frame = snap['prev_frame']; self.frame_tick = snap['frame_tick']
         for x, S in snap['sense'].items(): bus.sense[x % RING] = S
         for ft, im in snap['img'].items(): sl = _B.img_slot(ft); bus.img[sl] = im; bus.img_tick[sl] = ft
-        bus.gaze[:] = snap['gaze']; bus.ctr[SENSE_SEQ] = self.seq - 1
+        bus.gaze[:] = snap['gaze']; bus.gaze_yaw[:] = snap.get('gaze_yaw', 0.0); bus.ctr[SENSE_SEQ] = self.seq - 1
         if self.sound: self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
 
     def control_tick(self):
@@ -313,6 +313,7 @@ class Runner:
             q, kk = self._resume or self.queue.pop(0); self._resume = None; self._wait_b(q, kk)
             C = self.bus.cmd[q % RING][self.slots].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
             w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
+            w.gaze_yaw[:] = np.where([y is None for y in why], contract.unpack_gaze_yaw(C), w.gaze_yaw)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
             bw = w.bodywater; bw.eat = np.resize(bw.eat, len(why)); bw.eat[:] = np.where([y is None for y in why], contract.unpack_eat(C), bw.eat)
             self.rejected += sum(y is not None for y in why)

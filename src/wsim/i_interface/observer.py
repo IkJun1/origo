@@ -16,8 +16,11 @@ FOVY = 1.0            # 관찰자 카메라 세로 시야(rad)
 POKE_N_S = 2.0        # 찌르기 충격량 상한(N·s): 손 힘 상한 300 N × 제어 틱 10 ms의 약 0.7배
 
 
-def eye_pose(P, s):
-    return P[s, :3] + [0, 0, bs.EYE_Z - bs.TORSO['z']], P[s, 3:7]
+def eye_pose(P, s, pitch=0.0, yaw=0.0):
+    """개체 눈 자리·자세: 몸통 자세에 고개 좌우(z축, + 왼쪽, A125)와 숙임(돈 고개의 y축, + 아래)을 더한다(렌더 눈과 같다)."""
+    from .puppet import qmul
+    q = qmul(qmul(P[s, 3:7].astype(float), [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]), [np.cos(pitch / 2), 0, np.sin(pitch / 2), 0])
+    return P[s, :3] + [0, 0, bs.EYE_Z - bs.TORSO['z']], q
 
 
 def cam_ray(cam_q, u, v, size, fovy=FOVY):
@@ -327,7 +330,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         if pressed('k'): go('save')
         if pressed('l'): go('restore')
         if mode_v == 'eye' and view >= 0:
-            p, q = eye_pose(P, torso[view])
+            p, q = eye_pose(P, torso[view], float(bus.gaze[view]), float(bus.gaze_yaw[view]))
             viewer.set_camera_pose(sapien.Pose(p, q)) if viewer is not None else cam.set_local_pose(sapien.Pose(p, q))
         elif mode_v in ('follow', 'play') and view >= 0: set_cam(follow_pose(P, torso[view], fol))
         if mode_v == 'play':                                        # 걷기 명령: 누른 키 + 카메라 yaw(몸이 그쪽으로 돈다). 바뀔 때만 보낸다

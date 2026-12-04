@@ -26,7 +26,7 @@ def minjerk(s):
 
 class Puppet:
     def __init__(self, world, k):
-        self.gaze_angle = 0.0; self.posture = 0; self.noise_seed = None      # 실행 잡음 시드(None: 세계 시드). 세계는 그대로 두고 잡음만 바꿔 보려고
+        self.gaze_angle = 0.0; self.gaze_yaw = 0.0; self.posture = 0; self.noise_seed = None      # 실행 잡음 시드(None: 세계 시드). 세계는 그대로 두고 잡음만 바꿔 보려고
         self.w, self.k = world, k; self.row = contract.zero_row(); self.row[23:25] = 1.0
         self.grips = [0, 0]; self.voice = np.zeros(160, np.float32); self.wraps = [None, None]
         for h in range(2): self.hold(h)
@@ -72,12 +72,17 @@ class Puppet:
         for h in range(2):
             if self.wraps[h] is not None: self.last_wrap = self.w.wrap(self.k, h, *self.wraps[h]); self.wraps[h] = None
         self.w.gaze[self.k] = self.gaze_angle                     # 고개 숙임(B 명령 gaze)
+        self.w.gaze_yaw[self.k] = self.gaze_yaw                   # 고개 좌우(B 명령 gaze_yaw, A125)
         self.w.posture[self.k] = self.posture                      # 자세(B 명령 posture)
         return self.row.copy()
 
     def look(self, angle):
         """고개를 숙인다(rad, + 아래). 작업대 위 손일을 보려면 0.5~0.8."""
         self.gaze_angle = float(np.clip(angle, -0.6, 1.2))
+
+    def turn_head(self, yaw):
+        """고개를 좌우로 돌린다(rad, + 왼쪽, ±1.3). 몸통은 그대로다(A125)."""
+        self.gaze_yaw = float(np.clip(yaw, -1.3, 1.3))
 
     def squat(self, on=True):
         """쪼그리기(1)·서기(0)를 명령하고 몸통이 다 내려가거나 올라갈 때까지 기다린다. 손은 몸통 기준 자리를 따라가되 땅 위(손 중심이 땅 + 0.1 m)에 둔다:

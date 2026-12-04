@@ -4,6 +4,7 @@ import numpy as np
 from .bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, RENDER_GPU, E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_US, RENDER_FRAMES, RENDER_MAX_US
 from .scene import RenderScene, quat_mat
 from ..i_interface import body_spec as bs
+from ..i_interface.puppet import qmul
 
 EYE_SHADOW_MAP = 2048  # 80 m 상자에 4 cm/화소(기본 눈 128²의 5 m 앞 화소 약 4.7 cm). 4096은 P08에서 렌더가 프레임 8 ms 한도에 닿았다(A119)
 MERGE_TICKS = 500       # 잠든 물체 편입 주기(모의 1초)
@@ -60,7 +61,7 @@ def main(bus_args, conn, e_every=0):
                 cams = add_cams(rs); eyes = Eyes(rs, cams)
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
-        tick = int(bus.ctr[WRITTEN]); G = bus.gaze.copy(); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
+        tick = int(bus.ctr[WRITTEN]); G = bus.gaze.copy(); Y = bus.gaze_yaw.copy(); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
         merge = last is None or (tick // MERGE_TICKS) != (last // MERGE_TICKS)
         while True:                                          # 낡은 형상을 그리지 않는다: 새 메시가 올 때까지 같은 프레임을 기다린다
             try:
@@ -74,9 +75,10 @@ def main(bus_args, conn, e_every=0):
         if len(torso): aim_shadow(rs, P[torso, :3])
         for i, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다. 두 눈은 몸통 y로 ±3.2 cm
             k, e = divmod(i, bus.eyes)
-            qt = P[torso[k], 3:7]; g = float(G[k]); qg = np.array([np.cos(g / 2), 0, np.sin(g / 2), 0])       # 고개 숙임: 몸통 y축 둘레(+ 아래)
-            q = np.array([qt[0] * qg[0] - qt[2] * qg[2], qt[1] * qg[0] - qt[3] * qg[2], qt[0] * qg[2] + qt[2] * qg[0], qt[3] * qg[0] + qt[1] * qg[2]])   # qt ⊗ qg
-            off = eye + (quat_mat(qt[None].astype(float))[0] @ [0.0, eye_y[e], 0.0] if eye_y[e] else 0.0)
+            g, y = float(G[k]), float(Y[k])
+            qh = qmul(P[torso[k], 3:7].astype(float), np.array([np.cos(y / 2), 0, 0, np.sin(y / 2)]))      # 고개 좌우(A125): 몸통 z축 둘레(+ 왼쪽)
+            q = qmul(qh, np.array([np.cos(g / 2), 0, np.sin(g / 2), 0]))                                    # 그다음 숙임: 돈 고개의 y축 둘레(+ 아래)
+            off = eye + (quat_mat(qh[None])[0] @ [0.0, eye_y[e], 0.0] if eye_y[e] else 0.0)
             c.set_local_pose(sapien.Pose(P[torso[k], :3] + off, q))
         rs.scene.update_render()
         imgs = eyes.read(); sl = bus.img_slot(tick)

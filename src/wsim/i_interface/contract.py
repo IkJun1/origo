@@ -3,7 +3,7 @@ import numpy as np
 from . import body_spec as bs
 from ..c_chem.odor import SMELLS
 
-VERSION = 3                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze
+VERSION = 4                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125)
 def sense_dtype(spec='basic'):
     """감각 묶음 꼴. 사람 사양(B BD2)은 두 귀 32 kHz(320샘플), 촉각 가는 칸 384 × (법선 힘 N, 접선 힘 N, 온도 K, 진동 m/s), 손마다 근육 긴장(구동 힘 N, 손목 토크 N·m)을 더한다."""
     human = spec == 'human'
@@ -13,7 +13,7 @@ def sense_dtype(spec='basic'):
 
 _SENSE = ([
     ('version', '<u2'), ('tick', '<i8'), ('frame_tick', '<i8'),         # 시각 프레임 영상은 공유 메모리 고리(프레임 번호 % 3, 개체 번호)에 있고 여기에는 그 시각만(−1 = 아직 없음)
-    ('torso_vel', '<f4', 3), ('posture', '<u1'), ('gaze', '<f4'),        # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기. 고개 숙임 rad(명령이 지연 뒤 걸린 값)
+    ('torso_vel', '<f4', 3), ('posture', '<u1'), ('gaze', '<f4'), ('gaze_yaw', '<f4'),   # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기. 고개 숙임·좌우 rad(명령이 지연 뒤 걸린 값)
     ('shoulder_q', '<f4', (2, 4)), ('elbow', '<f4', 2), ('wrist_q', '<f4', (2, 4)),
     ('hand_pos', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_vel', '<f4', (2, 3)),   # 몸통 기준
     ('grip', '<u1', 2), ('saturated', '<u1', 2), ('grip_force', '<f4', (2, 3)), ('grip_torque', '<f4', (2, 3)),   # 쥐기 반력: 손 기준
@@ -28,19 +28,21 @@ CMD = np.dtype([
     ('stiff', '<f4', 2), ('ff', '<f4', (2, 3)), ('grip', '<i1', 2), ('wrap', '<f4', 5), ('eat', '<u1'), ('voice', '<f4', 160),
     ('gaze', '<f4'),                                                     # 고개 숙임(rad, + 아래, −0.6~1.2). 눈 카메라가 몸통 y축 둘레로 숙는다(A62)
     ('posture', '<u1'),                                                  # 자세 0 = 서기, 1 = 쪼그리기(M9, A69), 2 = 눕기(B BD7, 계약 v2)
+    ('gaze_yaw', '<f4'),                                                 # 고개 좌우(rad, + 왼쪽, ±1.3). 몸통은 그대로 두고 눈·귀가 몸통 z축 둘레로 돈 뒤 숙는다(A125)
 ])
 GAZE = (-0.6, 1.2)
+GAZE_YAW = (-1.3, 1.3)                                               # 사람 목 돌리기 좌우 합 155~162°(젊은 성인)보다 조금 좁게(A125)
 FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 검사가 보는 이름 조각
 AMBIENT_K = 293.15
 
 
-def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0, eat=0):
+def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0, eat=0, gaze_yaw=0.0):
     c = np.zeros((), CMD); c['version'] = VERSION; c['tick'] = tick
     c['torso'] = row31[0:3]; c['hand_x'] = row31[3:9].reshape(2, 3); c['hand_q'] = row31[9:17].reshape(2, 4); c['hand_v'] = row31[17:23].reshape(2, 3)
     c['stiff'] = row31[23:25]; c['ff'] = row31[25:31].reshape(2, 3); c['grip'] = grips
     if voice is not None: c['voice'] = voice
     if wrap is not None: c['wrap'] = wrap
-    c['gaze'] = gaze; c['posture'] = posture; c['eat'] = eat
+    c['gaze'] = gaze; c['posture'] = posture; c['eat'] = eat; c['gaze_yaw'] = gaze_yaw
     return c.tobytes()
 
 
@@ -71,7 +73,7 @@ def unpack_cmds(bs_, expect_tick):
     qn = np.einsum('mij,mij->mi', f[:, 9:17].reshape(m, 2, 4), f[:, 9:17].reshape(m, 2, 4))
     fin = np.isfinite(f).all(1) & np.isfinite(wr).all(1) & np.isfinite(v).all(1)
     with np.errstate(invalid='ignore'):
-        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4) | ~np.isfinite(c['gaze']) | (c['gaze'] < GAZE[0]) | (c['gaze'] > GAZE[1]) | (c['posture'] > 2)
+        bad = ((f < _LO) | (f > _HI)).any(1) | ((qn < 0.25) | (qn > 4)).any(1) | ((g < 0) | (g > 2)).any(1) | (c['eat'] > 1) | (np.abs(v).max(1) > 2e4) | ~np.isfinite(c['gaze']) | (c['gaze'] < GAZE[0]) | (c['gaze'] > GAZE[1]) | ~np.isfinite(c['gaze_yaw']) | (np.abs(c['gaze_yaw']) > GAZE_YAW[1]) | (c['posture'] > 2)
     for j, i in enumerate(keep):
         why[i] = 'version' if c['version'][j] != VERSION else 'tick' if c['tick'][j] != expect_tick else 'nonfinite' if not fin[j] else 'range' if bad[j] else None
         if why[i] is not None: continue
@@ -85,6 +87,12 @@ def unpack_gaze(c):
     """검사를 통과한 명령 배열(CMD)의 고개 숙임(rad). 비정상 값은 0."""
     g = np.asarray(c['gaze'], float)
     return np.where(np.isfinite(g), np.clip(g, *GAZE), 0.0)
+
+
+def unpack_gaze_yaw(c):
+    """검사를 통과한 명령 배열(CMD)의 고개 좌우(rad). 비정상 값은 0."""
+    g = np.asarray(c['gaze_yaw'], float)
+    return np.where(np.isfinite(g), np.clip(g, *GAZE_YAW), 0.0)
 
 
 def unpack_eat(c):
@@ -154,7 +162,7 @@ def build_senses(world, tick, frame_tick, out=None):
     for name, m in PROPRIO:
         out[name] = X[:, c:c + m].reshape(out[name].shape); c += m
     out['posture'] = [2 if world.lying(k) else int(world.core.squat_depth(k) > 0) for k in range(n)] if world.posture.any() or world.squatting else 0
-    out['gaze'] = world.gaze
+    out['gaze'] = world.gaze; out['gaze_yaw'] = world.gaze_yaw
     bw = world.bodywater
     if len(bw.depth) == n: out['eaten'] = bw.eaten; out['taste'] = bw.taste; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
     if len(world.physio.sig) == n: out['body'] = world.physio.sig

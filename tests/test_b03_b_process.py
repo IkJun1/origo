@@ -16,11 +16,11 @@ from wsim.o_optics.bus import RING
 from wsim.w_world.world import World
 
 OBS_FIELDS = ('version', 'tick', 'rejected', 'vision', 'hearing', 'touch', 'proprio', 'body', 'chem', 'air', 'mouth')
-ACT_FIELDS = ('version', 'tick', 'torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'l2', 'l2_hand', 'l2_args', 'voice', 'gaze', 'posture', 'eat')
+ACT_FIELDS = ('version', 'tick', 'torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'l2', 'l2_hand', 'l2_args', 'voice', 'gaze', 'posture', 'eat', 'gaze_yaw')
 
 
 def test_contract_fields_fixed_and_no_truth_names():
-    assert CC.OBS.names == OBS_FIELDS and CC.ACT.names == ACT_FIELDS and CC.N_PROPRIO == 40
+    assert CC.OBS.names == OBS_FIELDS and CC.ACT.names == ACT_FIELDS and CC.N_PROPRIO == 41
     for n in CC.OBS.names + CC.ACT.names: assert not any(f in n for f in CC.FORBIDDEN), n
 
 
