@@ -16,11 +16,13 @@ shortcut: 타면서 형상이 줄지 않는다(밀도만 준다). 불꽃·연기
 import numpy as np
 from ..m_matter import materials
 from ..t_thermal.heat import SIGMA
+from ..i_interface import body_spec as bs
 
 T_FLAME, H_FLAME, EPS_FLAME = 1100.0, 30.0, 0.3   # 불꽃 온도 K, 작은 물체의 불꽃 대류 W/m²K, 불꽃 방사율(불꽃 접촉 25~80 kW/m², 사전 지식)
 O2_FLAME, O2_GLOW = 0.15, 0.05          # 산소 몫 문턱(부피비 어림, 사전 지식)
 CHI_R, F_SELF, F_SELF_GLOW = 0.3, 0.3, 0.15   # 복사 몫, 불꽃 되먹임 몫, 잉걸 되먹임 몫(어림: 홀로 남은 숯은 식어 꺼지고 숯 더미는 서로 데워 탄다)
 O2_PER_CHAR = 32.0 / 12.0
+ALPHA_SKIN, R_NEAR = 0.95, 0.3          # 피부·옷의 긴 파장 흡수율(사전 지식), 몸 복사 거리 하한 m(그 안은 점 광원이 맞지 않는다)
 PERIOD_DT = 0.1                         # 열·불 주기(s): 열흐름(W)을 에너지(J)로 바꿀 때
 PYRO_FRAC = 0.2                         # 불꽃 없는 탄화의 질량 유속은 불꽃 유속의 이 몫까지(발화 온도에서, 어림·미검증)
 A_QUENCH = 1e-4                         # 1 cm²: 이보다 작은 불꽃이 2초 넘게 번지지 못하면 꺼진다(소염 어림, 미검증)
@@ -153,6 +155,7 @@ class Fire:
         # 둘레 물체로 가는 열: 타는 물체마다 복사 + 불꽃 대류
         if burning:
             self._radiate(burning, heat, fluxes)
+            if w.agents and len(w.physio.T) == len(w.agents): self._warm_agents(burning, dt)
         self._colors(heat)
         return fluxes
 
@@ -255,6 +258,27 @@ class Fire:
             f = min(1.0, conv / tot) if tot > 0 else 0.0
             for o, (qf, A) in want.items(): fluxes[o] = fluxes.get(o, 0.0) + f * qf / 2   # 겉 평균 열흐름(절반 넓이에 qf)
             if air and tot > 0: air.add_heat(cb, -f * tot * PERIOD_DT)       # 접촉으로 준 몫은 공기에 가지 않았다
+
+    def _warm_agents(self, burning, dt):
+        """불 복사가 개체 몸에 닿는다(A118). 복사 몫 χ_r(1 − f_self)·HRR을 불꽃 가운데(타는 자리 + 불꽃 높이/2)의 점 광원으로 보고,
+        몸통 캡슐이 광원 쪽으로 보이는 투영 넓이(4·반지름·반길이·sin + π·반지름²·|cos|) × 흡수율 ALPHA_SKIN만큼 받는다(거리는 몸통 축의 가장 가까운 점까지, R_NEAR 밑은 R_NEAR).
+        광원 → 그 점 광선이 막히면(벽·돌·흙. 타는 물체와 개체 몸은 무시) 받지 않는다. 받은 에너지는 생리 rad(J)에 쌓여 1초마다 체온으로 간다.
+        복사 몫 가운데 둘레 물체가 받지 않은 것은 세계 밖으로 나가는 것이라, 몸이 그 일부를 받아도 에너지를 만들지 않는다.
+        shortcut: 뜨겁기만 한 물체(데운 돌)와 해의 복사는 없다. 다른 개체 몸은 가리지 않는다. 쪼그리거나 누워도 선 몸통 캡슐로 본다."""
+        w = self.w; ph = w.physio; R, h = bs.TORSO['radius'], bs.TORSO['half_len']
+        X = w.core.poses64(np.array([a['torso'] for a in w.agents], np.uint32))[:, :3]; live = np.nonzero(~ph.dead)[0]
+        if not len(live): return
+        ignore = np.array(sorted({w.objects[b.obj]['body'] for b in burning if w.objects[b.obj]['body'] is not None} | w.agent_body_set()), np.uint32)
+        for b in burning:
+            if b.hrr <= 0 or w.objects[b.obj]['body'] is None: continue
+            c = self.where(b, w.mesh_world(b.obj)[0]) + [0.0, 0.0, 0.5 * b.lf]
+            p = X[live].copy(); p[:, 2] = np.clip(c[2], p[:, 2] - h, p[:, 2] + h)
+            d = p - c; r = np.linalg.norm(d, axis=1); r_ = np.maximum(r, R_NEAR)
+            A = 4 * R * h * np.hypot(d[:, 0], d[:, 1]) / r_ + np.pi * R ** 2 * np.abs(d[:, 2]) / r_
+            q = ALPHA_SKIN * A * CHI_R * (1 - (F_SELF if b.flaming else F_SELF_GLOW)) * b.hrr / (4 * np.pi * r_ ** 2)
+            frac, _ = w.core.cast_rays(np.repeat(c[None], len(p), 0), p, ignore)
+            q[(frac < 1.0) & (frac * r > 2e-3)] = 0.0                        # 광원이 물체 안에서 시작하면(0에서 맞음) 막힘으로 보지 않는다
+            ph.rad[live] += q * dt
 
     def _colors(self, heat):
         """시각 물성: 숯 몫으로 나무 색 → 검정, 타는 동안 붉게(프록시). 바뀐 것만 렌더에 보낸다."""

@@ -4,10 +4,11 @@
   c ≥ 0.5면 재료가 익은 재료(물성 cooked)로 바뀌고 색이 익음 정도를 따른다. 익은 재료는 부패가 느리다(그 재료의 rot 값).
 - 부패: 한 시간마다(상세·빨리감기 같은 함수) 썩음 정도 r이 dr/dt = k(T)(1 − r), k = k20 · Q10^((T − 293.15)/10)로 오른다.
   T는 열 상태가 있으면 물체 온도, 없으면 그 시간 기온. 처음 질량의 loss 몫이 r을 따라 대기로 간다(분해 기체·물, 장부 이체).
-  색이 어두워지고, 먹으면 r이 독성으로 넘어간다(I02 확장 섭취, B 설계 때). 살아 있는 동물의 몸은 썩지 않는다(동물 모듈이 산 것으로 든다).
+  색이 어두워지고, 먹으면 r이 독성과 신맛·쓴맛으로 넘어간다(A103·A117). 썩는 동안·익는 동안 냄새를 낸다(c_chem/odor). 살아 있는 동물의 몸은 썩지 않는다(동물 모듈이 산 것으로 든다).
 shortcut: 마르며 줄지 않는다(질량만 준다, 형상 그대로). 미생물 수를 두지 않는다(속도 상수 하나). 얼면(0 °C 밑) 썩지 않는 것은 Q10 식이 대신한다."""
 import numpy as np
 from ..m_matter import materials
+from . import odor
 
 R_GAS = 8.314
 
@@ -35,7 +36,8 @@ class Food:
             T = hb.mean_T()                                       # 열량 평균(겉 칸만 데워진 것을 다 익었다고 보지 않는다)
             if T <= ck['T']: continue
             s = self._state(o); s['ck'] = ck; s.setdefault('raw', r['material'])
-            s['c'] = min(1.0, s['c'] + dt * ck['A'] * np.exp(-ck['Ea'] / (R_GAS * T)))
+            c0 = s['c']; s['c'] = min(1.0, s['c'] + dt * ck['A'] * np.exp(-ck['Ea'] / (R_GAS * T)))
+            w.odor.put(('object', o), w.body_frame(o)[1], 'cooked', odor.F_COOK * w.ledger[('object', o)] * (s['c'] - c0))   # 익는 냄새(A117)
             if s['c'] >= 0.5 and 'cooked' in ck:
                 r['material'] = ck['cooked']; w._index(o)
             self._recolor(o)

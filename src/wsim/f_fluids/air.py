@@ -1,4 +1,4 @@
-"""공기 격자(F04 단순화, ARCHITECTURE 2절·A17): 2 m 칸, 500 ms마다. 칸마다 산소·연기·생성 기체·수증기 질량(kg)과 온도.
+"""공기 격자(F04 단순화, ARCHITECTURE 2절·A17): 2 m 칸, 500 ms마다. 칸마다 산소·연기·생성 기체·수증기·냄새 넷(A117) 질량(kg)과 온도.
 처방 바람(이류, 풍상 차분) + 더운 칸의 부력 상승 + 확산(K). 경계는 열려 있다: 나가는 질량은 바깥 계정으로, 들어오는 공기는 바깥의
 보통 공기다(장부 이체). 칸 배열 전체가 장부의 ('air', 종) 계정 하나씩과 같다(배열 모듈 보고, 6.1절).
 shortcut: 압력·운동량을 풀지 않는다(바람은 처방, 부력은 온도 차의 함수). 2 m보다 작은 닫힌 공간은 c_chem의 닫힌 부피 노드가 맡는다."""
@@ -7,7 +7,7 @@ import numpy as np
 AMBIENT = 293.15
 RHO, CP = 1.2, 1005.0
 O2_FRAC_MASS = 0.233
-SPECIES = ('O2', 'smoke', 'products', 'vapor')
+SPECIES = ('O2', 'smoke', 'products', 'vapor', 'decay', 'cooked', 'body', 'green')   # 뒤 넷: 냄새(c_chem/odor, A117)
 TAU = 900.0           # 바탕 공기가 날씨 기온을 따르는 시간 상수(s): 한 시간 값 사이를 이어 준다(어림)
 K_DIFF = 1.0          # 난류 확산 m²/s(어림, 미검증)
 
@@ -119,4 +119,4 @@ class Air:
             if abs(a - b) > 1e-9 * max(abs(b), 1e-6): raise RuntimeError(f'air {s} array {a} != ledger {b}')
 
     def state(self): return dict(f={s: self.f[s].copy() for s in SPECIES}, T=self.T.copy(), wind=self.wind.copy(), T_bg=self.T_bg, T_out=self.T_out)
-    def load(self, st): self.f = {s: st['f'][s].copy() for s in SPECIES}; self.T = st['T'].copy(); self.wind = st['wind'].copy(); self.T_bg = st.get('T_bg', AMBIENT); self.T_out = st.get('T_out', AMBIENT)
+    def load(self, st): self.f = {s: st['f'][s].copy() if s in st['f'] else np.zeros(self.shape) for s in SPECIES}; self.T = st['T'].copy(); self.wind = st['wind'].copy(); self.T_bg = st.get('T_bg', AMBIENT); self.T_out = st.get('T_out', AMBIENT)

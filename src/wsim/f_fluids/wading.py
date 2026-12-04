@@ -34,7 +34,7 @@ SWIM = wade_speed(FLOAT_D)
 
 class BodyWater:
     def __init__(self, world):
-        self.w = world; self.depth = np.zeros(0); self.lift = np.zeros(0); self.eye = np.zeros(0); self.eaten = np.zeros((0, 4))
+        self.w = world; self.depth = np.zeros(0); self.lift = np.zeros(0); self.eye = np.zeros(0); self.eaten = np.zeros((0, 4)); self.taste = np.zeros((0, 4))
         self.eat = np.zeros(0, bool); self.next_bite = np.zeros(0, np.int64)      # 먹기(A103): 다음 입을 물 수 있는 틱
 
     @staticmethod
@@ -60,10 +60,10 @@ class BodyWater:
         """제어 틱마다: 개체별 수심·뜸·마시기. 반환: 걷기 상한이나 뜸이 있는 개체가 있나."""
         w = self.w; n = len(w.agents)
         if len(self.depth) != n:
-            self.depth = np.zeros(n); self.lift = np.zeros(n); self.eye = np.zeros(n); self.eaten = np.zeros((n, 4))
+            self.depth = np.zeros(n); self.lift = np.zeros(n); self.eye = np.zeros(n); self.eaten = np.zeros((n, 4)); self.taste = np.zeros((n, 4))
             e = np.zeros(n, bool); m = min(n, len(self.eat)); e[:m] = self.eat[:m]; self.eat = e
             nb = np.zeros(n, np.int64); m = min(n, len(self.next_bite)); nb[:m] = self.next_bite[:m]; self.next_bite = nb
-        self.eaten[:] = 0.0
+        self.eaten[:] = 0.0; self.taste[:] = 0.0
         if not n: return False
         if not hasattr(w, '_torso_ids') or len(w._torso_ids) != n: w._torso_ids = np.array([a['torso'] for a in w.agents], np.uint32)
         X = w.core.poses64(w._torso_ids)
@@ -85,7 +85,7 @@ class BodyWater:
             if self.eat[k]:
                 Rk = quat(X[k, 3:7]); self._drink(k, x, Rk, g, c, dt)
                 from ..c_chem.eating import bite
-                e, self.next_bite[k] = bite(w, k, x + Rk @ MOUTH, self.next_bite[k]); self.eaten[k] += e
+                e, self.taste[k], self.next_bite[k] = bite(w, k, x + Rk @ MOUTH, self.next_bite[k]); self.eaten[k] += e
         self.cap = cap; was = getattr(self, 'capped', np.zeros(n, bool))
         self.capped = np.isfinite(cap) | (self.lift > 0)
         return bool(self.capped.any() or (len(was) == n and was.any()))        # 물에서 나온 틱에도 한 번 더(상한을 되돌린다)
@@ -114,7 +114,7 @@ class BodyWater:
 
     def remove(self, k):
         """개체 k가 빠졌다(뒤 번호가 당겨진다)."""
-        for f in ('depth', 'lift', 'eye', 'eaten', 'eat', 'next_bite', 'cap', 'capped'):
+        for f in ('depth', 'lift', 'eye', 'eaten', 'taste', 'eat', 'next_bite', 'cap', 'capped'):
             v = getattr(self, f, None)
             if v is not None and len(v) > k: setattr(self, f, np.delete(v, k, axis=0))
 

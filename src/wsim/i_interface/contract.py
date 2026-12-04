@@ -1,6 +1,7 @@
 """A↔B 계약 v0(I02, ARCHITECTURE 7.1절). 고정 배치 이진 배열, 머리에 계약 버전. 물체 ID·전역 좌표·재료 이름은 어떤 필드에도 없다."""
 import numpy as np
 from . import body_spec as bs
+from ..c_chem.odor import SMELLS
 
 VERSION = 3                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze
 def sense_dtype(spec='basic'):
@@ -155,7 +156,7 @@ def build_senses(world, tick, frame_tick, out=None):
     out['posture'] = [2 if world.lying(k) else int(world.core.squat_depth(k) > 0) for k in range(n)] if world.posture.any() or world.squatting else 0
     out['gaze'] = world.gaze
     bw = world.bodywater
-    if len(bw.depth) == n: out['eaten'] = bw.eaten; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
+    if len(bw.depth) == n: out['eaten'] = bw.eaten; out['taste'] = bw.taste; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
     if len(world.physio.sig) == n: out['body'] = world.physio.sig
     air = world.air
     if not hasattr(world, '_torso_ids'): world._torso_ids = np.array([a['torso'] for a in world.agents], np.uint32)
@@ -164,6 +165,7 @@ def build_senses(world, tick, frame_tick, out=None):
     I = np.clip(np.floor((Xt - air.o) / air.cell).astype(int), 0, hi); J = np.clip(np.floor((Xt + [0, 0, bs.EYE_Z - bs.TORSO['z'] - 0.05] - air.o) / air.cell).astype(int), 0, hi)
     out['air_temp'] = air.T[I[:, 0], I[:, 1], I[:, 2]]; out['oxygen'] = 0.21 * air.f['O2'][J[:, 0], J[:, 1], J[:, 2]] / (air.O2_REF * air.V)
     out['smoke'] = air.f['smoke'][J[:, 0], J[:, 1], J[:, 2]] / air.V
+    out['smell'] = np.stack([air.f[s][J[:, 0], J[:, 1], J[:, 2]] for s in SMELLS], -1) / air.V   # 냄새 넷 kg/m³(A117)
     if world.last_touch is not None:
         t = world.last_touch; out['touch'][..., 0] = t[..., 0] / AREAS; out['touch'][..., 1] = t[..., 1]
         # 닿은 칸은 닿은 표면 온도(법선 힘 가중, 열 모듈이 코어에 넣는다), 닿지 않은 칸은 공기 온도

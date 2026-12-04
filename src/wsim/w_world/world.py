@@ -84,6 +84,8 @@ class World:
         from ..s_solids.wear import Wear
         from ..s_solids.dig import Dig
         from ..f_fluids.ice import IceSheet
+        from ..c_chem.odor import Odor
+        self.odor = Odor(self)                                               # 냄새를 공기 격자로(A117, 상태 없음)
         self.food = Food(self); self.phase = Phase(self); self.wear = Wear(self); self.dig = Dig(self); self.ice = IceSheet(self)
         from ..s_solids.bond import Bonds
         from .nature import Nature
@@ -184,7 +186,7 @@ class World:
 
     def _air_tick(self, tick):
         import time
-        t0 = time.perf_counter(); self.air.step(PERIODS['air'] * DT); self.phase.condense(); self.phase.freeze(PERIODS['air'] * DT); self.ice.update()
+        t0 = time.perf_counter(); self.odor.emit(PERIODS['air'] * DT); self.air.step(PERIODS['air'] * DT); self.phase.condense(); self.phase.freeze(PERIODS['air'] * DT); self.ice.update()
         self.t_mod['air'] = self.t_mod.get('air', 0.0) + time.perf_counter() - t0
 
     def _has_food(self):

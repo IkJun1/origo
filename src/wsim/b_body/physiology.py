@@ -14,7 +14,7 @@
 - 죽음(BP6): 죽으면 쓰러지고(눕기), 다 누우면 world가 살 물체로 바꾼다(`World._corpses`).
 - physio_rate(사용자 결정 2026-11-30): 저장 에너지 쓰기·흡수·물 잃음·졸림이 그 배로 빨라진다. 열 내기·열 잃음(물리)과 먹은 에너지·질량은 그대로다.
 shortcut: 지방·글리코겐 질량은 장부에 없다(에너지로만 센다, 몸 질량은 그대로 60 kg). 위에서 흡수한 마른 몫은 그때 공기의 생성 기체로 나간다(숨·똥을 나누지 않고 산소를 쓰지 않는다).
-  물에 잃는 열도 공기 칸으로 간다(물 온도 배열이 없어 물 온도 = 공기 온도). 습도·옷·햇빛·불 복사가 체온에 없다. 독성을 쓰지 않는다.
+  물에 잃는 열도 공기 칸으로 간다(물 온도 배열이 없어 물 온도 = 공기 온도). 불 복사는 받는다(A118, c_chem/fire `_warm_agents`). 습도·옷·햇빛·데운 돌의 복사가 체온에 없다. 독성을 쓰지 않는다.
   한 마디 체온이라 찬물에서 식는 속도는 어림이다(미검증). 정확도가 필요해지면 속·겉 두 마디 모형으로 바꾼다."""
 import numpy as np
 from ..i_interface import body_spec as bs
@@ -49,7 +49,7 @@ S_SLEEP, S_WAKE, LATENCY = 0.15, 0.09, 600.0   # 잠들 수 있는 졸림, 저�
 COMFORT = (K0 + 36.0, K0 + 38.0)   # 체온이 이 밖이면 깬다
 LOUD = 1.0                         # Pa: 이보다 큰 소리가 귀에 오면 깬다(약 94 dB)
 PERIOD = 500                        # 틱(1 s)
-FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'dead', 'out', 'asleep')
+FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'rad', 'dead', 'out', 'asleep')   # rad: 지난 1초에 받은 불 복사 J(c_chem/fire, A118)
 # 피로(BM5, 임계 일률 모형): 팔마다 임계 일률 CP를 넘게 쓰면 무산소 저장 W'가 줄고, 밑이면 반감 30초로 돌아온다. 손 힘·일률 상한 = 0.5 + 0.5 × W'/W'최대
 #   (최대 일률 500 W로 30초면 상한 50%: 윈게이트 피로 지수 40~60%, 3분이면 거의 다 돌아온다. 값은 어림·미검증).
 # 부상(BP5·BM6): 몸에 온 충돌(동물 부상 모형과 같은 꼴: 둔기 E / (치사 4 J/kg × 몸통 60 kg) 또는 E / 50 J(팔), 날·끝은 관통 깊이 / 급소 깊이, 둘 중 큰 쪽)과
@@ -72,7 +72,7 @@ class Physiology:
     def __init__(self, world, rate=1.0):
         self.w = world; self.rate = float(rate)
         for f in FIELDS: setattr(self, f, np.zeros(0, bool if f in BOOL else float))
-        self.sig = np.zeros((0, 8), np.float32); self.vcap = np.zeros(0)      # vcap: 코어에 건 생리 속도 상한(바뀔 때만 건다)
+        self.sig = np.zeros((0, 8), np.float32); self.vcap = np.zeros(0); self.q_rad = np.zeros(0)      # vcap: 코어에 건 생리 속도 상한(바뀔 때만 건다)
         self.log = []                                                          # 부상 기록: (틱, 개체, 부위(−1 몸통, 0·1 팔), 둔기·날, E, 부상)
 
     # ---- 개체 늘고 줄기 ----
@@ -186,7 +186,8 @@ class Physiology:
         dry = K * (self.T - T_air)
         shiver = np.minimum(SHIVER_MAX, SHIVER_GAIN * np.maximum(0, T_SHIVER - self.T)) * np.clip(self.T - SHIVER_STOP, 0, 1)   # 32 °C 밑에서는 떨지 않는다(HT II)
         sweat = np.minimum(SWEAT_MAX, SWEAT_GAIN * np.maximum(0, self.T - T_SET))
-        heat_in = BMR + walk + hand * (1 - EFF) + shiver                    # 몸 안에서 열이 되는 몫(기계 일은 세계로 나갔다)
+        self.q_rad = self.rad / dt; self.rad[:] = 0.0                        # 불 복사(A118, W): 불 주기마다 쌓인 것
+        heat_in = BMR + walk + hand * (1 - EFF) + shiver + self.q_rad       # 몸 안에서 열이 되는 몫(기계 일은 세계로 나갔다) + 받은 복사
         evap = (INSENSIBLE + sweat) * L_V
         self.T = np.where(live, self.T + (heat_in - dry - evap) / C_BODY * dt, self.T)
         # 에너지: 흡수(반감, 배율) → 글리코겐·지방, 쓰기
@@ -256,5 +257,5 @@ class Physiology:
 
     def load(self, st):
         self.rate = float(st.get('rate', 1.0))
-        for f in FIELDS: setattr(self, f, np.asarray(st[f], bool if f in BOOL else float).copy())
+        for f in FIELDS: setattr(self, f, np.asarray(st.get(f, np.zeros(len(st['T']))), bool if f in BOOL else float).copy())
         self.sig = self.signals(); self.vcap = np.asarray(st['vcap'], float).copy()

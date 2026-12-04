@@ -5,6 +5,7 @@ from .bus import Bus, WRITTEN, TAKEN, RENDERED, STOP, RENDER_READY, RENDER_GPU, 
 from .scene import RenderScene, quat_mat
 from ..i_interface import body_spec as bs
 
+EYE_SHADOW_MAP = 2048  # 80 m 상자에 4 cm/화소(기본 눈 128²의 5 m 앞 화소 약 4.7 cm). 4096은 P08에서 렌더가 프레임 8 ms 한도에 닿았다(A119)
 MERGE_TICKS = 500       # 잠든 물체 편입 주기(모의 1초)
 
 
@@ -27,13 +28,21 @@ class Eyes:
         return np.stack([c.get_picture('Color')[..., :3] for c in self.cams])
 
 
+def aim_shadow(rs, T):
+    """해 그림자 상자(O02)를 개체들 가운데에 두고, 모두 들어가게 반폭을 넓힌다(40 m 아래로는 줄이지 않는다).
+    가운데는 2 m, 반폭은 10 m 격자에 맞춘다: 지금 자세만의 함수라 복원한 렌더도 같은 그림자를 그린다(지난 값에 따른 문턱을 두면 복원 뒤 영상이 달랐다)."""
+    c = np.round((T.min(0) + T.max(0)) / 4.0) * 2.0; h = max(40.0, np.ceil((float(np.ptp(T[:, :2], axis=0).max()) / 2 + 20.0) / 10.0) * 10.0)
+    if list(c) != rs.sun_at: rs.aim(c)
+    if rs.sun.shadow_half_size != h: rs.sun.set_shadow_half_size(h)
+
+
 def main(bus_args, conn, e_every=0):
     import os
     bus = Bus(*bus_args)
     pkg = conn.recv()
     import sapien as _sapien
     _sapien.render.set_picture_format('Color', 'r8g8b8a8unorm')           # 8비트 색(A78): B가 받는 영상이 원래 uint8이다
-    rs = RenderScene(pkg, bus.n_slots); sapien = rs.sapien
+    rs = RenderScene(pkg, bus.n_slots, shadows=True, shadow_map=EYE_SHADOW_MAP); sapien = rs.sapien
     # 카메라 번호 = 개체 × eyes + 눈. 사람 사양(B BD2): 왼·오른 넓은 시야, 왼·오른 오목(눈 사이 6.4 cm, 같은 묶음이라 오목도 넓은 시야 해상도로 그리고 B가 줄인다)
     fovs, eye_y = (bs.HUMAN['fov'], bs.HUMAN['eye_y']) if bus.eyes > 1 else ((bs.CAMERA['fov'],), (0.0,))
     add_cams = lambda rs: [rs.scene.add_camera(f'eye{k}_{e}', bus.res, bus.res, fovs[e], 0.05, 200.0) for k in range(bus.n_cams) for e in range(bus.eyes)]
@@ -47,7 +56,7 @@ def main(bus_args, conn, e_every=0):
             m = conn.recv()
             if rs.apply(m): pass
             else:
-                rs = RenderScene(m[1], bus.n_slots); torso = m[1]['torso_slots']; last = None
+                rs = RenderScene(m[1], bus.n_slots, shadows=True, shadow_map=EYE_SHADOW_MAP); torso = m[1]['torso_slots']; last = None
                 cams = add_cams(rs); eyes = Eyes(rs, cams)
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
@@ -62,6 +71,7 @@ def main(bus_args, conn, e_every=0):
                 m = conn.recv()
                 rs.apply(m)
         last = tick
+        if len(torso): aim_shadow(rs, P[torso, :3])
         for i, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다. 두 눈은 몸통 y로 ±3.2 cm
             k, e = divmod(i, bus.eyes)
             qt = P[torso[k], 3:7]; g = float(G[k]); qg = np.array([np.cos(g / 2), 0, np.sin(g / 2), 0])       # 고개 숙임: 몸통 y축 둘레(+ 아래)

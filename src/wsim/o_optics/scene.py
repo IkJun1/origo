@@ -23,12 +23,12 @@ def quat_mat(q):
 class RenderScene:
     """칸(slot)마다 물체를 따로 그리거나(깨어 있음, 갓 잠듦), 16 m 타일의 정적 메시에 묶는다(4.2절). 칸 상태는 배열로 둔다."""
 
-    def __init__(self, pkg, n_slots, shadows=False):
-        """shadows: 해 그림자(관찰자 화면만; 개체 눈 렌더는 끈다). 그림자 범위는 `aim`으로 옮긴 점 둘레 ±40 m(밖은 그늘로 그려진다)."""
+    def __init__(self, pkg, n_slots, shadows=False, shadow_map=4096):
+        """shadows: 해 그림자(관찰자 화면, 개체 눈 렌더). 그림자 범위는 `aim`으로 옮긴 점 둘레 ±40 m(밖은 그늘로 그려진다)."""
         import sapien
         self.sapien = sapien
         self.scene = sapien.Scene()
-        self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([1, 0, 0], [1, 1, 1], shadow=shadows, shadow_scale=40.0, shadow_near=-60.0, shadow_far=60.0, shadow_map_size=4096); self.sun_at = [0.0, 0.0, 0.0]
+        self.scene.set_ambient_light([0.3, 0.3, 0.3]); self.sun = self.scene.add_directional_light([1, 0, 0], [1, 1, 1], shadow=shadows, shadow_scale=40.0, shadow_near=-60.0, shadow_far=60.0, shadow_map_size=shadow_map); self.sun_at = [0.0, 0.0, 0.0]
         self.sun.set_local_pose(sapien.Pose([0, 0, 0], sapien.math.shortest_rotation([1, 0, 0], [0.3, 0.2, -1])))   # 방향은 local 자세에만 둔다(add_directional_light는 엔티티를 돌려 set_sun의 local 회전과 겹쳤다: 해가 위를 비췄다)
         if pkg.get('sun') is not None: self.set_sun(pkg['sun'])
         self.mats = {}; self.color = pkg.get('colors', {}); self.mat = self.material(pkg.get('terrain_color', (0.40, 0.33, 0.25)))

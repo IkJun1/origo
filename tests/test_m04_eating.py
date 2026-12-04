@@ -57,3 +57,28 @@ def test_eating_save_restore_mid_chew():
     w2 = World.restore(blob, 2)
     for r in rows: w2.control_tick(r[None])
     assert w2.state_hash() == h and abs(w2.ledger[account(k)] - 0.02) < 1e-3
+
+
+def test_taste_meat_rotten_meat_seed():
+    """맛(A117): 한 입 틱의 감각 taste = 재료의 맛 성분 taste(단맛·신맛·쓴맛·감칠맛, kg/kg) + 썩음 정도 r × (0, ROT_SOUR, ROT_BITTER, 0)(단정밀도).
+    물지 않은 틱은 0. 날고기는 씨앗보다 덜 달고 더 시며, 썩은 고기(r = 0.5)는 날고기보다 시고 쓰다."""
+    from wsim.c_chem.eating import ROT_SOUR, ROT_BITTER
+    from wsim.m_matter import materials
+    w = World(seed=0, threads=2); k = w.add_agent(0.0, 0.0, 0.0); p = Puppet(w, k); sc = dict(world=w, puppet=p, k=k)
+    def bites(s):
+        w.bodywater.eat = np.array([True]); out = []
+        def tick():
+            S = contract.build_senses(w, w.clock.tick, -1); out.append((S['eaten'][0, 0], S['taste'][0].copy()))
+        step(sc, p.wait(s), on_tick=tick); w.bodywater.eat = np.array([False])
+        assert all((t == 0).all() for e, t in out if e == 0)
+        return [t for e, t in out if e > 0]
+    flesh = np.array(materials.get('flesh')['taste']); seed = np.array(materials.get('seed')['taste'])
+    hold(w, p, k, 'flesh', 'box', [0.025, 0.025, 0.02]); T = bites(13.0)
+    assert len(T) == 2 and all(np.allclose(t, flesh, rtol=1e-6, atol=0) for t in T), T
+    p.release(1); step(sc, p.wait(0.5))
+    o = hold(w, p, k, 'flesh', 'box', [0.025, 0.025, 0.02]); w.food.st[o] = dict(c=0.0, r=0.5, m0=w.ledger[('object', o)])
+    T = bites(13.0); assert T and np.allclose(T[0], flesh + 0.5 * np.array([0, ROT_SOUR, ROT_BITTER, 0]), rtol=1e-6, atol=0), T
+    p.release(1); step(sc, p.wait(0.5))
+    hold(w, p, k, 'seed', 'box', [0.005, 0.007, 0.01]); T = bites(13.0)
+    assert len(T) == 1 and np.allclose(T[0], seed, rtol=1e-6, atol=0), T
+    assert seed[0] > flesh[0] and flesh[1] > seed[1]

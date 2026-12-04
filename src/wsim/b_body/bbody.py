@@ -21,6 +21,8 @@ _fr = np.fft.rfftfreq(WIN, 1 / FS); EDGES = np.searchsorted(_fr, np.geomspace(10
 EAR = dict(basic=(WIN, EDGES, HANN), human=(2 * WIN, np.searchsorted(np.fft.rfftfreq(2 * WIN, 1 / 32000), CC.EDGES_HUMAN), np.hanning(2 * WIN).astype(np.float32)))   # 창 25 ms
 AREAS_FINE = A.AREAS[bs.FINE_TO_COARSE] / np.where(np.arange(bs.TOUCH_FINE) < 288, 6, 2)
 SEED_KEY = dict(vision=1, touch=2, proprio=3)
+SMELL_THR = np.array([1e-9, 1e-9, 3e-10, 1e-7], np.float32)    # 냄새 탐지 문턱 kg/m³(썩는·익는·몸·풀: 아민 약 1 µg/m³, 피라진 ppb, 이소발레르산 0.1 ppb, 헥센알 약 30 ppb. 어림, A117)
+TASTE_THR = np.array([3e-3, 2e-4, 1e-5, 2e-4], np.float32)     # 맛 문턱 kg/kg(설탕 약 10 mM, 산 약 1 mM, 쓴 물질, 글루탐산 약 1 mM. 어림)
 
 
 class BBody:
@@ -74,7 +76,7 @@ class BBody:
                 if sd is not None: v += (sd * v if name == 'grip_force' else sd) * g.standard_normal(v.shape, np.float32)
             cols.append(v)
         O['proprio'] = np.concatenate(cols, 1)
-        O['body'] = S['body']; O['chem'][:, :4] = S['smell']; O['chem'][:, 4:] = S['taste']
+        O['body'] = S['body']; O['chem'][:, :4] = np.log1p(S['smell'] / SMELL_THR); O['chem'][:, 4:] = np.log1p(S['taste'] / TASTE_THR)   # 수용기 반응: 문턱에서 log 2, 짙을수록 로그로
         O['air'][:, 0] = S['air_temp']; O['air'][:, 1] = S['smoke']; O['air'][:, 2] = S['oxygen']; O['mouth'] = S['eaten'][:, :2]
         dead = ~alive
         if dead.any():                                                        # 죽은 개체: 살아 있음 0만 남긴다(C 연결 끊김)

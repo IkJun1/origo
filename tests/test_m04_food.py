@@ -1,5 +1,6 @@
 """M04 음식(익음·부패)·C04 익은 음식·G04 사체 부패(A85). 기준은 돌리기 전에 적었다(장부 A, 재현 비트 동일):
 - 익음: 날고기 덩이(5 cm)를 작은 화덕 받침돌 위에서 구우면 익음 정도 ≥ 0.9, 재료가 익은 고기로 바뀌고 색이 바뀐다. 불 없이 두면 익지 않는다.
+  익는 동안 내보낸 익는 냄새 = F_COOK × 질량 × 익음 정도 ± 1%(A117, 익지 않는 고기는 내지 않는다).
 - 부패(빨리감기, 기온 20 °C 고정 기후): 2일 뒤 썩음 정도가 1 − e⁻¹(0.632) ±10%, 질량이 처음의 60% × 썩음 정도만큼 줄어든다(1e-9).
   4 °C 기후에서는 2일 뒤 썩음 정도가 20 °C의 1/3 이하다. 익은 고기는 같은 20 °C에서 날것보다 덜 썩는다.
 - 사체: 죽은 산토끼는 잠들고(빨리감기 가능) 10일 뒤 썩음 정도 ≥ 0.9, 산 산토끼(상세에서 같은 한 시간 과정을 거친다)는 썩지 않는다.
@@ -7,6 +8,7 @@
 import numpy as np
 from wsim.w_world.world import World
 from wsim.experiments import exp05
+from wsim.c_chem import odor
 
 FLAT20 = dict(t_mean=20.0, t_amp=0.0, t_day=0.0, t_noise=0.0, rain_scale=0.0)
 
@@ -25,7 +27,7 @@ def test_cooking_on_a_hearth():
     w = World(seed=0, threads=2, air=dict(half=16.0, height=8.0))
     w.add_object('granite', 'box', [0.3, 0.3, 0.02], [0, 0, 0.02], static=True)
     fuel, top = exp05.hearth(w, np.zeros(2), th=0.03, side=True, z0=0.04)
-    m = meat(w, [0, 0, top + 0.026]); cold = meat(w, [1.0, 1.0, 0.026])
+    m = meat(w, [0, 0, top + 0.026]); cold = meat(w, [1.0, 1.0, 0.026]); m0 = w.ledger[('object', m)]
     for _ in range(50): w.control_tick()
     assert exp05.ignite(w, fuel[:2]) is not None
     for _ in range(600 * 100):
@@ -34,6 +36,7 @@ def test_cooking_on_a_hearth():
     assert w.food.st[m]['c'] >= 0.9 and w.objects[m]['material'] == 'cooked_flesh', w.food.st.get(m)
     assert w.fire.colors[m] != tuple(np.round(np.array([0.52, 0.42, 0.32]), 3))
     assert w.food.st.get(cold, dict(c=0))['c'] == 0 and w.objects[cold]['material'] == 'flesh'
+    want = odor.F_COOK * m0 * w.food.st[m]['c']; assert abs(w.odor.emitted['cooked'] / want - 1) < 0.01, (w.odor.emitted['cooked'], want)
     w.ledger.check_closed()
 
 

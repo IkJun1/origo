@@ -3,22 +3,24 @@
 - 한 입 BITE kg, 다음 입은 CHEW s 뒤(씹고 삼킨다: 연구 어림 한 입 약 10 g, 분당 약 5번). 물체가 1.5입보다 가벼우면 통째로 삼킨다.
   아니면 물체 무게 중심에서 입 쪽 방향에 수직인 평면으로 입 쪽 BITE 몫을 잘라 낸다(형상 변경, 잘린 질량은 개체 몸 계정 ('body', 'food', k)로).
 - 감각 eaten = (질량, 수분 = 질량 × food.water, 에너지 = 질량 × food.E, 독성 = 질량 × 썩음 정도 r).
-shortcut: 입은 점이다(이빨 자국 모양 없이 평면으로 잘린다). 맛 4종은 0이다. 씹는 동안 입이 막히지 않는다(마시기와 같이 할 수 있다)."""
+- 감각 taste(A117) = 재료의 맛 성분 taste(단맛·신맛·쓴맛·감칠맛 kg/kg) + r × (0, ROT_SOUR, ROT_BITTER, 0)(썩으면 산·아민이 는다, 어림). 문 틱에만.
+shortcut: 입은 점이다(이빨 자국 모양 없이 평면으로 잘린다). 먹지 않는 것(돌·나무)은 맛이 없다(핥기 없음). 씹는 동안 입이 막히지 않는다(마시기와 같이 할 수 있다)."""
 import numpy as np
 from ..m_matter import materials
 
 BITE = 0.010              # 한 입 kg
 CHEW = 12.0               # 한 입 씹는 시간 s
 REACH = 0.08              # 쥔 물체 꼭짓점이 입에서 이 안이면 문다
+ROT_SOUR, ROT_BITTER = 0.02, 0.005   # 다 썩은 고기의 신맛·쓴맛 더함(kg/kg, 어림)
 
 
 def account(k): return ('body', 'food', int(k))
 
 
 def bite(w, k, mouth, next_tick):
-    """개체 k가 쥔 먹을 것을 문다. next_tick: 다음 입을 물 수 있는 틱. 반환: (eaten 4, 새 next_tick)."""
+    """개체 k가 쥔 먹을 것을 문다. next_tick: 다음 입을 물 수 있는 틱. 반환: (eaten 4, taste 4, 새 next_tick)."""
     out = np.zeros(4)
-    if w.clock.tick < next_tick: return out, next_tick
+    if w.clock.tick < next_tick: return out, np.zeros(4), next_tick
     for h in range(2):
         b = w.core.gripped(k, h); o = w.body_obj.get(int(b)) if b >= 0 else None
         if o is None: continue
@@ -37,8 +39,9 @@ def bite(w, k, mouth, next_tick):
             if s is not None: s['m0'] *= (m0 - got) / m0                   # 썩음 손실은 남은 몫에서
         out += (got, got * fd['water'], got * fd['E'], got * r)
         w.physio.ingest(k, got * fd['water'], got * fd['E'])
-        return out, w.clock.tick + int(round(CHEW / 0.002))
-    return out, next_tick
+        taste = np.asarray(mat.get('taste', (0.0,) * 4), float) + r * np.array([0.0, ROT_SOUR, ROT_BITTER, 0.0])
+        return out, taste, w.clock.tick + int(round(CHEW / 0.002))
+    return out, np.zeros(4), next_tick
 
 
 def _cut(w, o, Vw, mouth, kg, dst):

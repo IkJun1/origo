@@ -63,3 +63,20 @@ def test_frame_export_skips_bodies_removed_since_last_frame():
         assert not objs
     finally:
         r.close()
+
+
+def test_agent_eye_sees_sun_shadow():
+    """O02 그림자: 눈 뒤(시야 밖) 공중에 띄운 판의 해 그림자가 눈 앞 땅에 떨어져, 판이 없는 같은 장면보다 어두운 곳이 생긴다.
+    판 자체는 보이지 않으니 밝아지는 곳은 없어야 한다. 해는 +x 쪽(고도 31°)이라 개체는 −x를 본다."""
+    imgs = []
+    for plate in (False, True):
+        w = World(seed=0, threads=2); w.add_agent(0, 0, np.pi)
+        L = w.sky.light(0); g = np.array([-6.0, 0.0, 0.0])                    # 그림자 가운데를 눈 앞 6 m 땅에
+        if plate: w.add_object('granite', 'box', [1.5, 1.5, 0.05], g + L['dir'] * (8.0 / L['dir'][2]), static=True)
+        for _ in range(80): w.control_tick()
+        r = Runner(w, render=True, sound=False, b_procs=False, fake=None)
+        try: imgs.append(frame(r, 8).astype(int).sum(-1))
+        finally: r.close()
+    d = imgs[1] - imgs[0]
+    assert (d < -60).mean() > 0.03, (d < -60).mean()                         # 세 채널 합으로 20씩 어두워진 곳이 화면 3% 넘게
+    assert (d > 60).mean() < 0.005, (d > 60).mean()
