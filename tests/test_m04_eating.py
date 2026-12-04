@@ -77,7 +77,8 @@ def test_taste_meat_rotten_meat_seed():
     assert len(T) == 2 and all(np.allclose(t, flesh, rtol=1e-6, atol=0) for t in T), T
     p.release(1); step(sc, p.wait(0.5))
     o = hold(w, p, k, 'flesh', 'box', [0.025, 0.025, 0.02]); w.food.st[o] = dict(c=0.0, r=0.5, m0=w.ledger[('object', o)])
-    T = bites(13.0); assert T and np.allclose(T[0], flesh + 0.5 * np.array([0, ROT_SOUR, ROT_BITTER, 0]), rtol=1e-6, atol=0), T
+    g0 = w.physio.gut_tox[k]; T = bites(13.0); assert T and np.allclose(T[0], flesh + 0.5 * np.array([0, ROT_SOUR, ROT_BITTER, 0]), rtol=1e-6, atol=0), T
+    assert abs(w.physio.gut_tox[k] - g0 - 0.5 * 0.01 * len(T)) < 2e-4, w.physio.gut_tox[k] - g0     # 식중독(A120): 먹은 독성이 위로(한 입 10 g × r 0.5, 같은 초에 흡수가 조금 시작)
     p.release(1); step(sc, p.wait(0.5))
     hold(w, p, k, 'seed', 'box', [0.005, 0.007, 0.01]); T = bites(13.0)
     assert len(T) == 1 and np.allclose(T[0], seed, rtol=1e-6, atol=0), T

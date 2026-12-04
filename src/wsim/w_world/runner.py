@@ -239,7 +239,7 @@ class Runner:
             self.slots = list(range(len(self.w.agents))); self.dead_eye = {}
         elif len(self.w.agents) != len(self.slots): raise RuntimeError('restore: agent count does not match the bus slots')
         self.n_corpse = len(getattr(self.w, 'corpses', []))
-        # shortcut: 지연 안의 B 명령 대기열은 스냅숏에 아직 넣지 않았다(5절 'B 대기열'). B가 붙는 실험 전에 넣는다
+        # shortcut: 세계 blob 복원(관찰자 되돌리기)은 지연 안의 B 명령 대기열을 버린다. C 학습의 Env 스냅숏은 대기열을 담는다(load_snapshot, A115)
         if self.queue: self._wait_b(self.queue[-1][0])
         self.queue.clear()
         pkg = self.package()

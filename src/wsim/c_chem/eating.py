@@ -38,7 +38,7 @@ def bite(w, k, mouth, next_tick):
             s = w.food.st.get(o)
             if s is not None: s['m0'] *= (m0 - got) / m0                   # 썩음 손실은 남은 몫에서
         out += (got, got * fd['water'], got * fd['E'], got * r)
-        w.physio.ingest(k, got * fd['water'], got * fd['E'])
+        w.physio.ingest(k, got * fd['water'], got * fd['E'], got * r)
         taste = np.asarray(mat.get('taste', (0.0,) * 4), float) + r * np.array([0.0, ROT_SOUR, ROT_BITTER, 0.0])
         return out, taste, w.clock.tick + int(round(CHEW / 0.002))
     return out, np.zeros(4), next_tick

@@ -14,7 +14,8 @@
 - 죽음(BP6): 죽으면 쓰러지고(눕기), 다 누우면 world가 살 물체로 바꾼다(`World._corpses`).
 - physio_rate(사용자 결정 2026-11-30): 저장 에너지 쓰기·흡수·물 잃음·졸림이 그 배로 빨라진다. 열 내기·열 잃음(물리)과 먹은 에너지·질량은 그대로다.
 shortcut: 지방·글리코겐 질량은 장부에 없다(에너지로만 센다, 몸 질량은 그대로 60 kg). 위에서 흡수한 마른 몫은 그때 공기의 생성 기체로 나간다(숨·똥을 나누지 않고 산소를 쓰지 않는다).
-  물에 잃는 열도 공기 칸으로 간다(물 온도 배열이 없어 물 온도 = 공기 온도). 불 복사는 받는다(A118, c_chem/fire `_warm_agents`). 습도·옷·햇빛·데운 돌의 복사가 체온에 없다. 독성을 쓰지 않는다.
+  물에 잃는 열도 공기 칸으로 간다(물 온도 배열이 없어 물 온도 = 공기 온도). 불 복사는 받는다(A118, c_chem/fire `_warm_agents`). 습도·옷·햇빛·데운 돌의 복사가 체온에 없다.
+- 식중독(A120): 썩은 것의 독성이 아픔·토하기·설사(물 잃음)가 된다(아래 TOX_ 상수).
   한 마디 체온이라 찬물에서 식는 속도는 어림이다(미검증). 정확도가 필요해지면 속·겉 두 마디 모형으로 바꾼다."""
 import numpy as np
 from ..i_interface import body_spec as bs
@@ -49,7 +50,7 @@ S_SLEEP, S_WAKE, LATENCY = 0.15, 0.09, 600.0   # 잠들 수 있는 졸림, 저�
 COMFORT = (K0 + 36.0, K0 + 38.0)   # 체온이 이 밖이면 깬다
 LOUD = 1.0                         # Pa: 이보다 큰 소리가 귀에 오면 깬다(약 94 dB)
 PERIOD = 500                        # 틱(1 s)
-FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'rad', 'dead', 'out', 'asleep')   # rad: 지난 1초에 받은 불 복사 J(c_chem/fire, A118)
+FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'rad', 'gut_tox', 'inc', 'tox', 'vomit_t', 'dead', 'out', 'asleep')   # rad: 지난 1초에 받은 불 복사 J(c_chem/fire, A118)
 # 피로(BM5, 임계 일률 모형): 팔마다 임계 일률 CP를 넘게 쓰면 무산소 저장 W'가 줄고, 밑이면 반감 30초로 돌아온다. 손 힘·일률 상한 = 0.5 + 0.5 × W'/W'최대
 #   (최대 일률 500 W로 30초면 상한 50%: 윈게이트 피로 지수 40~60%, 3분이면 거의 다 돌아온다. 값은 어림·미검증).
 # 부상(BP5·BM6): 몸에 온 충돌(동물 부상 모형과 같은 꼴: 둔기 E / (치사 4 J/kg × 몸통 60 kg) 또는 E / 50 J(팔), 날·끝은 관통 깊이 / 급소 깊이, 둘 중 큰 쪽)과
@@ -62,6 +63,15 @@ ACUTE = 60.0                       # 도: 이보다 무딘 날각은 찌르지 �
 BRUISE = 0.1                       # 팔 부상이 이보다 작으면(멍) 힘이 줄지 않는다(아픔은 있다): 돌을 쥐다 손에 2.5 J 부딪친 것으로 힘이 5% 줄어 EXP07 사냥이 빗나갔다
 BURN_A, BURN_EaR, BURN_T = 3.1e98, 6.28e5 / 8.314, K0 + 44.0      # Henriques: Ω̇ = A exp(−Ea/RT), 44 °C 밑은 0
 BOOL = ('dead', 'out', 'asleep')
+# 식중독(A120): 먹은 독성(먹은 질량 kg × 썩음 정도 r, A103)이 위(gut_tox) → 잠복(inc) → 몸의 독성 부하(tox)로 시상수 TOX_STAGE씩 두 단계를 거치고
+#   (평균 잠복 2 × 5 = 10시간, 처음 몇 시간은 거의 아프지 않다: 고기 식중독 웰치균 6~24시간, 살모넬라 6~72시간. 한 단계만 두니 먹자마자 아프기 시작했다),
+#   TOX_CLEAR로 빠진다(1~3일 앓는다: 어림). 아픔 = tox / TOX_SEVERE(1에서 자름, 부상과 큰 쪽).
+#   tox가 TOX_SEVERE의 VOMIT_AT 몫을 넘고 위에 VOMIT_MIN 넘게 들었으면 토한다(VOMIT_GAP마다 한 번 넘지 않게): 위에 든 먹은 것·에너지를 잃는다.
+#   독성은 그대로 남는다(앓기 시작한 뒤 토해도 낫지 않는다. 처음 판은 안 든 독성까지 버려 한 끼로는 심하게 앓지 못했다).
+#   설사는 아픔 × DIARRHEA kg/s로 몸 물을 잃는다(오줌 길로 나간다). 독성 자체로는 죽지 않는다(죽음은 물 잃음·굶음으로).
+TOX_STAGE, TOX_CLEAR = 5 * 3600.0, 24 * 3600.0
+TOX_SEVERE, VOMIT_AT, VOMIT_GAP, VOMIT_MIN = 0.02, 0.3, 1800.0, 0.005       # kg·r: 다 썩은 고기 약 30 g이면 심하게 앓는다(어림·미검증)
+DIARRHEA = 2.0 / 86400                                     # kg/s: 심한 설사 하루 약 2 L(어림)
 
 
 def water_acc(k): return ('body', 'water', int(k))
@@ -92,9 +102,9 @@ class Physiology:
         for f in FIELDS: setattr(self, f, np.delete(getattr(self, f), k))
         self.sig = np.delete(self.sig, k, axis=0); self.vcap = np.delete(self.vcap, k)
 
-    def ingest(self, k, water, energy):
-        """먹기(A103)가 한 입마다 부른다: 위에 든 물(kg)과 에너지(J). 질량은 이미 ('body', 'food', k) 계정에 있다."""
-        self.gut_w[k] += water; self.gut_E[k] += energy
+    def ingest(self, k, water, energy, tox=0.0):
+        """먹기(A103)가 한 입마다 부른다: 위에 든 물(kg)·에너지(J)·독성(kg·r, A120). 질량은 이미 ('body', 'food', k) 계정에 있다."""
+        self.gut_w[k] += water; self.gut_E[k] += energy; self.gut_tox[k] += tox
 
     # ---- 신호 ----
     def deficit(self):
@@ -108,7 +118,7 @@ class Physiology:
         if not n: return s
         s[:, 0] = np.clip(1 - (self.gut_E + self.gly) / (GUT_FULL + GLY_MAX), 0, 1)
         s[:, 1] = np.clip(self.deficit() / (WEAK * MASS), 0, 1); s[:, 2] = self.T; s[:, 3] = self.S
-        s[:, 4] = 1 - np.minimum(self.Wp0, self.Wp1) / WP_MAX; s[:, 5] = np.clip(np.maximum.reduce([self.inj_t + self.blood, self.inj0, self.inj1]), 0, 1)   # 피로, 아픔
+        s[:, 4] = 1 - np.minimum(self.Wp0, self.Wp1) / WP_MAX; s[:, 5] = np.clip(np.maximum.reduce([self.inj_t + self.blood, self.inj0, self.inj1, self.tox / TOX_SEVERE]), 0, 1)   # 피로, 아픔(부상·식중독)
         s[:, 6] = ~(self.out | self.asleep); s[:, 7] = ~self.dead          # 깨어 있음: 의식이 있고 자지 않는다
         return s
 
@@ -200,6 +210,13 @@ class Physiology:
             L.transfer(food_acc(k), water_acc(k), dw)
             L.transfer(food_acc(k), air.account('products'), dm - dw); air.add_mass(X[k], 'products', dm - dw)
             g = min(dE, GLY_MAX - self.gly[k]); self.gly[k] += g; self.fat[k] += dE - g
+        # 식중독(A120): 위 독성 → 몸 독성 부하, 빠짐, 토하기
+        f_st = 1 - np.exp(-dt * r / TOX_STAGE)
+        a = self.gut_tox * f_st; b = self.inc * f_st; self.gut_tox -= a; self.inc += a - b
+        self.tox = self.tox * np.exp(-dt * r / TOX_CLEAR) + b
+        sick = np.where(live, np.clip(self.tox / TOX_SEVERE, 0, 1), 0.0); self.vomit_t = np.maximum(0.0, self.vomit_t - dt)
+        for k in np.nonzero(live & (self.tox > VOMIT_AT * TOX_SEVERE) & (self.vomit_t <= 0))[0]:
+            if L[food_acc(k)] > VOMIT_MIN: self._vomit(k, X[k])
         use = (BMR + walk + hand + shiver) * dt * r
         from_gly = np.minimum(self.gly, np.where(self.gly > 0, 0.5 * use, 0.0))
         self.gly = np.where(live, self.gly - from_gly, self.gly)
@@ -210,7 +227,7 @@ class Physiology:
             lost = min(max(have, 0.0), (INSENSIBLE + sweat[k]) * dt * r)
             if lost > 0: L.transfer(water_acc(k), air.account('vapor'), lost); air.add_mass(X[k], 'vapor', lost)
             have -= lost
-            self.bladder[k] += min(max(have, 0.0), (URINE_MIN + max(0.0, have - WATER0) / URINE_TAU) * dt * r)
+            self.bladder[k] += min(max(have, 0.0), (URINE_MIN + max(0.0, have - WATER0) / URINE_TAU + DIARRHEA * sick[k]) * dt * r)   # 설사는 오줌 길로(A120)
             if self.bladder[k] >= BLADDER: self._void(k, X[k])
         for k in np.nonzero(live)[0]: air.add_heat(X[k], float(dry[k]) * dt)
         # 졸림과 잠
@@ -243,6 +260,17 @@ class Physiology:
     def cap(self):
         """개체별 걷기 속도 상한(물을 7% 넘게 잃으면 걷기 1.4 m/s, 아니면 inf)."""
         return np.where(self.deficit() / MASS > WEAK, bs.WALK, np.inf) if len(self.T) else np.zeros(0)
+
+    def _vomit(self, k, x):
+        """토하기(A120): 위에 든 것을 모두 잃는다. 물 몫은 발밑 지표수(없으면 수증기), 마른 몫은 공기 생성 기체로(흡수한 마른 몫과 같은 길)."""
+        w = self.w; L = w.ledger; m = float(L[food_acc(k)]); wm = min(self.gut_w[k], m)
+        if wm > 0:
+            wat = w.bodywater._water_at(x)
+            if wat is not None: wat.surf.add(x[0], x[1], wm, food_acc(k))
+            else: L.transfer(food_acc(k), w.air.account('vapor'), wm); w.air.add_mass(x, 'vapor', wm)
+        if m - wm > 0: L.transfer(food_acc(k), w.air.account('products'), m - wm); w.air.add_mass(x, 'products', m - wm)
+        self.log.append((w.clock.tick, int(k), -2, 'vomit', m, float(self.gut_E[k])))   # (틱, 개체, 입, 토함, 잃은 kg, 잃은 J)
+        self.gut_w[k] = 0.0; self.gut_E[k] = 0.0; self.vomit_t[k] = VOMIT_GAP
 
     def _void(self, k, x):
         w = self.w; amt = float(self.bladder[k]); self.bladder[k] = 0.0
