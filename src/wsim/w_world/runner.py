@@ -79,6 +79,8 @@ class Runner:
         self.on_restart = None    # 관찰자 '처음부터': 새 World를 돌려준다(실험 보기가 장면을 다시 만든다)
         self.on_world = None      # 복원으로 세계가 바뀐 뒤 부른다(새 World)
         self.status_extra = None  # 관찰자 상태 줄에 더할 dict를 돌려준다(실험 기록 등)
+        self.on_command = None    # 실행기가 모르는 관찰자 명령(놓기·조종, A121): 알림 글을 돌려준다. 개체가 늘면 빈 버스 칸을 준다
+        self.notes = []           # 관찰자 알림으로 보낼 글(놀이터 동작 결과 등)
         self.idle = None; self._resume = None; self._waiting = None; self.bconn = None   # Env 저장·복원(snapshot / load_snapshot)
         if observer:
             a, b = self.ctx.Pipe(); from ..i_interface import observer as O
@@ -192,6 +194,10 @@ class Runner:
                 if n > POKE_N_S: J *= POKE_N_S / n
                 self.w.poke(b, J, np.asarray(m[3], float)); o = self.w.body_obj.get(b)
                 self.send_status('poked:' + (self.w.objects[o]['material'] if o is not None else 'body'))
+            elif self.on_command is not None:
+                ev = self.on_command(m); self.first_frame = True; self.ids = np.array(self.w.core.ids(), np.uint32)   # 놓은 잠든 몸체(나무)의 자세도 쓴다, 찌르기 번호
+                if len(self.w.agents) != len(self.slots): self._new_agents()
+                if ev: self.notes.append(ev)
 
     def send_status(self, event=None):
         """관찰자 상태 줄: 모의 시간, 저장 여부, 개체마다 손에 쥔 것(재료), 실행기가 더하는 것. event: 방금 한 일(알림)."""
@@ -203,6 +209,7 @@ class Runner:
                 b = int(w.core.gripped(k, h)); o = w.body_obj.get(b) if b >= 0 else None
                 held.append(None if o is None else w.objects[o]['material'])
             A.append(dict(held=held))
+        if event is None and self.notes: event = 'note:' + self.notes.pop(0)
         d = dict(t=float(w.clock.time), saved=self.saved is not None, restart=self.on_restart is not None, agents=A, event=event)
         if self.status_extra: d.update(self.status_extra())
         self.oconn.send(('status', d)); self.status_wall = time.perf_counter()
@@ -279,7 +286,7 @@ class Runner:
         self.observer_commands()
         if self.oconn is not None:
             self.follow_camera()
-            if time.perf_counter() - self.status_wall > 0.2 or self.paused: self.send_status()   # 정지 중 한 걸음은 틱마다
+            if time.perf_counter() - self.status_wall > 0.2 or self.paused or self.notes: self.send_status()   # 정지 중 한 걸음은 틱마다
             if self.w.clock.tick // 5000 != self.map_tick: self.map_tick = self.w.clock.tick // 5000; self.send_map()
         w = self.w; k = w.clock.tick; n = len(w.agents)
         if n != len(self.slots): raise RuntimeError('agent count changed without a corpse record (runner keeps one bus slot per agent)')
@@ -341,7 +348,17 @@ class Runner:
         if len(cs) == self.n_corpse: return
         for _, k, o in cs[self.n_corpse:]:
             sl = self.slots.pop(k); self.dead_eye[sl] = int(slot(self.w.objects[o]['body']))
-        self.gone |= self.w.removed; self.n_corpse = len(cs); pkg = self.package()   # package()가 지운 몸체 목록을 비운다: 프레임 쓰기가 지운 몸체를 읽지 않게 먼저 옮긴다
+        self.n_corpse = len(cs); self._rescene()
+
+    def _new_agents(self):
+        """관찰자 놀이터가 개체를 놓았다: 빈 버스 칸을 주고 렌더·관찰자에 장면을 다시 보낸다(눈 카메라 배치)."""
+        used = set(self.slots) | set(self.dead_eye); free = [s for s in range(len(self.S)) if s not in used]
+        if len(self.w.agents) - len(self.slots) > len(free): raise RuntimeError('no free bus slot for the new agent (Runner agent_slots)')
+        while len(self.slots) < len(self.w.agents): self.slots.append(free.pop(0))
+        self._rescene()
+
+    def _rescene(self):
+        self.gone |= self.w.removed; pkg = self.package()   # package()가 지운 몸체 목록을 비운다: 프레임 쓰기가 지운 몸체를 읽지 않게 먼저 옮긴다
         if self.render:                                     # 렌더가 옛 프레임을 다 가져간 뒤에 새 장면을 보낸다(사체가 지운 몸통의 칸을 다시 써 옛 프레임의 형상 판과 어긋났다)
             while self.bus.ctr[TAKEN] < self.bus.ctr[WRITTEN] and not self.bus.ctr[STOP]:
                 if not self.procs[0].is_alive(): raise RuntimeError('render process died')

@@ -123,22 +123,9 @@ class Nature:
             if len(trees) >= TREES_MAX: break
             g = w.ground(x, y)
             if rng.uniform() > np.clip((TREELINE - g) / 150.0, 0.0, 1.0): continue              # 높은 곳은 나무가 드물다(나무 한계선)
-            sap = rng.uniform() < SAPLINGS
-            r, Ht = (rng.uniform(0.015, 0.04), rng.uniform(1.2, 2.5)) if sap else (rng.uniform(0.08, 0.22), rng.uniform(3.0, 8.0))
-            ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
-            gb = max(w.ground(x + a_, y + b_) for a_, b_ in ring) + 0.002                  # 밑면이 땅에 박히지 않게(뿌리 이음이 땅 접촉과 다투지 않게)
-            lean = np.tan(np.radians(rng.uniform(1.0, 4.0))) * Ht * np.array([np.cos(t_ := rng.uniform(0, 2 * np.pi)), np.sin(t_)])   # 나무는 조금 기운다(잘리면 그쪽으로 쓰러진다)
-            Rc, hc = (rng.uniform(0.3, 0.6), rng.uniform(0.3, 0.6)) if sap else (rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0)
-            u = rng.normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True)
-            t_new = dict(base=np.array([x, y, gb]), lean=lean, Ht=Ht, r=r, c=np.array([x + lean[0], y + lean[1], gb + Ht]), Rc=Rc, hc=hc)
-            Rc = fit_crown(t_new, trunks)
-            if Rc is None: continue                                                         # 줄기가 이웃 수관을 뚫는다
-            V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7 + lean, np.full(8, Ht)]])
-            tr = w.add_object('wood', 'hull', V, [x, y, gb], grain=[0, 0, 1], active=False)
-            t_new['Rc'] = Rc; C = u * [Rc, Rc, hc]
-            cr = w.add_object('foliage', 'hull', C, t_new['c'], active=False)          # 줄기 끝이 수관 가운데
-            self.root(tr, cr, np.array([x, y, gb]), r)
-            trees.append((x, y, r)); n['tree'] += 1; trunks.append(dict(t_new, tr=tr, sap=sap))
+            t_new = self.tree(x, y, rng, rng.uniform() < SAPLINGS, trunks)
+            if t_new is None: continue                                                     # 줄기가 이웃 수관을 뚫는다
+            trees.append((x, y, t_new['r'])); n['tree'] += 1; trunks.append(t_new)
         n['branch'] = self.branches(trunks, np.random.default_rng([seed, 92, chunk[0] + 10000, chunk[1] + 10000]))
         def lay(mat, kind, size, x, y, h):
             """땅에 놓인 채 잠든 물체(바닥이 땅 높이 + 2 mm)."""
@@ -249,6 +236,25 @@ class Nature:
         return out
 
     # ---- 뿌리(A100): 줄기는 움직이는 나무 몸체이고 뿌리 자리에서 땅과 고정 이음으로 묶인다 ----
+    def tree(self, x, y, rng, sap, trunks):
+        """(x, y)에 나무 하나(줄기·수관, 뿌리로 땅에 묶음)를 세운다. sap: 어린 나무. 줄기가 trunks의 수관을 뚫으면 None(아무것도 만들지 않는다)."""
+        w = self.w
+        r, Ht = (rng.uniform(0.015, 0.04), rng.uniform(1.2, 2.5)) if sap else (rng.uniform(0.08, 0.22), rng.uniform(3.0, 8.0))
+        ang = np.linspace(0, 2 * np.pi, 9)[:8]; ring = np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
+        gb = max(w.ground(x + a_, y + b_) for a_, b_ in ring) + 0.002                  # 밑면이 땅에 박히지 않게(뿌리 이음이 땅 접촉과 다투지 않게)
+        lean = np.tan(np.radians(rng.uniform(1.0, 4.0))) * Ht * np.array([np.cos(t_ := rng.uniform(0, 2 * np.pi)), np.sin(t_)])   # 나무는 조금 기운다(잘리면 그쪽으로 쓰러진다)
+        Rc, hc = (rng.uniform(0.3, 0.6), rng.uniform(0.3, 0.6)) if sap else (rng.uniform(1.0, 2.5) * Ht / 6.0, rng.uniform(1.5, 3.0) * Ht / 6.0)
+        u = rng.normal(size=(24, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True)
+        t_new = dict(base=np.array([x, y, gb]), lean=lean, Ht=Ht, r=r, c=np.array([x + lean[0], y + lean[1], gb + Ht]), Rc=Rc, hc=hc)
+        Rc = fit_crown(t_new, trunks)
+        if Rc is None: return None
+        V = np.concatenate([np.c_[ring, np.zeros(8)], np.c_[ring * 0.7 + lean, np.full(8, Ht)]])
+        tr = w.add_object('wood', 'hull', V, [x, y, gb], grain=[0, 0, 1], active=False)
+        t_new['Rc'] = Rc; C = u * [Rc, Rc, hc]
+        cr = w.add_object('foliage', 'hull', C, t_new['c'], active=False)          # 줄기 끝이 수관 가운데
+        self.root(tr, cr, np.array([x, y, gb]), r)
+        return dict(t_new, tr=tr, sap=sap)
+
     def root(self, tr, cr, base, r):
         """줄기 tr(밑 가운데 base)을 땅에, 수관 cr을 줄기 끝에 묶는다. 뿌리 상한: 당김 = 나무 인장 강도 대신 휨 강도 × 단면(뽑히기),
         토크 = 휨 강도 × 단면 계수 π r³ / 4(꺾이기). 수관 이음은 수관 무게의 50배·토크 같은 값(바람·사람이 흔들어도 그대로, 줄기와 함께 쓰러진다)."""

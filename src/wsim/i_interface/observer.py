@@ -2,6 +2,8 @@
 정답(몸체 칸)을 볼 수 있는 특권 뷰다. 상태는 바꾸지 않고 명령만 물리 프로세스로 보낸다. 렌더와 같은 공유 메모리 자세를 읽는다.
 키: space 정지/재생, . 한 걸음(0.1초), n 빠르게, b 느리게, t 개체 따라가기(3인칭), c 개체 눈 시점, v 자유 시점, 0 처음 시점,
 g 앞(가운데 +)의 물체를 찌름, k 저장, l 복원.
+tools(세계 보기, A121): 화면을 눌러 사람·동물·돌·나무를 땅에 놓고(놀이터, 물리 프로세스의 sandbox), 개체 하나를 조종한다(play: w s 앞뒤, a d 옆,
+Shift 달리기, 끌기·← → 돌기, e 집기/놓기, z 쪼그리기). 조종 중 시점은 그 개체 뒤 3인칭이다.
 stream=(host, port): 창 없이(offscreen) 그린 화면을 브라우저로 보낸다(MJPEG). 브라우저 키는 같은 명령 길을 타고, w a s d r f와 화살표는 누르는 동안
 자유 시점을 움직이고(초당 3 m·60°, Shift면 이동 5배), 화면을 끌면 둘러본다. 자유 시점이 다른 청크로 가면 물리 프로세스에 알린다(개체 없는 세계는 상세 창이 따라온다, A97)."""
 import time
@@ -166,9 +168,9 @@ def win_key(viewer, k):
     except RuntimeError: return False
 
 
-def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None, cam0=None, title=None, choices=None):
+def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, shot=None, stream=None, cam0=None, title=None, choices=None, tools=None):
     """script: 시험용 키 입력 열[(프레임, 키)]. 창 없이도 같은 명령 길을 탄다. shot: (프레임, png 경로) 화면 저장.
-    cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다). title: 브라우저 화면 제목. choices: 고를 수 있는 장면 [[이름, 제목], ...](바꾸면 실행기 on_restart(이름))."""
+    cam0: 첫 자유 시점 [x, y, z, yaw, pitch](없으면 원점 작업대를 비스듬히 내려다본다). title: 브라우저 화면 제목. choices: 고를 수 있는 장면 [[이름, 제목], ...](바꾸면 실행기 on_restart(이름)). tools: 놓을 수 있는 것 [[종류, 이름], ...](실행기 on_command)."""
     import sapien
     bus = Bus(*bus_args)
     pkg = conn.recv(); rs = RenderScene(pkg, bus.n_slots, shadows=True); torso = pkg.get('obs_torso', pkg['torso_slots'])
@@ -186,8 +188,9 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
     home = list(cam0) if cam0 is not None else [-1.6, -1.2, 1.9, 0.46, 0.42]
     latest, web_keys, cam_state, now = [None, 0], [], list(home), set()   # 브라우저 첫 시점
     held, look, map_png, sent_chunk, cmds = set(), [0.0, 0.0, 0.0], [None], None, []
-    mode_v, fol = 'free', [2.2, 0.0, 0.35]                                 # 시점: free 자유, follow 따라가기, eye 개체 눈
-    info = dict(title=title or 'wsim', paused=False, speed=1.0, view='free', agent=0, agents=len(torso), real=None, status={}, events=[], seq=0, size=list(size), choices=choices or [])
+    mode_v, fol = 'free', [2.2, 0.0, 0.35]                                 # 시점: free 자유, follow 따라가기, eye 개체 눈, play 조종(3인칭)
+    play_t, sent_drive, player = None, None, None                           # 조종을 부른 벽시계, 마지막으로 보낸 걷기 명령, 실행기가 알린 조종 개체
+    info = dict(title=title or 'wsim', paused=False, speed=1.0, view='free', agent=0, agents=len(torso), real=None, status={}, events=[], seq=0, size=list(size), choices=choices or [], tools=tools or [])
     hist = []                                                              # (벽시계, 모의 시간): 실제 배속
     def note(text):
         info['seq'] += 1; info['events'] = (info['events'] + [[info['seq'], text]])[-8:]
@@ -211,6 +214,8 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
                 if switched: note('장면을 바꿨습니다: ' + st.get('title', st['scene']))
                 elif ev in EVENTS: note(EVENTS[ev])
                 elif ev and ev.startswith('poked:'): note('찔렀습니다: ' + ev[6:])
+                elif ev and ev.startswith('note:'): note(ev[5:])
+                player = st.get('player')
                 if ev in ('restored', 'restarted'): hist.clear()
                 if switched and st.get('home'):                       # 그 실험의 첫 시점으로
                     home = list(st['home'])
@@ -221,7 +226,10 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
                 if viewer is not None: viewer.set_scene(rs.scene)
                 else: cam = rs.scene.add_camera('observer', size[0], size[1], FOVY, 0.1, 6000.0); cam.set_local_pose(pose)
         if view >= len(torso): view = len(torso) - 1
-        if not torso and mode_v != 'free': mode_v = 'free'; view = -1
+        if mode_v == 'play' and view < 0 and player is not None and player < len(torso):   # 실행기가 조종 개체를 알렸다: 그 등 뒤에서 본다
+            view = player; fol[:] = [3.0, torso_yaw(bus.pose, torso[view]), 0.3]
+        if mode_v == 'play' and view < 0 and time.perf_counter() - play_t > 3.0: mode_v = 'free'; conn.send(('play_stop',))   # 조종할 개체를 못 만들었다(알림이 이유를 말한다)
+        if not torso and mode_v not in ('free', 'play'): mode_v = 'free'; view = -1
         P = bus.pose.copy(); A = bus.active.copy(); R = bus.rev.copy(); tick = int(bus.ctr[WRITTEN])
         if tick >= 0:
             try: rs.update(P, R, A, last is None or tick // 500 != last // 500)
@@ -240,7 +248,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         if cam is not None and mode_v == 'free' and now & (MOVES | {'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'}):
             for k in now: cam_state = fly(cam_state, k)
             moved = True
-        if mode_v == 'follow':
+        if mode_v in ('follow', 'play'):
             arrows = {'ArrowLeft': (1, 0), 'ArrowRight': (-1, 0), 'ArrowUp': (0, -1), 'ArrowDown': (0, 1)}
             for k, (dy, dp) in arrows.items():
                 if k in held or k in now: fol[1] += TURN / fps * dy; fol[2] = float(np.clip(fol[2] + TURN / fps * dp, -1.2, 1.5))
@@ -255,8 +263,13 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
             look[0] = look[1] = look[2] = 0.0
             moved = True
         elif mode_v != 'free': look[0] = look[1] = look[2] = 0.0
+        def cam_now():
+            cp = viewer.window.get_camera_pose() if viewer is not None else cam.get_local_pose(); return np.array(cp.p), np.array(cp.q)
         def go(c, v=None):
-            nonlocal paused, speed, view, mode_v, cam_state, moved
+            nonlocal paused, speed, view, mode_v, cam_state, moved, play_t, sent_drive
+            if mode_v == 'play' and c in ('follow', 'eye', 'free', 'home', 'play'):
+                conn.send(('play_stop',)); cam_state = follow_pose(P, torso[view], fol) if view >= 0 else cam_state; mode_v = 'free'; view = -1
+                if c in ('free', 'play') and v is None: set_cam(cam_state); return   # 조종 단추를 다시 누르면 그만
             if c == 'pause': paused = not paused if v is None else v == '1'; conn.send(('pause', paused))
             elif c == 'step':
                 if not paused: paused = True; conn.send(('pause', True))
@@ -278,6 +291,10 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
             elif c == 'restore': conn.send(('restore',))
             elif c == 'restart': conn.send(('restart',))
             elif c == 'scene' and v in [k for k, _ in info['choices']]: conn.send(('restart', v)); note('장면을 바꾸는 중…')
+            elif c == 'play' and info['tools']:                    # v: 개체 번호(없으면 첫 개체, 개체가 없으면 화면 가운데 땅에 사람을 놓는다)
+                p_, q_ = cam_now(); conn.send(('play', None if v is None else int(v), p_.tolist(), cam_ray(q_, 0.5, 0.5, size).tolist(), cam_state[3]))
+                mode_v, view, play_t, sent_drive = 'play', -1, time.perf_counter(), None
+            elif c == 'act' and mode_v == 'play' and v in ('grab', 'squat'): conn.send(('act', v))
         for c in todo:
             name = c.get('c')
             if name == 'poke':
@@ -287,6 +304,11 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
                 hit = pick(P, A, np.array(cp.p), np.array(cp.q), f=cam_ray(np.array(cp.q), u, v, size))
                 if hit: conn.send(('poke', hit[0], (POKE_N_S * hit[1]).tolist(), P[hit[0], :3].tolist()))
                 else: note('찌를 물체가 없습니다(10 m 안, 움직일 수 있는 것)')
+            elif name == 'place' and info['tools']:
+                p_, q_ = cam_now()
+                try: u, v = float(c.get('u', 0.5)), float(c.get('v', 0.5))
+                except ValueError: continue
+                d_ = cam_ray(q_, u, v, size); conn.send(('place', c.get('k'), p_.tolist(), d_.tolist(), float(np.arctan2(d_[1], d_[0]))))
             elif name: go(name, c.get('v'))
         if moved and mode_v == 'free':
             set_cam(cam_state)
@@ -298,6 +320,8 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         if pressed('b'): go('speed', max(speed / 2, 0.125))
         if pressed('c'): go('eye')
         if pressed('t'): go('follow')
+        if pressed('e'): go('act', 'grab')
+        if pressed('z'): go('act', 'squat')
         if pressed('v'): go('free')
         if pressed('0'): go('home')
         if pressed('k'): go('save')
@@ -305,7 +329,10 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         if mode_v == 'eye' and view >= 0:
             p, q = eye_pose(P, torso[view])
             viewer.set_camera_pose(sapien.Pose(p, q)) if viewer is not None else cam.set_local_pose(sapien.Pose(p, q))
-        elif mode_v == 'follow' and view >= 0: set_cam(follow_pose(P, torso[view], fol))
+        elif mode_v in ('follow', 'play') and view >= 0: set_cam(follow_pose(P, torso[view], fol))
+        if mode_v == 'play':                                        # 걷기 명령: 누른 키 + 카메라 yaw(몸이 그쪽으로 돈다). 바뀔 때만 보낸다
+            dr = (float(('w' in held) - ('s' in held)), float(('a' in held) - ('d' in held)), round(float(fol[1]), 2), 'Shift' in held)
+            if dr != sent_drive: conn.send(('drive', *dr)); sent_drive = dr
         if pressed('g'):
             cp = viewer.window.get_camera_pose() if viewer is not None else cam.get_local_pose()
             hit = pick(P, A, np.array(cp.p), np.array(cp.q))

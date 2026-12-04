@@ -86,13 +86,13 @@
    ```bash
    .wsenv/ws-a/bin/python bench/exp_view.py --web 8000
    ```
-   - 실험은 화면 위 목록에서 바꾼다. 조작은 화면 아래 버튼과 `?`(키 목록)에 있다. 화면을 두 번 누르면 그 자리의 물체를 찌른다.
+   - 실험은 화면 왼쪽 위 '실험' 목록에서 바꾼다. 조작은 화면 아래 버튼과 `?`(키 목록)에 있다. 화면을 두 번 누르면 그 자리의 물체를 찌른다.
    - 다른 컴퓨터에서 볼 때는 SSH 터널(`ssh -L 8000:127.0.0.1:8000 이 컴퓨터`)이나 VS Code 포트 전달로 연다.
    - 옵션: 실험 번호(예: `bench/exp_view.py 07 --web 8000`)로 그 실험부터 시작, `--sim 600` 모의 시간(기본 3600초 뒤 끝난다), `--size 1280x720` 화면 크기, `--noise-seed N` 실행 잡음 시드.
 
 ### 그 밖의 명령
 
-- 자연 세계를 돌아다니며 보기(지도는 `/map`): `.wsenv/ws-a/bin/python bench/world_view.py --web 8000`. `--seed N`은 다른 세계, `--cam X Y Z YAW PITCH`는 첫 시점, `--speed 8`은 빨리 돌리기다.
+- 자연 세계를 돌아다니며 보기(지도는 `/map`): `.wsenv/ws-a/bin/python bench/world_view.py --web 8000`. `--seed N`은 다른 세계, `--cam X Y Z YAW PITCH`는 첫 시점, `--speed 8`은 빨리 돌리기다. 화면 왼쪽 위 '놓기'에서 종류를 고르고 땅을 누르면 사람·동물·돌·나무를 놓고, '내 캐릭터'(j)로 사람 하나를 조종한다(w s a d 걷기, Shift 달리기, 끌기 둘러보기, e 집기/놓기, z 쪼그리기, j 그만).
 - 전체 시험(약 10분): `.wsenv/ws-a/bin/python -m pytest -q`
 - 속도 시험(P08)만: `.wsenv/ws-a/bin/python bench/p03.py`
 - 여러 잡음 시드에서 실험 성공률 보기: `PYTHONPATH=src .wsenv/ws-a/bin/python -m wsim.experiments.seeds exp01 exp07 --seeds 0 1 2 3 4`
