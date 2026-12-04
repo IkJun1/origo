@@ -20,7 +20,9 @@ def test_exp12_resin_haft_cut_and_overload():
     cap = (w.ledger[('object', sc['resin'])] / 1070.0) ** (2 / 3)
     assert all(abs(F / (1e6 * cap) - 1) <= 1e-9 for F in rec['joint_F']), (rec['joint_F'], cap)
     assert rec['joined_before_cut'] and rec['joined_after_cut'] and rec['held_after_cut'] and rec['cut_s'] is not None, rec
-    assert rec['overload_released'] and rec['separation'] > 0.01, rec
+    # 풀린 날이 자루와 1 cm 넘게 어긋났다(A124). 예전 기준 '가장 가까운 꼭짓점 거리 > 1 cm'는 이어 있을 때도 2.3 cm라(거친 메시) 아무것도 보지 못했다.
+    # 날은 자루 홈에 얹힌 채 같이 딸려 오므로 자루 좌표에서 본 날 중심의 밀림으로 잰다(A124 2.0 cm, A123 커밋은 세계 좌표 어림 약 1.7 cm)
+    assert rec['overload_released'] and rec['blade_shift'] > 0.01, rec
     # 날이 돌을 밀어 풀렸다(A123 전의 거짓 통과: 돌이 어깨에서 0.73 m라 손이 닿지 못해 날이 돌에 닿지 않은 채 톱 자국에 끌려 풀렸다). 손은 자루 끝을 받쳐 쥔 채다
     assert rec['butt_gripped'] and abs(rec['edge_gap']) < 0.01, rec
     w.ledger.check_closed(); w.water.check(); w.air.check()

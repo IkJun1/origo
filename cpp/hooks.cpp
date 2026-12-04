@@ -65,7 +65,12 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 	const Vec3 g = ps->GetGravity(); const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
 	for (auto &ag : agents) {
 		Body *torso = L.TryGetBody(BodyID(ag.torso)); RMat44 T = torso->GetCenterOfMassTransform(); Quat qt = torso->GetRotation();
-		Vec3 vt = torso->GetLinearVelocity();
+		Vec3 vt = torso->GetLinearVelocity(), wt = torso->GetAngularVelocity(); RVec3 tc = T.GetTranslation();
+		// 몸통 따라 들기(A124): 팔 무게를 받치듯 몸통이 가속·회전할 때 팔 마디가 같이 움직이는 데 드는 힘을 A가 건다(반작용은 몸통 어깨에).
+		// 없으면 걷기 시작·돌기에서 손이 2~3 cm 처지고 거의 편 팔의 팔꿈치가 8 cm 흔들렸다. 늘어짐이면 걸지 않는다
+		Vec3 at = (vt - Vec3(ag.vprev[0], ag.vprev[1], ag.vprev[2])) / dt, alt = (wt - Vec3(ag.wprev[0], ag.wprev[1], ag.wprev[2])) / dt;
+		vt.StoreFloat3(reinterpret_cast<Float3 *>(ag.vprev)); wt.StoreFloat3(reinterpret_cast<Float3 *>(ag.wprev));
+		auto carry = [&](RVec3 p) { Vec3 r = Vec3(p - tc); return ag.limp ? Vec3::sZero() : at + alt.Cross(r) + wt.Cross(wt.Cross(r)); };
 		auto *base = static_cast<SixDOFConstraint *>(cons[ag.base].c.GetPtr());
 		bool moving = ag.depth != ag.squat;
 		if (moving) { float dm = prm.squat_rate * dt; ag.depth += std::clamp(ag.squat - ag.depth, -dm, dm); }   // 다리 힘은 재지 않는다(위치 구동, 7.2절)
@@ -94,12 +99,21 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			Body *hand = L.TryGetBody(BodyID(ag.hand[h])), *fore = L.TryGetBody(BodyID(ag.fore[h])), *upper = L.TryGetBody(BodyID(ag.upper[h]));
 			RVec3 sh = T * V(ag.shoulder[h]);
 			// 자기 팔 무게는 A가 받친다(근육이 팔을 드는 몫). 쥔 물체 무게는 받치지 않는다(3.5절)
-			float m = 0; for (Body *l : {upper, fore, hand}) { float ml = 1.0f / l->GetMotionProperties()->GetInverseMass(); l->AddForce(-ml * g); m += ml; }
-			torso->AddForce(m * g, sh);
-			float s = std::clamp(cm.stiff[h], 0.0f, 1.0f);
-			Vec3 x = Vec3(hand->GetCenterOfMassPosition() - T * V(cm.x[h])), v = hand->GetLinearVelocity();
-			Vec3 vstar = vt + qt * V(cm.xv[h]);
-			Vec3 F = s * (-prm.K * x + prm.D * (vstar - v)) + qt * V(cm.ff[h]);   // 감쇠도 강성 비율을 곱한다: s = 0이면 앞먹임 힘만 남는다
+			float m = 0; Vec3 Fc = Vec3::sZero();
+			for (Body *l : {upper, fore, hand}) { float ml = 1.0f / l->GetMotionProperties()->GetInverseMass(); Vec3 a = ml * carry(l->GetCenterOfMassPosition()); l->AddForce(a - ml * g); m += ml; Fc += a; }
+			torso->AddForce(m * g - Fc, sh);
+			// 기본 근긴장(A124): 명령 강성 s가 tone보다 낮으면 모자란 몫 t = tone − s로 손을 잡은 자리(몸통 기준)에 둔다. C가 고정에 드는 힘을 배우지 않는다.
+			// 자리는 s ≥ tone인 동안 지금 손을 따라가고, s가 내려가는 순간 잡힌다. 늘어짐이면 없다
+			float s = std::clamp(cm.stiff[h], 0.0f, 1.0f), t = ag.limp || cm.ff[h][0] != 0 || cm.ff[h][1] != 0 || cm.ff[h][2] != 0 ? 0.0f : std::max(0.0f, prm.tone - s);   // 앞먹임 힘을 명령하면 비킨다(7.1절 '강성 0이면 앞먹임 힘만')
+			Quat qh = hand->GetRotation();
+			if (t == 0 || !ag.rest_on[h]) {
+				Vec3(T.Inversed() * hand->GetCenterOfMassPosition()).StoreFloat3(reinterpret_cast<Float3 *>(ag.rest_x[h]));
+				Quat qr = (qt.Conjugated() * qh).Normalized(); ag.rest_q[h][0] = qr.GetW(); ag.rest_q[h][1] = qr.GetX(); ag.rest_q[h][2] = qr.GetY(); ag.rest_q[h][3] = qr.GetZ();
+			}
+			ag.rest_on[h] = t > 0;
+			Vec3 v = hand->GetLinearVelocity();
+			auto pd = [&](const float *xl, Vec3 xv) { RVec3 P = T * V(xl); return -prm.K * Vec3(hand->GetCenterOfMassPosition() - P) + prm.D * (vt + wt.Cross(Vec3(P - tc)) + xv - v); };   // 목표점의 몸통 따라 속도(회전 몫 포함)
+			Vec3 F = s * pd(cm.x[h], qt * V(cm.xv[h])) + t * pd(ag.rest_x[h], Vec3::sZero()) + qt * V(cm.ff[h]);   // 감쇠도 강성 비율을 곱한다: s = t = 0이면 앞먹임 힘만 남는다
 			const float Fm = prm.Fmax * ag.cap[h], Pm = prm.Pmax * ag.cap[h];
 			float fn = F.Length(); if (fn > Fm) { F *= Fm / fn; ag.sat[h] = 1; }
 			float P = F.Dot(v - vt); if (P > Pm) { F *= Pm / P; ag.sat[h] = 1; }
@@ -107,12 +121,10 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			ag.work[h] += std::max(0.0f, F.Dot(v - vt)) * dt; ag.tens[h][0] += F.Length();
 			F.StoreFloat3(reinterpret_cast<Float3 *>(ag.force[h]));
 			// 손목: 명시적 회전 PD 토크(J-10과 같은 이유로 구속 모터 대신), 토크 상한
-			Quat qe = (qt * Quat(cm.q[h][1], cm.q[h][2], cm.q[h][3], cm.q[h][0]).Normalized()) * hand->GetRotation().Conjugated();
-			if (qe.GetW() < 0) qe = -qe;
-			Vec3 ax; float ang; qe.GetAxisAngle(ax, ang);
+			auto rerr = [&](const float *q) { Quat qe = (qt * Quat(q[1], q[2], q[3], q[0]).Normalized()) * qh.Conjugated(); if (qe.GetW() < 0) qe = -qe; Vec3 ax; float ang; qe.GetAxisAngle(ax, ang); return ang * ax; };
 			float Imin = 1.0f / hand->GetMotionProperties()->GetInverseInertiaDiagonal().ReduceMax();
 			float Dr = std::min(2.0f * std::sqrt(prm.Kr * Imin), 0.5f * Imin / dt);   // 명시적 감쇠가 dt에서 안정한 한도
-			Vec3 tau = s * (prm.Kr * ang * ax - Dr * (hand->GetAngularVelocity() - fore->GetAngularVelocity()));
+			Vec3 tau = prm.Kr * (s * rerr(cm.q[h]) + t * rerr(ag.rest_q[h])) - (s + t) * Dr * (hand->GetAngularVelocity() - fore->GetAngularVelocity());
 			float tn = tau.Length(); if (tn > prm.Tmax) tau *= prm.Tmax / tn;
 			hand->AddTorque(tau); torso->AddTorque(-tau); ag.tens[h][1] += tau.Length();   // 반작용은 몸통에(A122, 손 힘과 같이 A11): 아래팔에 걸면 곧은 팔이 그 축으로 팽이처럼 돌았다(30 N·m에 19 rad/s)
 			// 위팔 비틀림(A122): 어깨–손목 선 둘레로 팔이 도는 것은 손 자리를 바꾸지 않는 자유도다. 사람은 근긴장으로 팔꿈치를 몸통 아래·뒤로 두고
@@ -134,8 +146,8 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			// 곧은 팔(팔꿈치가 선 위)에서는 그 빠르기가 정의되지 않아 위팔 축 둘레 돌림으로 바꿔 간다
 			float el = e.Length(), f = std::min(1.0f, el / 0.02f), sr = (upper->GetAngularVelocity() - torso->GetAngularVelocity()).Dot(u);
 			if (f > 0) {
-				Vec3 rel = upper->GetLinearVelocity() - (vt + torso->GetAngularVelocity().Cross(Vec3(sh - T.GetTranslation())));
-				sr = f * (rel.Dot(u.Cross(e / el)) / el - torso->GetAngularVelocity().Dot(u)) + (1 - f) * sr;
+				Vec3 rel = upper->GetLinearVelocity() - (vt + wt.Cross(Vec3(upper->GetCenterOfMassPosition() - tc)));   // 위팔 중심에서 몸통 강체 속도를 뺀다(A124: 어깨 점 속도와 −ω·u로 빼면 위팔 중심의 선 방향 몫 d·(ω·ê)/|e|가 남아 몸통이 돌 때 팔꿈치가 11 cm 밀렸다)
+				sr = f * rel.Dot(u.Cross(e / el)) / el + (1 - f) * sr;
 			}
 			float dw = target - sr;
 			dw = std::clamp(0.5f * dw, -prm.swivel_T * dt / Isw, prm.swivel_T * dt / Isw);   // 한 스텝에 절반만 당긴다(넘어가지 않는다)

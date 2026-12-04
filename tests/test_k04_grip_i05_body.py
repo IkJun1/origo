@@ -169,6 +169,47 @@ def test_arm_twist_settles_and_elbow_hangs():
     assert np.linalg.norm(quat_mat(T[None, 3:7])[0].T @ (hx - T[:3]) - carry) < 0.03
 
 
+def test_arm_tone_holds_without_command():
+    """팔을 제자리에 두는 힘은 A가 기본으로 건다(A124). C가 힘을 얼마 줘야 고정되는지 배울 필요가 없다. 기준은 고치기 전에 적었다:
+    - 강성 0 명령(C '가만히', 목표 0): 손을 굽힌 자리(몸통 앞 0.35, 오른쪽 0.2, 위 0.05 m)에 둔 뒤 명령을 끊고 걷고(1 m/s 1.5초),
+      걸으며 돌고(1.5 rad/s 1.5초) 서는(1초) 동안 손이 몸통 기준 처음 자리에서 3 cm 안, 손 자세 10° 안, 팔꿈치 5 cm 안이다.
+    - 강성 1로 늘어뜨린 팔을 잡은 채(꼭두각시 기본) 같은 동작을 하면 손이 1 cm 안, 팔꿈치 3 cm 안이다(고치기 전 손 3.0 cm, 팔꿈치 8.0 cm).
+    - 강성 0 명령에서 손을 옆으로 10 N 0.3초 밀면 근긴장이 버텨 3 cm 안이고, 늘어짐(limp)이면 근긴장이 없어 3 cm 넘게 밀린다.
+      강성 0에 앞먹임 힘 10 N을 명령하면 근긴장이 비켜 3 cm 넘게 움직인다(7.1절 '강성 0이면 앞먹임 힘만', 고치기 전에 적었다).
+      (처음에는 늘어짐을 같은 걷기로 적었는데 늘어지면 몸통도 영 명령이라 걷지 않아 시험이 되지 않았다. 고친 코드를 돌려 보고 알아 밀기로 바꿨다)"""
+    from wsim.o_optics.scene import quat_mat
+    def hand_t(w):
+        X = w.core.poses64(np.array([w.agents[0]['torso'], w.agents[0]['hand'][1]], np.uint32)); R = quat_mat(X[:, 3:7])
+        return R[0].T @ (X[1, :3] - X[0, :3]), R[0].T @ R[1]
+    def run_moves(w, cmd):
+        x0, r0 = hand_t(w); e0 = arm_frames(w)[1][1]; worst = np.zeros(3)
+        for v in [(1.0, 0, 0)] * 150 + [(1.0, 0, 1.5)] * 150 + [(0, 0, 0)] * 100:
+            cmd[0, 0:3] = v; w.control_tick(cmd); x, r = hand_t(w)
+            worst = np.maximum(worst, [np.linalg.norm(x - x0) * 100, rot_deg(r0, r), np.linalg.norm(arm_frames(w)[1][1] - e0) * 100])
+        return worst
+    w = one_agent(); w.core.set_vmax(0, bs.WALK); cmd = hold_cmd(x=[0.35, -0.2, 0.05])
+    for _ in range(100): w.control_tick(cmd)
+    cmd[0, 3:9] = 0; cmd[0, 23:25] = 0
+    hand, rot, elbow = run_moves(w, cmd)
+    assert hand < 3.0 and rot < 10.0 and elbow < 5.0, (hand, rot, elbow)
+    from wsim.i_interface.puppet import Puppet
+    w = one_agent(); w.core.set_vmax(0, bs.WALK); cmd = Puppet(w, 0).apply()[None]
+    for _ in range(20): w.control_tick(cmd)
+    hand, rot, elbow = run_moves(w, cmd)
+    assert hand < 1.0 and elbow < 3.0, (hand, rot, elbow)
+    moved = []
+    for limp, ff in ((False, False), (True, False), (False, True)):
+        w = one_agent(); cmd = Puppet(w, 0).apply()[None]; cmd[0, 23:25] = 0
+        for _ in range(20): w.control_tick(cmd)
+        w.core.set_limp(0, limp); x0 = hand_t(w)[0]
+        if ff: cmd[0, 28:31] = [0, 10.0, 0]
+        for _ in range(30):
+            if not ff: w.core.push(w.agents[0]['hand'][1], [0, 10.0, 0], pose(w, w.agents[0]['hand'][1])[:3])
+            w.control_tick(cmd)
+        moved.append(np.linalg.norm(hand_t(w)[0] - x0) * 100)
+    assert moved[0] < 3.0 < min(moved[1], moved[2]), moved
+
+
 GRIPPED = {'stick': ('wood', [0.15, 0.0125, 0.0125]), 'bar': ('granite', [0.15, 0.02, 0.02]), 'cube': ('granite', [0.02] * 3)}
 
 

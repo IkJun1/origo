@@ -130,11 +130,15 @@ def overload(sc, rec, push=0.12, h=1, gap=0.03):
     rec['butt_gripped'] = p.held(h) == w.objects[sc['handle']]['body']
     from ..b_body import l2 as L2                                          # 밀기는 B 누르며 움직이기 실행기(BM3): 날 끝을 +x로 K × (2 cm + push), 구동기 상한 300 N
     F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push))
+    def rel():                                                             # 자루 좌표에서 본 날 중심
+        Rh, xh = w.body_frame(sc['handle']); return Rh.T @ (w.body_frame(sc['blade'])[1] - xh)
+    rel0 = rel()
     for _ in p.l2(L2.PRESS, [*p.to_body(face), 0, 0, 0, F, 1.5, 1, *p.in_hand(edge_mid(), h), *p.dir_body([1.0, 0, 0]), 0], h):
         yield
         if not joined(w) or p.held(h) is None: break
     rec['overload_released'] = not joined(w); rec['edge_gap'] = float(face[0] - edge_mid()[0])   # 풀린 때 날 끝과 돌 면 사이(m)
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x - [0.10, 0, -0.05], q=q, T=0.6); yield from p.wait(1.0)
+    rec['blade_shift'] = float(np.linalg.norm(rel() - rel0))              # 밀기 전부터 끝까지 날이 자루 안에서 밀려난 거리(이음이 실제로 풀렸다)
 
 
 def script(sc, rec):

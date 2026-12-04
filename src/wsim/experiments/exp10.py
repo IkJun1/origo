@@ -61,7 +61,7 @@ def script(sc, rec):
     """EXP10 전체: 황토로 돌판에 선 긋기 → 새기개로 나무판에 홈 긋기."""
     w = sc['world']
     Vs, _ = w.mesh_world(sc['slab']); top = np.array([SLAB_AT[0], 0, Vs[:, 2].max()])
-    yield from stroke(sc, rec, 1, sc['ochre'], top, SLAB_AT[1] - 0.06, SLAB_AT[1] + 0.06, key='ochre')
+    yield from stroke(sc, rec, 1, sc['ochre'], top, SLAB_AT[1] - 0.06, SLAB_AT[1] + 0.06, passes=3, key='ochre')   # 두 번이면 진함 문턱(α 0.25) 언저리라 길이가 작은 차이에 8.8 → 5.9~7.7 cm로 흔들렸다(A124). 선이 보일 때까지 한 번 더 문지른다
     rec['ochre_line'] = mark_extent(w, sc['slab'], 'pigment')
     Vb, _ = w.mesh_world(sc['board']); top = np.array([BOARD_AT[0], 0, Vb[:, 2].max()])
     yield from stroke(sc, rec, 0, sc['burin'], top, BOARD_AT[1] - 0.06, BOARD_AT[1] + 0.06, press=0.012, speed=0.04, passes=4, key='burin')
