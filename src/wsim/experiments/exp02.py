@@ -6,9 +6,9 @@
 갈라짐·부러짐은 결 방향 파괴 에너지·휨 강도(물성)와 충돌·형상에서 나온다(fracture.wedge, World.add_stick)."""
 import numpy as np
 from ..w_world.world import World
-from ..i_interface.puppet import Puppet
+from ..i_interface.puppet import Puppet, qmul, axis_angle
 from ..i_interface import body_spec as bs
-from .common import prism, strike, lowest_point
+from .common import prism, strike
 from .exp01 import step, TOP, BENCH, HOME
 
 LOG_AT = np.array([0.40, -0.24]); LYING_AT = np.array([0.40, -0.10]); STICK_Y = 0.07; STICK_X = (0.24, 0.60)   # 눕힌 통나무는 막대에서 14 cm(BM3: 실행 잡음으로 비껴 맞은 통나무가 8 cm 옆 막대를 쳐 떨어뜨렸다)
@@ -42,13 +42,30 @@ def wood_pieces(w):
     return [o for o, v in w.objects.items() if v['material'] == 'wood' and v['body'] is not None and not v.get('static')]
 
 
-def chop(sc, rec, target, key, n=12, speed=6.0):
-    """손도끼 날(가장 낮은 점)로 target 물체 윗면 가운데를 위에서 친다. 갈라지면 멈춘다. rec[key] = (친 횟수, 갈라졌나)."""
+def blade(w, axe):
+    """날 가운데와 날 방향: 날 쪽 꼭짓점(가장 낮은 점에서 2 cm 안)의 평균과 그 점들이 가장 길게 퍼진 가로 방향(날이 이 빠져 납작해져도. 가장 낮은 점은 날 한쪽 끝이다)."""
+    V, _ = w.mesh_world(axe); B = V[V[:, 2] < V[:, 2].min() + 0.02]; m = B.mean(0)
+    return m, np.linalg.svd((B - m)[:, :2], full_matrices=False)[2][0]
+
+
+def square_blade(sc, h=1):
+    """C 대용이 날을 보고 손목을 세로축으로 돌려 날을 세계 y에 맞춘다(타격에 도끼가 손에서 돌거나 손이 비틀려도. 가로결이 결 따라 갈라진 원인, A129)."""
+    w, p = sc['world'], sc['puppet']; e = blade(w, sc['axe'])[1]
+    a = np.arctan2(e[1], e[0]) % np.pi - np.pi / 2                                       # y에서 벗어난 각(날은 앞뒤가 같다)
+    if abs(a) < np.radians(5): return
+    x, q, _ = p.hand_pose(h)
+    yield from p.goto(h, x, q=qmul(axis_angle((0, 0, 1), -a), q), T=0.4)
+
+
+def chop(sc, rec, target, key, n=12, speed=4.0):
+    """손도끼 날 가운데로 target 물체 윗면 가운데를 위에서 친다. 갈라지면 멈춘다. rec[key] = (친 횟수, 갈라졌나).
+    4 m/s(A129): 6 m/s 명령은 팔이 따르지 못해 날이 떨어지는 자리가 ±3 cm 흩어지고 겨냥 높이에 못 미치기도 해 모서리·돌 소켓을 쳤다(부싯돌 날이 이 빠짐)."""
     w, p = sc['world'], sc['puppet']
     for i in range(n):
         V, _ = w.mesh_world(target); tgt = np.array([V[:, 0].mean(), V[:, 1].mean(), V[:, 2].max()])
         n0 = len(wood_pieces(w))
-        yield from strike(p, 1, lowest_point(w, sc['axe']), tgt, d=(0, 0, -1), speed=speed)
+        yield from square_blade(sc)
+        yield from strike(p, 1, blade(w, sc['axe'])[0], tgt, d=(0, 0, -1), speed=speed)
         yield from p.wait(0.3)
         rec[key + '_held'] = p.held(1) == w.objects[sc['axe']]['body']
         if len(wood_pieces(w)) > n0: rec[key] = (i + 1, True); return

@@ -30,3 +30,16 @@ def test_exp02_snapshot_with_partial_crack():
     w2 = World.restore(blob, 4)
     for r in rows: w2.control_tick(r[None])
     assert w2.state_hash() == a[0] and w2.fracture.cracks.keys() == a[1]
+
+
+def test_exp02_square_blade_after_wrist_turn():
+    """C 대용이 날을 보고 손목을 돌려 날을 세계 y에 맞춘다(A129). 기준(돌리기 전에 적음): 손을 세로축으로 60° 돌려 날이 y에서 50° 넘게
+    벗어난 뒤 square_blade 한 번이면 날이 y에서 8° 안(손 자세 추종 오차 몫)이고 도끼를 쥐고 있다."""
+    from wsim.i_interface.puppet import qmul, axis_angle
+    sc = exp02.build(); w, p = sc['world'], sc['puppet']
+    def off():
+        e = exp02.blade(w, sc['axe'])[1]; return abs(np.degrees(np.arctan2(e[1], e[0]) % np.pi - np.pi / 2))
+    x, q, _ = p.hand_pose(1); step(sc, p.goto(1, x, q=qmul(axis_angle((0, 0, 1), np.radians(60)), q), T=0.6)); step(sc, p.wait(0.3))
+    assert off() > 50, off()
+    step(sc, exp02.square_blade(sc)); step(sc, p.wait(0.3))
+    assert off() < 8 and p.held(1) == w.objects[sc['axe']]['body'], off()
