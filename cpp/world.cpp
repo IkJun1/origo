@@ -100,7 +100,7 @@ void World::remove_body(uint32 id) {
 	for (size_t a = 0; a < agents.size(); ++a) for (int h = 0; h < 2; ++h) if (agents[a].grip[h] >= 0 && cons[agents[a].grip[h]].b == id) release(int(a), h, 2);
 	BodyID b(id); AABox box = bi().GetTransformedShape(b).GetWorldSpaceBounds(); box.ExpandBy(Vec3::sReplicate(0.01f));
 	hfs.erase(id); hf_n = int(hfs.size());
-	bi().RemoveBody(b); bi().DestroyBody(b); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1;
+	bi().RemoveBody(b); bi().DestroyBody(b); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1; spot_ix.erase(b.GetIndex());
 	bi().ActivateBodiesInAABox(box, {}, {});   // J-6: 받침을 지우면 위의 잠든 몸체를 깨운다
 }
 

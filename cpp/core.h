@@ -70,6 +70,7 @@ struct Agent {
 	float ground0 = 0, zoff = 0, zterr = 0; bool follow = false;   // 지형 추종(A77): 만들 때 땅 높이, 지금 건 z 이동(땅 차이 − depth), 마지막 땅 차이(높이장 밖이면 그대로 쓴다)
 	Command cmd; uint8 sat[2] = {0, 0}; float force[2][3] = {};   // force: 마지막 스텝에 손에 건 힘(세계)
 	float vprev[3] = {}, wprev[3] = {}, rest_x[2][3] = {}, rest_q[2][4] = {{1, 0, 0, 0}, {1, 0, 0, 0}}; uint8 rest_on[2] = {0, 0};   // 몸통 지난 스텝 속도(따라 들기), 근긴장이 잡은 손 자리·자세(몸통 기준, A124)
+	float sw_phi[2] = {0, 0}; uint8 sw_has[2] = {0, 0};   // 지난 스텝 팔꿈치 돌림 각과 그 값이 있는가(A128: 돌림 속도 = 각 차분)
 	uint8 hold = 0; float hold_p[3] = {};   // 선 자리 지키기(A112): 이동 명령이 0일 때 잡은 몸통 x, y, yaw
 	double work[2] = {0, 0}; uint8 limp = 0; float cap[2] = {1, 1}; float tens[2][2] = {};   // tens: 손마다 이번 advance의 Σ 구동 힘 |F|(N), Σ 손목 토크 |τ|(N·m)(근육 긴장, B 사람 사양)   // work: 손마다 구동기가 한 양의 기계 일(J, take_work가 비운다, 생리 B BP1). limp: 의식 잃음·죽음(명령을 영으로 본다). cap: 손마다 힘·일률 상한 배율(피로·부상 BM5·BM6)
 };
@@ -81,7 +82,7 @@ struct PairState {     // 접촉 사건 누적(3.1절)
 	double adv_jn = 0, adv_work = 0, adv_slip = 0, adv_p[3] = {0, 0, 0}, adv_n[3] = {0, 0, 0}, adv_S[6] = {}; int adv_steps = 0;   // adv_S: Σ v_t v_tᵀ dt(미끄럼 축)   // 이번 advance 요약(절단·열 입력)
 };
 struct Params {        // 7.3절 값 중 코어가 쓰는 것(Python이 넣는다)
-	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f, hold_k = 5.0f, swivel_rate = 2.0f, swivel_T = 10.0f, grip_break = 600, grip_fric = 200, grip_long = 0.35f, tone = 0.3f;   // tone: 기본 근긴장(A124). 명령 강성이 이보다 낮으면 모자란 몫으로 손을 몸통 기준 그 자리에 잡는다.   // 길쭉한 물체 쥐기(A123): 감싼 손이 버티는 힘(N), 축 방향 마찰 한계(N), 길쭉함 문턱(가장 작은 관성/가운데).   // 위팔 비틀림(팔꿈치 돌림, A122): 팔꿈치를 되돌리는 속도 이득(1/s)·그 근긴장 토크 상한(N·m). hold_k: 선 자리 되돌리는 속도 이득(1/s, 0이면 속도만 0, A112)
+	float K = 3000, D = 110, Fmax = 300, Pmax = 500, Kr = 60, Tmax = 30, grip_F = 300, grip_T = 15, grip_reach = 0.005f, torso_force = 800, grip_window = 0.030f, grip_mu = 0.8f, held_I = 1e-4f, squat_rate = 0.7f, run = 5.0f, load_limit = 40.0f, light_mass = 0.01f, hold_k = 5.0f, swivel_rate = 2.0f, swivel_T = 10.0f, grip_break = 600, grip_fric = 200, grip_long = 0.35f, grip_round = 0.25f, tone = 0.3f;   // grip_round: 자루로 볼 단면의 둥근 정도(단면 두 축 2차 모멘트의 작은/큰, A128. 0.25 = 폭 대 두께 2:1)   // tone: 기본 근긴장(A124). 명령 강성이 이보다 낮으면 모자란 몫으로 손을 몸통 기준 그 자리에 잡는다.   // 길쭉한 물체 쥐기(A123): 감싼 손이 버티는 힘(N), 축 방향 마찰 한계(N), 길쭉함 문턱(가장 작은 관성/가운데).   // 위팔 비틀림(팔꿈치 돌림, A122): 팔꿈치를 되돌리는 속도 이득(1/s)·그 근긴장 토크 상한(N·m). hold_k: 선 자리 되돌리는 속도 이득(1/s, 0이면 속도만 0, A112)
 	int squeeze_mode = 3;   // squeeze_mode: 1 = 낀 몸체 반복 60/30, 2 = 땅에 받친 가벼운 몸체 쪽 질량비 10 상한(충격 전파), 3 = 둘 다   // light_mass: 이보다 가벼운 동적 몸체의 섬은 반복 60/30(A81)
 	float palm[3] = {0, 0, -0.08f};                         // 손바닥 면 중심(손 몸체 좌표)
 };
@@ -143,6 +144,7 @@ struct World {
 	std::vector<float> vib_cur, vib_v, vib_p1, vib_p2; std::vector<int> vib_n, vib_cell;   // vib_cur: 칸마다 이번 스텝 법선 힘. 나머지는 부위(개체 × 7)마다: 이번 스텝 닿은 상대 속도 합(3)·수, 앞·앞앞 스텝 상대 속도(3), 진동을 둘 칸
 	void touch_reset() { size_t m = agents.size() * TOUCH_FINE, q = agents.size() * 7; touch.assign(m * 4, 0.0f); vib_cur.assign(m, 0.0f); vib_v.assign(q * 3, 0.0f); vib_p1.assign(q * 3, 0.0f); vib_p2.assign(q * 3, 0.0f); vib_n.assign(q, 0); vib_cell.assign(q, -1); }
 	std::vector<float> temp_ix;                              // 몸체 인덱스별 표면 온도(K, 열 모듈이 넣는다. 촉각 온도용)
+	std::map<uint32, std::array<float, 8>> spot_ix;          // 몸체 인덱스 → 마찰 자리(온도 K, 몸체 좌표 선분 끝 a·b, 반지름 m, A128): 그 캡슐 안의 접촉점만 자리 온도를 느낀다
 	std::vector<uint32> fluid_ids; std::vector<std::array<float, 12>> fluid;   // 물에 닿은 몸체: 수면 점 3, 법선 3, 물 속도 3, 밀도, 선형·회전 항력 계수(물 모듈이 40 ms마다 넣는다)
 	std::vector<double> ev_start, ev_end, ev_release, ev_impact, ev_pairs;   // 이번 advance의 사건
 	struct HF { int n = 0; float cell = 0; double ox = 0, oy = 0; std::vector<float> h; };

@@ -210,7 +210,7 @@ def test_arm_tone_holds_without_command():
     assert moved[0] < 3.0 < min(moved[1], moved[2]), moved
 
 
-GRIPPED = {'stick': ('wood', [0.15, 0.0125, 0.0125]), 'bar': ('granite', [0.15, 0.02, 0.02]), 'cube': ('granite', [0.02] * 3)}
+GRIPPED = {'stick': ('wood', [0.15, 0.0125, 0.0125]), 'bar': ('granite', [0.15, 0.02, 0.02]), 'cube': ('granite', [0.02] * 3), 'plate': ('basalt', [0.2, 0.04, 0.006])}
 
 
 def stick_in_hand(kind='stick'):
@@ -255,3 +255,11 @@ def test_grip_directional_limits():
     assert load_holds('bar', torque=[3.0, 0, 0]) and not load_holds('bar', torque=[6.5, 0, 0])
     assert load_holds('stick', torque=[0, 10.0, 0]) and not load_holds('stick', torque=[0, 20.0, 0])
     assert load_holds('cube', force=[0, 0, -250.0]) and not load_holds('cube', force=[0, 0, -350.0])
+
+
+def test_flat_plate_is_not_a_handle():
+    """납작한 판은 자루가 아니다(A128). 기준은 고치기 전에 적었다. 현무암 판 40 × 8 × 1.2 cm를 손바닥에 눕혀(얇은 축 = 손바닥 법선, 긴 축 x) 쥐고
+    긴 축 둘레로 9 N·m를 0.1초 비튼다 → 쥐고 있다. 판은 손바닥과 손가락 사이에 면으로 끼어 비틀면 면이 손을 밀어야 한다(모양이 막는다): 일반 상한 15 N·m.
+    예전 판정은 관성만 봐서(가장 작은 관성 / 가운데 = 0.04 ≤ 0.35) 자루로 보고 마찰 200 N × 반지름 0.033 m ≈ 6.6 N·m에서 놓았다(EXP01: 얇은 조각이 톱질 중 1~1.8 N·m에 빠졌다).
+    9 N·m는 Jolt 각속도 상한이 허락하는 짝힘(47 rad/s × 관성 6.1e-4 / 0.002 s ≈ 14 N·m) 안이다. 둥근 자루(정사각 단면 bar)는 위 시험대로 6.5 N·m에 놓는다."""
+    assert load_holds('plate', torque=[9.0, 0, 0])

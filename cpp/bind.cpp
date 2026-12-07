@@ -145,6 +145,10 @@ struct PyWorld {
 	}
 	void push(uint32 id, F32 F, F64 P) { w->push_force.push_back({id, {F.at(0), F.at(1), F.at(2), float(P.at(0)), float(P.at(1)), float(P.at(2))}}); }   // clear_push까지 스텝마다 힘(시험 하중)
 	void set_temps(U32 ids, F32 T) { for (py::ssize_t i = 0; i < ids.size(); ++i) w->temp_ix[BodyID(ids.data()[i]).GetIndex()] = T.data()[i]; }
+	void set_spots(U32 ids, F32 S) {   // S: 몸체마다 (온도, a 3, b 3, 반지름). 반지름 ≤ 0이면 자리를 지운다(A128)
+		if (S.ndim() != 2 || S.shape(0) != ids.size() || S.shape(1) != 8) throw std::invalid_argument("spots must be (n, 8)");
+		for (py::ssize_t i = 0; i < ids.size(); ++i) { uint32 ix = BodyID(ids.data()[i]).GetIndex(); const float *v = S.data() + 8 * i;
+			if (v[7] > 0) { std::array<float, 8> a; std::copy(v, v + 8, a.begin()); w->spot_ix[ix] = a; } else w->spot_ix.erase(ix); } }
 	void set_velocity(uint32 id, F32 v, F32 a) { w->bi().SetLinearAndAngularVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2)), Vec3(a.at(0), a.at(1), a.at(2))); }
 	void add_velocity(uint32 id, F32 v) { w->bi().AddLinearVelocity(BodyID(id), Vec3(v.at(0), v.at(1), v.at(2))); }
 	void activate_box(F64 lo, F64 hi) { w->bi().ActivateBodiesInAABox(AABox(Vec3(float(lo.at(0)), float(lo.at(1)), float(lo.at(2))), Vec3(float(hi.at(0)), float(hi.at(1)), float(hi.at(2)))), {}, {}); }
@@ -152,7 +156,7 @@ struct PyWorld {
 		Params &p = w->prm;
 		for (auto kv : d) { std::string k = py::str(kv.first); float v = kv.second.cast<float>();
 			if (k == "K") p.K = v; else if (k == "D") p.D = v; else if (k == "Fmax") p.Fmax = v; else if (k == "Pmax") p.Pmax = v; else if (k == "Kr") p.Kr = v; else if (k == "Tmax") p.Tmax = v;
-			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "hold_k") p.hold_k = v; else if (k == "swivel_rate") p.swivel_rate = v; else if (k == "swivel_T") p.swivel_T = v; else if (k == "grip_break") p.grip_break = v; else if (k == "grip_fric") p.grip_fric = v; else if (k == "grip_long") p.grip_long = v; else if (k == "tone") p.tone = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
+			else if (k == "grip_F") p.grip_F = v; else if (k == "grip_T") p.grip_T = v; else if (k == "grip_reach") p.grip_reach = v; else if (k == "torso_force") p.torso_force = v; else if (k == "grip_window") p.grip_window = v; else if (k == "grip_mu") p.grip_mu = v; else if (k == "held_I") p.held_I = v; else if (k == "squat_rate") p.squat_rate = v; else if (k == "run") p.run = v; else if (k == "load_limit") p.load_limit = v; else if (k == "light_mass") p.light_mass = v; else if (k == "hold_k") p.hold_k = v; else if (k == "swivel_rate") p.swivel_rate = v; else if (k == "swivel_T") p.swivel_T = v; else if (k == "grip_break") p.grip_break = v; else if (k == "grip_fric") p.grip_fric = v; else if (k == "grip_long") p.grip_long = v; else if (k == "grip_round") p.grip_round = v; else if (k == "tone") p.tone = v; else if (k == "squeeze_mode") p.squeeze_mode = int(v);
 			else if (k == "palm_z") p.palm[2] = v; else throw std::invalid_argument("unknown param " + k); }
 	}
 };
@@ -204,7 +208,7 @@ PYBIND11_MODULE(_core, m) {
 		.def("gripped", [](PyWorld &s, int k, int h) -> int64_t { int g = s.w->agents.at(k).grip[h]; return g < 0 ? -1 : int64_t(s.w->cons[g].b); })
 		.def("advance", &PyWorld::advance).def("poses_into", &PyWorld::poses_into).def("poses64", &PyWorld::poses64).def("grip_info", &PyWorld::grip_info).def("proprio", &PyWorld::proprio)
 		.def("ids", &PyWorld::ids).def("spec", &PyWorld::spec).def("timers", &PyWorld::timers)
-		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("push", &PyWorld::push).def("clear_push", [](PyWorld &s) { s.w->push_force.clear(); }).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
+		.def("add_impulse", &PyWorld::add_impulse).def("set_velocity", &PyWorld::set_velocity).def("cast_rays", &PyWorld::cast_rays).def("set_mass_props", &PyWorld::set_mass_props).def("set_temps", &PyWorld::set_temps).def("set_spots", &PyWorld::set_spots).def("push", &PyWorld::push).def("clear_push", [](PyWorld &s) { s.w->push_force.clear(); }).def("set_fluid", &PyWorld::set_fluid).def("submerged", &PyWorld::submerged).def("add_velocity", &PyWorld::add_velocity).def("activate_box", &PyWorld::activate_box)
 		.def("active_ids", [](PyWorld &s) { BodyIDVector v; s.w->ps->GetActiveBodies(EBodyType::RigidBody, v); py::array_t<uint32> o(py::ssize_t(v.size())); for (size_t i = 0; i < v.size(); ++i) o.mutable_data()[i] = v[i].GetIndexAndSequenceNumber(); std::sort(o.mutable_data(), o.mutable_data() + v.size()); return o; })
 		.def("mass_props", [](PyWorld &s, uint32 id) {   // Jolt가 실제로 쓰는 질량과 질량 중심 기준 관성(로컬), 질량 중심(몸체 좌표)
 			const Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); const MotionProperties *mp = b->GetMotionProperties();

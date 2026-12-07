@@ -135,20 +135,23 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			Vec3 u = Vec3(wr - sh).NormalizedOr(Vec3::sAxisZ());
 			Vec3 e = Vec3(upper->GetCenterOfMassPosition() - sh); e -= u * e.Dot(u);
 			Vec3 n = qt * Vec3(-1, 0, -1); n -= u * n.Dot(u);
-			float target = 0;
-			if (!ag.limp && e.Length() > 1e-4f && n.Length() > 1e-3f) {
-				Vec3 en = e.Normalized(), nn = n.Normalized();
-				target = prm.swivel_rate * std::min(1.0f, e.Length() / 0.02f) * std::atan2(u.Dot(en.Cross(nn)), en.Dot(nn));   // 곧은 팔(팔꿈치가 선 위)에서는 방향이 없어 0으로 줄인다
+			float target = 0, phi = 0; bool has = e.Length() > 1e-4f && n.Length() > 1e-3f;
+			if (has) {
+				Vec3 en = e.Normalized(), nn = n.Normalized(); phi = std::atan2(u.Dot(en.Cross(nn)), en.Dot(nn));   // 팔꿈치 돌림 각(몸통에 붙은 기준 n에서)
+				if (!ag.limp) target = prm.swivel_rate * std::min(1.0f, e.Length() / 0.02f) * phi;   // 곧은 팔(팔꿈치가 선 위)에서는 방향이 없어 0으로 줄인다
 			}
 			float Isw = 0;
 			for (Body *l : {upper, fore}) { Vec3 r = Vec3(l->GetCenterOfMassPosition() - sh); r -= u * r.Dot(u); Isw += u.Dot(l->GetInverseInertia().Inversed3x3() * u) + r.LengthSq() / l->GetMotionProperties()->GetInverseMass(); }
 			// 돌림 속도 = 팔꿈치(위팔 중심)가 그 선 둘레로 도는 빠르기(몸통 기준). ω_위팔·u로 재면 손을 옮기는 팔 움직임(위팔이 다른 축으로 도는 몫)까지 세어 막았다(공이 점토를 못 눌렀다).
 			// 곧은 팔(팔꿈치가 선 위)에서는 그 빠르기가 정의되지 않아 위팔 축 둘레 돌림으로 바꿔 간다
 			float el = e.Length(), f = std::min(1.0f, el / 0.02f), sr = (upper->GetAngularVelocity() - torso->GetAngularVelocity()).Dot(u);
-			if (f > 0) {
-				Vec3 rel = upper->GetLinearVelocity() - (vt + wt.Cross(Vec3(upper->GetCenterOfMassPosition() - tc)));   // 위팔 중심에서 몸통 강체 속도를 뺀다(A124: 어깨 점 속도와 −ω·u로 빼면 위팔 중심의 선 방향 몫 d·(ω·ê)/|e|가 남아 몸통이 돌 때 팔꿈치가 11 cm 밀렸다)
-				sr = f * rel.Dot(u.Cross(e / el)) / el + (1 - f) * sr;
+			// A128: 돌림 속도를 돌림 각 φ의 스텝 차분으로 잰다(φ가 커지면 팔은 −u 둘레로 돈다). 위팔 중심 속도의 접선 몫으로 재면 손을 옮기는 팔 움직임도 섞여(톱질 왕복)
+			// 스텝마다 그 몫을 되받아쳐 팔이 떨었다: EXP01에서 날을 대고 누른 널이 소켓에서 덜걱여 마찰열 5 kJ(정작 날–나무는 30 J)로 손이 데었다
+			if (f > 0 && has && ag.sw_has[h]) {
+				float dphi = phi - ag.sw_phi[h]; if (dphi > JPH_PI) dphi -= 2 * JPH_PI; else if (dphi < -JPH_PI) dphi += 2 * JPH_PI;
+				sr = -f * dphi / dt + (1 - f) * sr;
 			}
+			ag.sw_phi[h] = phi; ag.sw_has[h] = has;
 			float dw = target - sr;
 			dw = std::clamp(0.5f * dw, -prm.swivel_T * dt / Isw, prm.swivel_T * dt / Isw);   // 한 스텝에 절반만 당긴다(넘어가지 않는다)
 			for (Body *l : {upper, fore}) { l->SetAngularVelocity(l->GetAngularVelocity() + dw * u); l->SetLinearVelocity(l->GetLinearVelocity() + dw * u.Cross(Vec3(l->GetCenterOfMassPosition() - sh))); }
@@ -220,6 +223,28 @@ void World::hook() {
 		for (BodyID X : {A, B}) {
 			int ag = agent_ix[X.GetIndex()]; if (ag < 0) continue;
 			const Body *bx = X == A ? ba : bb; RMat44 Ti = bx->GetCenterOfMassTransform().InversedRotationTranslation(); float T = temp_ix[(X == A ? B : A).GetIndex()], ltn = lt.Length() / jn;
+			// 마찰 자리(A128): 상대 몸체의 자리 캡슐(선분 + 반지름)이 이 접촉의 넓이(접촉점 다각형, 접촉면에 투영)에 반지름 안으로 닿으면 자리 온도.
+			// 몸체에 온도 하나면 손이 멀리 있는 날의 마찰열에 데었다(EXP01 톱질). 접촉점은 겹친 면의 모서리라 점마다 재면 넓은 면 가운데의 자리를 못 느낀다.
+			// shortcut: 선분에서 넓이 가운데 P에 가장 가까운 점 하나로 잰다(선분이 넓이 가장자리를 따라 지나면 놓칠 수 있다), 그런 접촉이 문제 되면 선분–다각형 거리로
+			if (auto sp = spot_ix.find((X == A ? B : A).GetIndex()); sp != spot_ix.end()) {
+				const float *s = sp->second.data(); RMat44 Wo = (X == A ? bb : ba)->GetWorldTransform();
+				RVec3 aw = Wo * Vec3(s[1], s[2], s[3]); Vec3 d = Vec3(Wo * Vec3(s[4], s[5], s[6]) - aw);
+				float u = d.LengthSq() > 0 ? std::clamp(Vec3(P - aw).Dot(d) / d.LengthSq(), 0.0f, 1.0f) : 0.0f;
+				Vec3 q = Vec3(aw - P) + u * d; float hq = q.Dot(n);
+				if (std::abs(hq) <= s[7]) {
+					float qx = q.Dot(t1), qy = q.Dot(t2); std::array<std::pair<float, float>, 64> v; uint m = 0;   // 접촉점(접촉면 2차원, P 기준)을 각도 순으로
+					for (uint i = 0; i < c.mNumPoints && m < 64; ++i) { Vec3 r = Vec3(T1 * Vec3(c.mPosition1[i]) - P); v[m++] = {r.Dot(t1), r.Dot(t2)}; }
+					std::sort(v.begin(), v.begin() + m, [](const auto &x, const auto &y) { return std::atan2(x.second, x.first) < std::atan2(y.second, y.first); });
+					bool in = m >= 3; float dist = m ? 1e9f : std::hypot(qx, qy);
+					for (uint i = 0; i < m; ++i) {
+						auto [x0, y0] = v[i]; auto [x1, y1] = v[(i + 1) % m]; float ex = x1 - x0, ey = y1 - y0, L2 = ex * ex + ey * ey;
+						if (ex * (qy - y0) - ey * (qx - x0) < 0) in = false;
+						float w = L2 > 0 ? std::clamp(((qx - x0) * ex + (qy - y0) * ey) / L2, 0.0f, 1.0f) : 0.0f;
+						dist = std::min(dist, std::hypot(qx - x0 - w * ex, qy - y0 - w * ey));
+					}
+					if (in || dist <= s[7]) T = s[0];
+				}
+			}
 			Vec3 nl = bx->GetRotation().Conjugated() * (X == A ? n : -n);   // n은 A → B: A의 바깥쪽
 			{ size_t q = size_t(ag) * 7 + part_ix[X.GetIndex()]; Vec3 vo = X == A ? vpre : -vpre; for (int k = 0; k < 3; ++k) vib_v[q * 3 + k] += vo[k]; ++vib_n[q]; }   // 닿은 것의 스텝 앞 상대 속도(진동: 스텝 뒤 속도는 부딪친 뒤라 다가온 속도가 없다)
 			for (uint i = 0; i < c.mNumPoints; ++i) {
@@ -321,8 +346,11 @@ void World::hook() {
 		if (os.mass > 0 && mp.DecomposePrincipalMomentsOfInertia(Rp, Id)) {
 			int lo = 0; for (int i = 1; i < 3; ++i) if (Id[i] < Id[lo]) lo = i;
 			float mid = std::min(Id[(lo + 1) % 3], Id[(lo + 2) % 3]);
+			// 단면이 둥글어야 자루다(A128): 긴 축에 수직인 두 주축의 질량 2차 모멘트 S_j = (I_lo + I_k − I_j) / 2. 납작한 판·조각은 면으로 끼어 비틀기를 모양이 막는다(일반 상한)
+			float Sj = 0.5f * (Id[lo] + Id[(lo + 2) % 3] - Id[(lo + 1) % 3]), Sk = 0.5f * (Id[lo] + Id[(lo + 1) % 3] - Id[(lo + 2) % 3]);
+			bool round = std::min(Sj, Sk) >= prm.grip_round * std::max(Sj, Sk);
 			Vec3 a = L.TryGetBody(BodyID(c.b))->GetRotation() * Rp.GetColumn3(lo); a -= z * a.Dot(z);
-			if (Id[lo] <= prm.grip_long * mid && a.Length() > 0.5f) {
+			if (Id[lo] <= prm.grip_long * mid && round && a.Length() > 0.5f) {
 				a = a.Normalized(); float ax = F.Dot(a), tw = Tq.Dot(a), r = std::sqrt(2 * Id[lo] / os.mass);
 				over = fn > prm.grip_break || (F - fn * z - ax * a).Length() > prm.grip_break + fric || std::abs(ax) > prm.grip_fric + fric
 					|| std::abs(tw) > (prm.grip_fric + fric) * r || (Tq - tw * a).Length() > c.tmax;

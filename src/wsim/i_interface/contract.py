@@ -194,6 +194,10 @@ def build_senses(world, tick, frame_tick, out=None):
             if not X[k, 41 + h]: continue                 # 고유감각의 '쥠' 열(PROPRIO 순서)
             b = int(world.core.gripped(k, h))
             if b >= 0 and world.body_obj.get(b) in heat:
-                base = 48 + 24 * h + 4 * 4; out['touch'][k, base:base + 4, 2] = world.heat.T_surface(world.body_obj[b])
-                if 'touch_fine' in out.dtype.names: out['touch_fine'][k, 288 + 2 * (base - 48):288 + 2 * (base - 44), 2] = world.heat.T_surface(world.body_obj[b])
+                from ..o_optics.scene import quat_mat
+                X_h = world.core.poses64(np.array([world.agents[k]['hand'][h]], np.uint32))[0]
+                palm = X_h[:3] + quat_mat(np.asarray(X_h[None, 3:7], float))[0] @ [0, 0, -bs.HAND['half'][2]]
+                Tp = world.heat.T_near(world.body_obj[b], palm)   # 손바닥 가운데 둘레 온도: 멀리 있는 마찰 자리(날)는 느끼지 않는다(A128)
+                base = 48 + 24 * h + 4 * 4; out['touch'][k, base:base + 4, 2] = Tp
+                if 'touch_fine' in out.dtype.names: out['touch_fine'][k, 288 + 2 * (base - 48):288 + 2 * (base - 44), 2] = Tp
     return out

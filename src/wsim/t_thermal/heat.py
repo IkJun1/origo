@@ -13,6 +13,8 @@ AMBIENT = 293.15
 SIGMA = 5.670374e-8
 H_CONV = 10.0              # 자연 대류 열전달 계수 W/m²K(사전 지식)
 C_WATER, L_VAP, T_BOIL = 4186.0, 2.257e6, 373.15
+SPOT_REACH = 0.003          # m: 마찰 자리 캡슐 반지름에 더하는 몫(닿은 날의 반폭 + 옆으로 퍼진 열: 돌 α 1e-6 m²/s에 몇 초면 2 mm, 나무 1e-7에 10초면 1 mm, A128). shortcut: 시간에 따라 넓히지 않는다, 몇 분 문지른 자리 옆을 쥐는 일이 생기면 √(αt)로
+SPOT_MAIN = 0.1            # 마찰 자리 캡슐은 자취 점 가운데 일이 가장 큰 점의 이 몫 이상인 점으로 잡는다(A128)
 SPOT_T = 1.0               # 국소 기둥은 이 시간(s) 동안 마찰이 없으면 판으로 돌아간다(온도를 판 겉에 섞는다)
 NEW_BODY_W = 5.0           # 열 상태가 없는 물체는 마찰 일률이 이보다 클 때만 새로 만든다(그보다 작으면 데워짐이 1 K에 못 미친다, D2)
 SUSTAIN_J, SUSTAIN_TAU = 1.0, 1.0   # 문턱 밑 마찰 일도 물체마다 쌓고(시상수 1 s로 잊는다) 1 J를 넘으면 열 상태를 만든다(A108: 꾸준한 1 W 비비기가 작은 자리를 데운다)
@@ -45,13 +47,13 @@ def solve(T, h, dist, k, rc, q, dt, hs=None, Tinf=None):
 
 class Body:
     """한 물체의 열 상태(판과, 있으면 국소 기둥)."""
-    __slots__ = ('obj', 'L', 'A', 'T', 'water', 'spot', 'spot_A', 'spot_T', 'spot_water', 'spot_idle', 'q_ext', 'friction', 'f_area', 'f_track')
+    __slots__ = ('obj', 'L', 'A', 'T', 'water', 'spot', 'spot_A', 'spot_T', 'spot_water', 'spot_idle', 'q_ext', 'friction', 'f_area', 'f_track', 'f_w')
 
     def __init__(self, obj, L, A, water_frac, mass):
         self.obj, self.L, self.A = obj, L, A
         self.T = np.full(N, AMBIENT); h, _ = grid(np.array([L])); self.water = water_frac * mass * h[0] / L
         self.spot = False; self.spot_A = 0.0; self.spot_T = None; self.spot_water = None; self.spot_idle = 0.0
-        self.q_ext = 0.0; self.friction = 0.0; self.f_area = 0.0; self.f_track = []
+        self.q_ext = 0.0; self.friction = 0.0; self.f_area = 0.0; self.f_track = []; self.f_w = []   # f_w: 자취 점마다 마찰 일 J(A128)
 
     def mean_T(self):
         """판의 열량 평균 온도(칸 두께 무게: 겉 칸이 얇아 단순 평균은 겉 온도 쪽으로 치우친다)."""
@@ -89,6 +91,27 @@ class Heat:
         if b is None: return AMBIENT
         return max(b.T[0], b.spot_T[0]) if b.spot else b.T[0]
 
+    def spot_seg(self, b):
+        """마찰 자리 캡슐(몸체 좌표 선분 끝 a, b, 반지름 r, A128): 열을 주로 넣은 자취 점(일이 가장 큰 점의 SPOT_MAIN 이상)의 주축 선분 + 그 옆 퍼짐 + SPOT_REACH.
+        자리·자취가 없으면 None. 일로 거르지 않으면 손이 스친 곳(0.01 J)까지 자리가 늘어나 톱 자국(1~3 J) 열을 손이 느꼈다(EXP01).
+        자리 폭은 열 모형의 spot_A로 잡지 않는다: spot_A는 약한 점까지 든 자취 길이로 늘린 넓이라(EXP01 나무 67 cm²) 캡슐이 몇 cm 부풀었다."""
+        if not b.spot or not b.f_track: return None
+        P = np.asarray(b.f_track, float); Wt = np.asarray(b.f_w, float)
+        Q = P[Wt >= SPOT_MAIN * Wt.max()]; c = Q.mean(0)
+        d = np.linalg.svd(Q - c)[2][0] if len(Q) > 1 else np.zeros(3); s = (Q - c) @ d
+        off = float(np.linalg.norm(Q - c - np.outer(s, d), axis=1).max())
+        return c + s.min() * d, c + s.max() * d, off + SPOT_REACH
+
+    def T_near(self, obj, p):
+        """물체 obj의 세계 점 p 둘레 겉 온도: 마찰 자리 캡슐 안이면 자리 온도, 아니면 판 겉 온도(A128)."""
+        b = self.bodies.get(obj)
+        if b is None: return AMBIENT
+        seg = self.spot_seg(b)
+        if seg is None: return self.T_surface(obj)
+        a, e, r = seg; R, x = self.w.body_frame(obj); q = R.T @ (np.asarray(p, float) - x); d = e - a
+        u = np.clip((q - a) @ d / (d @ d), 0, 1) if d @ d > 0 else 0.0
+        return max(b.T[0], b.spot_T[0]) if np.linalg.norm(q - a - u * d) <= r else b.T[0]
+
     def state(self):
         d = {k: {s: (np.copy(getattr(b, s)) if isinstance(getattr(b, s), np.ndarray) else getattr(b, s)) for s in Body.__slots__} for k, b in self.bodies.items()}
         d['__pend__'] = dict(self.pend); return d
@@ -97,7 +120,7 @@ class Heat:
         self.bodies = {}; st = dict(st or {}); self.pend = dict(st.pop('__pend__', {}))
         for k, d in st.items():
             b = Body.__new__(Body)
-            for s in Body.__slots__: setattr(b, s, d[s])
+            for s in Body.__slots__: setattr(b, s, d[s] if s in d or s != 'f_w' else [1.0] * len(d['f_track']))   # A128 전에 저장한 상태에는 f_w가 없다
             self.bodies[k] = b
 
     def on_split(self, parent, child):
@@ -149,7 +172,7 @@ class Heat:
                 if bd is None: continue
                 W = r[3] * share; bd.friction += W; self.friction_in += W
                 A = patch_area(w, o, nn, r[5:8])
-                R, x = w.body_frame(o); bd.f_track.append(R.T @ (r[5:8] - x))
+                R, x = w.body_frame(o); bd.f_track.append(R.T @ (r[5:8] - x)); bd.f_w.append(W)
                 bd.f_area = max(bd.f_area, A)
 
     # ---- 한 걸음(열·불 주기 100 ms) ----
@@ -195,14 +218,16 @@ class Heat:
             Tsp, Wsp, ev2 = self._boil(Tsp, Wsp, h[sp], rc[sp], Bs, area=np.array([b.spot_A for b in Bs]))
             for j, b in enumerate(Bs):
                 b.spot_T = Tsp[j]; b.spot_water = Wsp[j]; evap[sp[j]] += ev2[j]
-                if b.spot_idle > SPOT_T and abs(b.spot_T[0] - b.T[0]) < 5.0: b.spot = False; b.f_track = []
-        for b in B: b.friction = 0.0; b.f_area = 0.0; b.f_track = b.f_track[-50:]
+                if b.spot_idle > SPOT_T and abs(b.spot_T[0] - b.T[0]) < 5.0: b.spot = False; b.f_track = []; b.f_w = []
+        for b in B: b.friction = 0.0; b.f_area = 0.0; b.f_track = b.f_track[-50:]; b.f_w = b.f_w[-50:]
         for i, o in enumerate(objs):                         # 증발한 물: 물체 → 공기 증기(장부)
             if evap[i] > 0:
                 amt = min(evap[i], w.ledger[('water', o)]); w.ledger.transfer(('water', o), air.account('vapor') if air else ('external', 'world'), amt)
                 if air: air.add_mass(cen[i], 'vapor', amt)
         bids = np.array([w.objects[o]['body'] for o in objs], np.uint32)
-        w.core.set_temps(bids, np.array([self.T_surface(o) for o in objs], np.float32))
+        segs = [self.spot_seg(b) for b in B]                   # 마찰 자리는 캡슐로 따로 준다: 그 밖에 닿으면 판 겉 온도(A128)
+        w.core.set_temps(bids, np.array([b.T[0] if s is not None else self.T_surface(o) for o, b, s in zip(objs, B, segs)], np.float32))
+        w.core.set_spots(bids, np.array([[max(b.T[0], b.spot_T[0]), *s[0], *s[1], s[2]] if s is not None else [0.0] * 8 for b, s in zip(B, segs)], np.float32).reshape(-1, 8))
         burning = getattr(w, 'fire', None)
         for i, (o, b) in enumerate(zip(objs, B)):                # 식은 물체는 주변 온도로(열 상태를 지운다)
             if b.spot or (burning and o in burning.burn and (burning.burn[o].flaming or burning.burn[o].glowing)): continue
