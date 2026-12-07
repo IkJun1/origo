@@ -81,6 +81,8 @@ class Runner:
         self.status_extra = None  # 관찰자 상태 줄에 더할 dict를 돌려준다(실험 기록 등)
         self.on_command = None    # 실행기가 모르는 관찰자 명령(놓기·조종, A121): 알림 글을 돌려준다. 개체가 늘면 빈 버스 칸을 준다
         self.notes = []           # 관찰자 알림으로 보낼 글(놀이터 동작 결과 등)
+        self.view_only = False    # 관찰자는 보기만(Env: 세계는 C 행동 열로만 바뀌어야 기록·재생이 맞는다). 저장·복원·찌르기·놓기를 받지 않는다
+        self._pace = None
         self.idle = None; self._resume = None; self._waiting = None; self.bconn = None   # Env 저장·복원(snapshot / load_snapshot)
         if observer:
             a, b = self.ctx.Pipe(); from ..i_interface import observer as O
@@ -174,6 +176,7 @@ class Runner:
         from .world import World
         while self.oconn is not None and self.oconn.poll():
             m = self.oconn.recv()
+            if self.view_only and m[0] not in ('pause', 'speed', 'step', 'cam'): self.notes.append('보기만 합니다(C가 조종하는 세계는 C 행동으로만 바뀐다)'); continue
             if m[0] == 'pause': self.paused = m[1]; self.step_n = 0
             elif m[0] == 'speed': self.speed = float(m[1])
             elif m[0] == 'step': self.step_n += int(m[1])
@@ -378,22 +381,27 @@ class Runner:
                 t0 = time.perf_counter()
             time.sleep(0)
 
+    def pace(self):
+        """실시간 진행 한 걸음: 관찰자 배속(기본 1배)에 맞춰 벽시계를 기다리고, 이번에 틱을 진행해도 되면 True(정지 중이면 False)."""
+        if self._pace is None: self._pace = [time.perf_counter(), 0.0, self.speed]   # 벽시계 기준, 그 뒤 모의 시간, 배속
+        p = self._pace; self.observer_commands()
+        if self.paused:
+            p[0] = time.perf_counter(); p[1] = 0.0
+            if self.step_n <= 0: time.sleep(0.005); return False
+            self.step_n -= 1
+        else:
+            if self.speed != p[2]: p[:] = [time.perf_counter(), 0.0, self.speed]   # 배속을 바꾸면 기준을 새로 잡는다(옛 기준으로는 몰아 돌거나 오래 멈춘다)
+            ahead = p[1] / (p[2] or 1.0) - (time.perf_counter() - p[0])
+            if ahead > 0: time.sleep(ahead)
+            elif ahead < -0.25: p[0] = time.perf_counter(); p[1] = 0.0   # 계산(또는 C)이 밀렸다: 따라잡느라 몰아 돌지 않는다
+        p[1] += 0.01; return True
+
     def run(self, sim_s, realtime=False):
         """모의 sim_s초. realtime이면 관찰자의 배속(기본 1배)에 맞춰 벽시계를 따르고, 정지 중에는 틱을 진행하지 않는다."""
-        n = int(round(sim_s / 0.01)); t0 = time.perf_counter(); done = 0; sim0 = 0.0; wall0 = t0; spd = self.speed
+        n = int(round(sim_s / 0.01)); t0 = time.perf_counter(); done = 0; self._pace = None
         while done < n:
-            if realtime:
-                self.observer_commands()
-                if self.paused:
-                    wall0 = time.perf_counter(); sim0 = 0.0
-                    if self.step_n <= 0: time.sleep(0.005); continue
-                    self.step_n -= 1
-                else:
-                    if self.speed != spd: spd = self.speed; wall0 = time.perf_counter(); sim0 = 0.0   # 배속을 바꾸면 기준을 새로 잡는다(옛 기준으로는 몰아 돌거나 오래 멈춘다)
-                    ahead = sim0 / (spd or 1.0) - (time.perf_counter() - wall0)
-                    if ahead > 0: time.sleep(ahead)
-                    elif ahead < -0.25: wall0 = time.perf_counter(); sim0 = 0.0   # 계산이 밀렸다: 따라잡느라 몰아 돌지 않는다
-            self.control_tick(); done += 1; sim0 += 0.01
+            if realtime and not self.pace(): continue
+            self.control_tick(); done += 1
         if self.render:
             while self.bus.ctr[RENDERED] < self.bus.ctr[WRITTEN]: time.sleep(0)
         return time.perf_counter() - t0

@@ -210,7 +210,7 @@ function render(){
     '<div class="btns"><button class="sm" onclick="cmd(\'follow\','+i+')">따라가기</button><button class="sm" onclick="cmd(\'eye\','+i+')">눈</button>'+
     ((S.tools||[]).length?'<button class="sm" onclick="cmd(\'play\','+i+')">조종</button>':'')+'</div></div>'}).join('')}
   const R=st.rec||{}; const keys=Object.keys(R);
-  $('recH').style.display=keys.length?'':'none';
+  $('recH').style.display=keys.length?'':'none'; $('recH').textContent=st.rec_title||'실험 기록';
   $('rec').innerHTML=keys.map(k=>'<tr><td>'+(REC[k]||k)+'</td><td>'+fmtV(R[k])+'</td></tr>').join('');
   for(const [n,t] of S.events||[]) if(n>lastSeq){ if(lastSeq) toast(t); lastSeq=n }
   if(!lastSeq&&S.events&&S.events.length)lastSeq=S.events[S.events.length-1][0];

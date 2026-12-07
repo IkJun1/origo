@@ -10,7 +10,10 @@
 - 저장·복원(BI5): blob = env.save()는 그 시점의 스냅숏(세계 + 지연 안의 감각·명령 + B 상태 + 지금 관측)과 행동 열을 담는다.
   env.restore(blob)은 프로세스를 새로 띄워 스냅숏에서 이어 간다(돈 길이와 상관없이 몇 초). 행동 열만 있는 옛 blob(version 1)은 다시 돌린다.
 - 기록(BI6): 설정 + 행동 열이면 어느 시점이든 다시 만든다. env.record(path) / Env.replay(path). reset은 프로세스를 새로 띄운다.
-  장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계)."""
+  장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계).
+- 화면(view): Env(..., view=8000)이면 http://127.0.0.1:8000/ 에서 C가 조종하는 사람을 본다(자유 시점·따라가기·개체 눈). 화면을 켜면 세계가 벽시계를 따른다
+  (기본 1배, 화면에서 정지·배속. C가 느리면 그만큼 느려진다). 관측은 화면이 없을 때와 같고, 화면에서는 세계를 바꾸지 못한다(저장·복원·찌르기 없음).
+  env.show({이름: 값})은 화면 오른쪽 'C' 패널에 보인다(학습 횟수·하는 일 등, C가 정한다). 화면 정지 중에는 step·save가 기다린다(시간 제한 없음)."""
 import multiprocessing as mp
 import time
 import numpy as np
@@ -18,7 +21,7 @@ from .ring import CRing, OBS_SEQ, ACT_SEQ, STOP
 from ..o_optics.bus import RING
 
 
-def a_main(cfg, cring_args, conn, snap=None):
+def a_main(cfg, cring_args, conn, snap=None, view=None):
     """A 프로세스: 세계를 만들고(snap이 있으면 스냅숏에서) 러너(+ B 프로세스)를 돌린다. C가 멈추면 B가 끝나고 러너가 기다리다 멈춘다.
     ('save', s)를 받으면 물리가 명령 s를 기다릴 때(잠금 걸음 쉼) 스냅숏을 돌려준다."""
     from ..w_world.world import World
@@ -28,17 +31,23 @@ def a_main(cfg, cring_args, conn, snap=None):
         for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
     else: w = World.restore(snap['world'], cfg['threads'])
     bb = dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args, resume=snap['b'] if snap else None)
-    r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb)
+    obs = None if view is None else dict(mode='offscreen', stream=view, title=f'C 조종 · 시드 {cfg["seed"]}')
+    r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb, observer=obs)
     if snap is not None: r.load_snapshot(snap)
-    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]); msgs = []
+    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]); msgs = []; shown = {}
+    r.view_only = True; r.status_extra = lambda: dict(rec=shown, rec_title='C')
     def poll():
-        while conn.poll(): msgs.append(conn.recv())
+        while conn.poll():
+            m = conn.recv()
+            if m[0] == 'show': shown.clear(); shown.update(m[1])
+            else: msgs.append(m)
     def idle(q):
         poll()
         for m in [m for m in msgs if m[0] == 'save' and m[1] == q]: msgs.remove(m); conn.send(r.snapshot())
     r.idle = idle
     try:
         while not ring.ctr[STOP] and 'close' not in msgs:
+            if view is not None and not r.pace(): poll(); continue   # 화면: 벽시계·정지·배속을 따른다
             r.control_tick(); poll()
     except RuntimeError:
         if not ring.ctr[STOP]: raise
@@ -47,19 +56,22 @@ def a_main(cfg, cring_args, conn, snap=None):
 
 
 class Env:
-    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=1.0, threads=4, timeout=300.0):
+    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=1.0, threads=4, timeout=300.0, view=None):
+        """view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다."""
         self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads)
-        self.timeout = timeout; self.n = n_agents; self.proc = None; self.actions = []
+        if view is not None:
+            host, _, port = str(view).rpartition(':'); view = (host or '127.0.0.1', int(port))
+        self.view = view; self.timeout = None if view else timeout; self.n = n_agents; self.proc = None; self.actions = []
 
     def _start(self, snap=None):
         ctx = mp.get_context('spawn'); self.ring = CRing(self.n, spec=self.cfg['spec']); self.conn, child = ctx.Pipe()
-        self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child, snap)); self.proc.start(); self.seq = 0 if snap is None else snap['b']['seq']   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
+        self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child, snap, self.view)); self.proc.start(); self.seq = 0 if snap is None else snap['b']['seq']   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
 
     def _wait(self, s):
         t0 = time.perf_counter()
         while self.ring.ctr[OBS_SEQ] < s:
             if not self.proc.is_alive(): raise RuntimeError('A process died')
-            if time.perf_counter() - t0 > self.timeout: raise TimeoutError('no observation')
+            if self.timeout and time.perf_counter() - t0 > self.timeout: raise TimeoutError('no observation')
             time.sleep(1e-4)
         return self.ring.obs[s % RING].copy()
 
@@ -78,7 +90,7 @@ class Env:
         self.conn.send(('save', self.seq)); t0 = time.perf_counter()
         while not self.conn.poll(0.01):
             if not self.proc.is_alive(): raise RuntimeError('A process died')
-            if time.perf_counter() - t0 > self.timeout: raise TimeoutError('no snapshot')
+            if self.timeout and time.perf_counter() - t0 > self.timeout: raise TimeoutError('no snapshot')
         snap = self.conn.recv()
         return dict(version=2, cfg=dict(self.cfg), actions=np.array(self.actions, dtype=self.ring.act.dtype).reshape(-1, self.n), snap=snap)
 
@@ -91,6 +103,16 @@ class Env:
             return obs
         if self.proc is not None: self.close()
         self._start(blob['snap']); self.actions = list(blob['actions']); return self._wait(self.seq)
+
+    def show(self, d):
+        """화면 'C' 패널에 보일 값(dict). 수는 소수 넷째 자리, 글은 40자까지. 화면이 없으면 아무것도 하지 않는다."""
+        if self.view is None or self.proc is None: return
+        def f(v):
+            if isinstance(v, (bool, np.bool_)): return bool(v)
+            if isinstance(v, (int, np.integer)): return int(v)
+            if isinstance(v, (float, np.floating)): return round(float(v), 4)
+            return str(v)[:40]
+        self.conn.send(('show', {str(k): f(v) for k, v in d.items()}))
 
     def record(self, path):
         b = self.save(); np.savez(path, actions=b['actions'], cfg=np.array(repr(b['cfg'])))
