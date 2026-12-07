@@ -52,7 +52,6 @@ def test_s05_binding_limit_and_release_mode(cord, turns, pull, mode):
     w.ledger.check_closed(); w.water.check(); assert abs(w.ledger.total() - m0) <= 1e-9 * abs(m0)
 
 
-@pytest.mark.xfail(strict=True, reason='A113: 끈 관성 고침 뒤 시드 0 과하중에서 묶음(180 N)보다 자루 쥐기가 먼저 풀린다(쥐기 여유, ARCHITECTURE 15.19)')
 def test_exp11_haft_cut_and_overload():
     sc = exp11.build(); rec = {}; w = sc['world']; far = [0.0]
     def tick():

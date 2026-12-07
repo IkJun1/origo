@@ -63,15 +63,18 @@ def lash(sc, rec, h=1):
 STOP_AT = np.array([0.62, -0.05]); STOP_HALF = (0.03, 0.04, 0.05)
 
 
-def overload(sc, rec, push=0.12, h=1):
+def overload(sc, rec, push=0.12, h=1, reach=0.38):
     """날을 멈춤 돌(정적)의 −x 면에 대고 손 목표를 push만큼 안쪽에 둔다(미는 힘 ≈ 강성 × push, 상한 300 N).
-    힘이 날에서 묶음을 거쳐 자루로 간다: 묶음 상한(180 N)을 넘으면 풀린다."""
+    힘이 날에서 묶음을 거쳐 자루로 간다: 묶음 상한(180 N)을 넘으면 풀린다.
+    reach: 밀 때 손이 몸통 앞 이만큼(수평)에 오게 먼저 다가선다(A131: 톱질 자리에서 손만 뻗으면 0.55 m로 팔이 거의 곧아 300 N 가운데 85~133 N만 날에 갔다)."""
     w, p = sc['world'], sc['puppet']
     def edge_mid():
         V, _ = w.mesh_world(sc['blade']); return (V[rec['edge'][0]] + V[rec['edge'][1]]) / 2
     face = np.array([STOP_AT[0] - STOP_HALF[0], STOP_AT[1], TOP + 0.05])
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x + [-0.05, 0, 0.10], q=q, T=0.6)   # 먼저 날을 잘린 널에서 빼서 든다(실행기 톱질은 날이 널에 닿은 채 끝난다)
-    x, q, _ = p.hand_pose(h); yield from p.goto(h, [face[0] - 0.35, face[1], face[2]], q=q, T=1.0)
+    x, q, _ = p.hand_pose(h); hand_at = face - [0.02, 0, 0] - (edge_mid() - x)        # 밀기 시작할 손 자리
+    yield from exp01.route(p, (hand_at[0] - reach, hand_at[1] + bs.SHOULDER['y'], 0.0))
+    x, q, _ = p.hand_pose(h); yield from p.goto(h, face - [0.08, 0, 0], q=q, T=1.0, tool_point=edge_mid())   # 날 끝을 면 높이로(손을 면 높이에 두면 손 밑의 자루가 작업대 윗면에 끌려 쥐기가 풀렸다, A131)
     from ..b_body import l2 as L2                                          # 밀기는 B 누르며 움직이기 실행기(BM3): 날 끝을 +x로 K × (2 cm + push), 구동기 상한 300 N
     F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push))
     for _try in range(3):                                                  # C 대용: 안 풀렸으면 물러나 날을 다시 보고 다시 민다(실행 잡음에 빗나간다)
