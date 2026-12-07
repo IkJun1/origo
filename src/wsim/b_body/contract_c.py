@@ -4,7 +4,7 @@
 import numpy as np
 from ..i_interface import body_spec as bs
 
-VERSION = 2                                                                   # 2: 고개 좌우 gaze_yaw(행동·고유 감각, A125)
+VERSION = 3                                                                   # 2: 고개 좌우 gaze_yaw(행동·고유 감각, A125), 3: 입 촉각(mouth 2 → 5, A127)
 BANDS = 40
 PROPRIO = [('torso_vel', 3), ('posture', 1), ('elbow', 2), ('hand_pos', 6), ('hand_q', 8), ('hand_vel', 6), ('grip', 2), ('grip_force', 6),
            ('saturated', 2), ('water', 2), ('gaze', 1), ('gaze_yaw', 1), ('l2_active', 1)]   # 고유 감각 41(몸통·손 기준)
@@ -18,14 +18,14 @@ OBS = np.dtype([
     ('body', '<f4', 8),                                                       # 몸 안: 배고픔, 목마름, 체온 K, 졸림, 피로, 아픔, 깨어 있음, 살아 있음
     ('chem', '<f4', 8),                                                       # 냄새 4(썩는·익는·몸·풀) + 맛 4(단·신·쓴·감칠), ln(1 + 농도 / 문턱)
     ('air', '<f4', 3),                                                        # 피부·숨으로 느끼는 공기: 온도 K, 연기 kg/m³, 산소 몫
-    ('mouth', '<f4', 2),                                                      # 이 틱에 입에 든 질량, 그 물 kg(먹기·마시기)
+    ('mouth', '<f4', 5),                                                      # 이 틱에 입에 든 질량, 그 물 kg(먹기·마시기), 입술 닿음(0·1), 닿은 것 온도 K, 문 이가 들어간 깊이 m(A127)
 ])
 # 사양 '낮음'(B_REQUIREMENTS 3절): 한 눈 64², 한 귀(8 kHz: 4 kHz 밑 대역만), 손만 24칸 압력, 냄새·맛 없음. 같은 세계 감각을 B가 줄인다
 BANDS_LOW = int((np.geomspace(100, 7000, BANDS + 1)[1:] < 4000).sum())      # 100 Hz~7 kHz 로그 40대역 가운데 위 가장자리가 4 kHz 밑인 것
 OBS_LOW = np.dtype([
     ('version', '<u2'), ('tick', '<i8'), ('rejected', '<u1'),
     ('vision', '<u1', (64, 64, 3)), ('hearing', '<f4', (1, BANDS_LOW)), ('touch', '<f4', (24, 1)),
-    ('proprio', '<f4', N_PROPRIO), ('body', '<f4', 8), ('air', '<f4', 3), ('mouth', '<f4', 2),
+    ('proprio', '<f4', N_PROPRIO), ('body', '<f4', 8), ('air', '<f4', 3), ('mouth', '<f4', 5),
 ])
 
 
@@ -41,7 +41,7 @@ OBS_HUMAN = np.dtype([
     ('touch', '<f4', (bs.TOUCH_FINE, 4)),                                     # 칸마다 압력 Pa, 미끄러짐 N, 온도 K, 진동(닿은 상대 속도 2차 차분 실효값, m/s, 100~250 Hz)
     ('proprio', '<f4', N_PROPRIO),
     ('tension', '<f4', (2, 2)),                                               # 손마다 근육 긴장: 구동 힘 N, 손목 토크 N·m
-    ('body', '<f4', 8), ('chem', '<f4', 8), ('air', '<f4', 3), ('mouth', '<f4', 2),
+    ('body', '<f4', 8), ('chem', '<f4', 8), ('air', '<f4', 3), ('mouth', '<f4', 5),
 ])
 
 

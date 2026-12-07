@@ -3,7 +3,7 @@ import numpy as np
 from . import body_spec as bs
 from ..c_chem.odor import SMELLS
 
-VERSION = 4                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125)
+VERSION = 5                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125), 5: 입 촉각 mouth_touch(A127)
 def sense_dtype(spec='basic'):
     """감각 묶음 꼴. 사람 사양(B BD2)은 두 귀 32 kHz(320샘플), 촉각 가는 칸 384 × (법선 힘 N, 접선 힘 N, 온도 K, 진동 m/s), 손마다 근육 긴장(구동 힘 N, 손목 토크 N·m)을 더한다."""
     human = spec == 'human'
@@ -19,6 +19,7 @@ _SENSE = ([
     ('grip', '<u1', 2), ('saturated', '<u1', 2), ('grip_force', '<f4', (2, 3)), ('grip_torque', '<f4', (2, 3)),   # 쥐기 반력: 손 기준
     ('touch', '<f4', (bs.TOUCH_CELLS, 3)),                                # 칸마다 법선 압력 Pa, 접선 힘 N, 표면 온도 K
     ('smell', '<f4', 4), ('smoke', '<f4'), ('oxygen', '<f4'), ('eaten', '<f4', 4), ('taste', '<f4', 4), ('air_temp', '<f4'),
+    ('mouth_touch', '<f4', 3),                                            # 입 촉각(A127): 입술에 쥔 물체가 닿음(0·1), 닿은 것의 표면 온도 K(안 닿으면 공기), 이 틱에 문 이가 들어간 깊이 m
     ('water', '<f4', 2),                                                  # 발밑 수심(m), 수면 높이 − 눈 높이(m, 양수 = 눈이 물속. 마른 땅이면 땅 − 눈)
     ('body', '<f4', 8),                                                   # 몸 안: 배고픔, 목마름(0~1), 체온 K, 졸림(0~1), 피로, 아픔, 의식, 살아 있음(B 생리, 1초마다 바뀐다)
 ])                                                                        # touch 다음에 audio: 두 귀 10 ms(기본 16 kHz 160샘플)
@@ -171,7 +172,10 @@ def build_senses(world, tick, frame_tick, out=None):
     Xt = world.core.poses64(world._torso_ids)[:, :3]
     hi = np.array(air.shape) - 1
     I = np.clip(np.floor((Xt - air.o) / air.cell).astype(int), 0, hi); J = np.clip(np.floor((Xt + [0, 0, bs.EYE_Z - bs.TORSO['z'] - 0.05] - air.o) / air.cell).astype(int), 0, hi)
-    out['air_temp'] = air.T[I[:, 0], I[:, 1], I[:, 2]]; out['oxygen'] = 0.21 * air.f['O2'][J[:, 0], J[:, 1], J[:, 2]] / (air.O2_REF * air.V)
+    out['air_temp'] = air.T[I[:, 0], I[:, 1], I[:, 2]]; mo = bw.mouth_obj if len(bw.mouth_obj) == n else np.full(n, -1)
+    out['mouth_touch'][:, 0] = mo >= 0; out['mouth_touch'][:, 1] = [world.heat.T_surface(int(o)) if o >= 0 and int(o) in world.heat.bodies else out['air_temp'][i] for i, o in enumerate(mo)]
+    if len(bw.mouth_depth) == n: out['mouth_touch'][:, 2] = bw.mouth_depth
+    out['oxygen'] = 0.21 * air.f['O2'][J[:, 0], J[:, 1], J[:, 2]] / (air.O2_REF * air.V)
     out['smoke'] = air.f['smoke'][J[:, 0], J[:, 1], J[:, 2]] / air.V
     out['smell'] = np.stack([air.f[s][J[:, 0], J[:, 1], J[:, 2]] for s in SMELLS], -1) / air.V   # 냄새 넷 kg/m³(A117)
     if world.last_touch is not None:

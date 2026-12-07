@@ -36,6 +36,8 @@ class BodyWater:
     def __init__(self, world):
         self.w = world; self.depth = np.zeros(0); self.lift = np.zeros(0); self.eye = np.zeros(0); self.eaten = np.zeros((0, 4)); self.taste = np.zeros((0, 4))
         self.eat = np.zeros(0, bool); self.next_bite = np.zeros(0, np.int64)      # 먹기(A103): 다음 입을 물 수 있는 틱
+        self.mouth_obj = np.zeros(0, np.int64); self.mouth_depth = np.zeros(0)    # 입 촉각(A127): 입술에 닿은 쥔 물체(−1 없음), 이 틱에 이가 들어간 깊이 m
+        self.hulls = {}                                                            # (물체, 형상 revision) → 볼록 껍질 면(입술 닿음)
 
     @staticmethod
     def account(k): return ('body', 'water', int(k))
@@ -63,7 +65,8 @@ class BodyWater:
             self.depth = np.zeros(n); self.lift = np.zeros(n); self.eye = np.zeros(n); self.eaten = np.zeros((n, 4)); self.taste = np.zeros((n, 4))
             e = np.zeros(n, bool); m = min(n, len(self.eat)); e[:m] = self.eat[:m]; self.eat = e
             nb = np.zeros(n, np.int64); m = min(n, len(self.next_bite)); nb[:m] = self.next_bite[:m]; self.next_bite = nb
-        self.eaten[:] = 0.0; self.taste[:] = 0.0
+            self.mouth_obj = np.full(n, -1, np.int64); self.mouth_depth = np.zeros(n)
+        self.eaten[:] = 0.0; self.taste[:] = 0.0; self.mouth_depth[:] = 0.0
         if not n: return False
         if not hasattr(w, '_torso_ids') or len(w._torso_ids) != n: w._torso_ids = np.array([a['torso'] for a in w.agents], np.uint32)
         X = w.core.poses64(w._torso_ids)
@@ -85,7 +88,10 @@ class BodyWater:
             if self.eat[k]:
                 Rk = quat(X[k, 3:7]); self._drink(k, x, Rk, g, c, dt)
                 from ..c_chem.eating import bite
-                e, self.taste[k], self.next_bite[k] = bite(w, k, x + Rk @ MOUTH, self.next_bite[k]); self.eaten[k] += e
+                e, self.taste[k], self.next_bite[k], self.mouth_depth[k] = bite(w, k, x + Rk @ MOUTH, self.next_bite[k]); self.eaten[k] += e
+        from ..c_chem.eating import lips
+        for k in range(n):                                                    # 입 촉각: 먹기와 상관없이 입술에 닿은 쥔 물체
+            o = lips(w, k, X[k, :3] + quat(X[k, 3:7]) @ MOUTH); self.mouth_obj[k] = -1 if o is None else o
         self.cap = cap; was = getattr(self, 'capped', np.zeros(n, bool))
         self.capped = np.isfinite(cap) | (self.lift > 0)
         return bool(self.capped.any() or (len(was) == n and was.any()))        # 물에서 나온 틱에도 한 번 더(상한을 되돌린다)

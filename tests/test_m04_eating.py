@@ -11,13 +11,16 @@ from wsim.i_interface import contract
 from wsim.experiments.exp01 import step
 from wsim.experiments.exp06 import body_point
 from wsim.c_chem.eating import account
+from wsim.f_fluids.wading import MOUTH
 
 
 def hold(w, p, k, mat, kind, size, h=1):
     x, q, _ = p.hand_pose(h); hz = size[2] if kind == 'box' else 0.01
     o = w.add_object(mat, kind, size, x + [0, 0, -bs.HAND['half'][2] - 0.002 - hz], sleep_allowed=False); w.core.grip(k, h)
     step(dict(world=w, puppet=p, k=k), p.wait(0.5)); assert p.held(h) == w.objects[o]['body']
-    _, q, _ = p.hand_pose(h); step(dict(world=w, puppet=p, k=k), p.goto(h, body_point(p, [0.25, -0.02, 0.66]), q=q, T=1.0))
+    _, q, _ = p.hand_pose(h)   # 물체의 몸 쪽 면이 입보다 5 mm 뒤(입술에 닿게, A127: 예전에는 꼭짓점 8 cm 판정이라 입 앞 약 5 cm에 들었다)
+    half = size if kind == 'box' else [0.01] * 3
+    step(dict(world=w, puppet=p, k=k), p.goto(h, body_point(p, MOUTH + [half[0] - 0.005, 0.0, half[2] + 0.002 + bs.HAND['half'][2]]), q=q, T=1.0))
     return o
 
 
