@@ -101,6 +101,10 @@ void World::remove_body(uint32 id) {
 	BodyID b(id); AABox box = bi().GetTransformedShape(b).GetWorldSpaceBounds(); box.ExpandBy(Vec3::sReplicate(0.01f));
 	hfs.erase(id); hf_n = int(hfs.size());
 	bi().RemoveBody(b); bi().DestroyBody(b); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1; spot_ix.erase(b.GetIndex());
+	// 번호에 매인 곁 상태를 비운다(A130): Jolt는 지운 번호를 다음 새 몸체에 바로 준다. 남기면 새 몸체가 옛 촉각 온도를 지니고(700 K로 탄 장작 자리의 찬 열매에 손이 덴다),
+	// 바로 같은 상대에 닿으면 옛 접촉 쌍에 이어 붙어 시작·충돌 사건이 없고 쌍 사건에 지운 몸체 번호가 실렸다(사체 만들기)
+	temp_ix[b.GetIndex()] = 293.15f;
+	for (auto it = pairs.begin(); it != pairs.end();) it = (uint32(it->first >> 32) == b.GetIndex() || uint32(it->first) == b.GetIndex()) ? pairs.erase(it) : std::next(it);
 	bi().ActivateBodiesInAABox(box, {}, {});   // J-6: 받침을 지우면 위의 잠든 몸체를 깨운다
 }
 

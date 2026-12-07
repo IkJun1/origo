@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 12;
+static const uint32 FORMAT = 13;   // 13: 촉각 온도·마찰 자리·걷는 힘(A130)
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
@@ -49,6 +49,8 @@ std::string World::save() {
 	for (auto &kv : pairs) { auto &s = kv.second; o.put(kv.first); o.put(s.start); o.put(s.quiet); o.put(s.jn); o.put(s.jwin); o.put(s.work); o.put(s.slip); o.put(s.v0); o.put(s.p); o.put(s.n); o.vec(std::vector<float>(s.win.begin(), s.win.end())); o.put(s.ida); o.put(s.idb); o.put(s.sent); o.put(s.j1); o.put(s.p1); o.put(s.n1); o.put(s.vrel); o.put(s.pose); }
 	o.put(uint64(pending_torque.size())); for (auto &t : pending_torque) { o.put(t.first); Float3 f; t.second.StoreFloat3(&f); o.put(f); }
 	o.vec(squeezed);
+	o.vec(temp_ix); o.put(uint64(spot_ix.size())); for (auto &kv : spot_ix) { o.put(kv.first); o.put(kv.second); }   // 열 모듈은 50 스텝마다 보낸다: 복원 뒤 그때까지 상온을 느꼈다(A130)
+	o.vec(push_force);   // 다음 제어 틱의 걷는 힘(동물): 제어 틱 끝에 걸어 둔다
 	StateRecorderImpl rec; ps->SaveState(rec, EStateRecorderState::All); o.str(rec.GetData());
 	return o.s;
 }
@@ -87,6 +89,8 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	}
 	uint64 nt = in.get<uint64>(); for (uint64 i = 0; i < nt; ++i) { uint32 id = in.get<uint32>(); Float3 f = in.get<Float3>(); w->pending_torque.push_back({id, Vec3(f)}); }
 	w->squeezed = in.vec<uint32>(); for (uint32 id : w->squeezed) { Body *x = w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); if (x && x->IsDynamic()) { x->GetMotionProperties()->SetNumVelocityStepsOverride(60); x->GetMotionProperties()->SetNumPositionStepsOverride(30); } }
+	w->temp_ix = in.vec<float>(); uint64 nsp = in.get<uint64>(); for (uint64 i = 0; i < nsp; ++i) { uint32 k = in.get<uint32>(); w->spot_ix[k] = in.get<std::array<float, 8>>(); }
+	w->push_force = in.vec<std::pair<uint32, std::array<float, 6>>>();
 	StateRecorderImpl rec; std::string js = in.str(); rec.WriteBytes(js.data(), js.size()); rec.Rewind();
 	if (!w->ps->RestoreState(rec)) throw std::runtime_error("Jolt RestoreState failed");
 	return w;
