@@ -4,7 +4,9 @@
 - 묶인 도구: 자루를 쥐면 날·끈도 쥔 무리가 되어 몸과 부딪치지 않고, 들고 걸어도 날아가지 않는다(자르기 끝까지 날이 손에서 30 cm 안).
   (처음에는 날 속도 2 m/s 이하로 적었다. 걷기 시작에 손 목표가 한 번에 바뀌어 손이 정상적으로 2 m/s 넘게 움직여서, 뜻한 '튀어 날아가지 않음'을 거리로 고쳤다.)
 - EXP11: 스크립트 제어기가 날을 자루에 묶고(감기) → 자루를 쥐어 묶인 날로 널을 자르고(S04, 그동안 묶음·쥐기 유지) →
-  날을 돌에 밀어 상한을 넘기면 묶음이 풀려 날이 자루에서 떨어진다. 장부 닫힘, NaN 0.
+  날을 돌에 밀어 상한을 넘기면 묶음이 풀려 날이 자루에서 떨어진다: 자루 좌표에서 본 날 중심이 밀기 전보다 1 cm 넘게 움직인다.
+  장부 닫힘, NaN 0. (처음 기준 '날과 자루 가장 가까운 꼭짓점 > 1 cm'는 묶인 채로도 2.16 cm라 아무것도 보지 못해 바꿨다, A132.
+  묶인 도구를 쥐어 10 cm 들고 1초 기다리면 같은 이동이 1 cm 안이어야 기준이 묶임과 풀림을 가른다.)
 - 저장 → 복원(묶음·쥔 도구 포함) → 계속 실행이 비트 동일.
 - 놓인 묶인 도구(A113): 쥐어 25 cm 든 묶인 도구를 놓으면 묶음의 어느 몸체도 2초 동안 20 rad/s를 넘게 돌지 않는다
   (고치기 전: 끈(긴 축 관성 3e-9)이 Jolt 각속도 상한 47 rad/s로 돌았고, EXP11 자르기 끝에 놓친 도구가 14 m/s로 튀어 73 m 날아갔다)."""
@@ -61,16 +63,17 @@ def test_exp11_haft_cut_and_overload():
     assert rec['binding'] is not None and rec['bound_before_cut']
     assert rec['cut_s'] is not None and rec['bound_after_cut'] and rec['held_after_cut']       # 묶인 날로 잘랐고 그동안 묶음·쥐기 유지
     assert len(exp01.wood_pieces(w)) >= 3                                                      # 널 두 토막 + 자루
-    assert rec['overload_released'] and rec['mode'] == 'loosen' and rec['separation'] > 0.01  # 과하중에 풀려 날이 떨어졌다
+    assert rec['overload_released'] and rec['mode'] == 'loosen' and rec['blade_shift'] > 0.01  # 과하중에 풀려 날이 떨어졌다
     assert far[0] < 0.30, far[0]
     w.ledger.check_closed(); w.check_state((w.core.poses64(np.array(w.core.ids(), np.uint32)),))
 
 
 def test_exp11_snapshot_with_held_bound_tool():
     sc, rec = lashed(); w = sc['world']; p = sc['puppet']
-    step(sc, exp11.grip_handle(sc, rec)); assert rec['picked']
+    r0 = exp11.blade_in_handle(w, sc); step(sc, exp11.grip_handle(sc, rec)); assert rec['picked']
     x, q, _ = p.hand_pose(1); step(sc, p.goto(1, x + [0, 0, 0.1], q=q, T=0.5))
     blob = w.save(); step(sc, p.wait(1.0)); a = w.state_hash()
+    assert np.linalg.norm(exp11.blade_in_handle(w, sc) - r0) < 0.01                  # 묶인 날은 자루 안에서 1 cm 넘게 움직이지 않는다(blade_shift 기준의 반대쪽, A132)
     w2 = World.restore(blob, 4)
     for _ in range(100): w2.control_tick(p.row[None])
     assert w2.state_hash() == a

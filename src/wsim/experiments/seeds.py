@@ -30,7 +30,7 @@ def _exp11(sc, rec):
     w = sc['world']
     return bool(rec.get('binding') is not None and rec.get('bound_before_cut') and rec.get('cut_s') is not None and rec.get('bound_after_cut')
                 and rec.get('held_after_cut') and len(exp01.wood_pieces(w)) >= 3 and rec.get('overload_released') and rec.get('mode') == 'loosen'
-                and rec.get('separation', 0) > 0.01 and rec['far'] < 0.30)
+                and rec.get('blade_shift', 0) > 0.01 and rec['far'] < 0.30)
 
 
 OK = dict(exp01=_exp01, exp02=_exp02, exp07=_exp07, exp11=_exp11)

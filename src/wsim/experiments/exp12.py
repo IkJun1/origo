@@ -130,9 +130,7 @@ def overload(sc, rec, push=0.12, h=1, gap=0.03):
     rec['butt_gripped'] = p.held(h) == w.objects[sc['handle']]['body']
     from ..b_body import l2 as L2                                          # 밀기는 B 누르며 움직이기 실행기(BM3): 날 끝을 +x로 K × (2 cm + push), 구동기 상한 300 N
     F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push))
-    def rel():                                                             # 자루 좌표에서 본 날 중심
-        Rh, xh = w.body_frame(sc['handle']); return Rh.T @ (w.body_frame(sc['blade'])[1] - xh)
-    rel0 = rel()
+    rel = lambda: exp11.blade_in_handle(w, sc); rel0 = rel()
     for _ in p.l2(L2.PRESS, [*p.to_body(face), 0, 0, 0, F, 1.5, 1, *p.in_hand(edge_mid(), h), *p.dir_body([1.0, 0, 0]), 0], h):
         yield
         if not joined(w) or p.held(h) is None: break
@@ -167,4 +165,3 @@ def script(sc, rec):
     rec['joined_after_cut'] = joined(w); rec['held_after_cut'] = p.held(1) == w.objects[sc['handle']]['body']
     if rec.get('cut_s') is None: rec['stop'] = 'cut'; return
     yield from overload(sc, rec)
-    rec['separation'] = exp11.separation(w, sc)

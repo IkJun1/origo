@@ -76,7 +76,7 @@ def overload(sc, rec, push=0.12, h=1, reach=0.38):
     yield from exp01.route(p, (hand_at[0] - reach, hand_at[1] + bs.SHOULDER['y'], 0.0))
     x, q, _ = p.hand_pose(h); yield from p.goto(h, face - [0.08, 0, 0], q=q, T=1.0, tool_point=edge_mid())   # 날 끝을 면 높이로(손을 면 높이에 두면 손 밑의 자루가 작업대 윗면에 끌려 쥐기가 풀렸다, A131)
     from ..b_body import l2 as L2                                          # 밀기는 B 누르며 움직이기 실행기(BM3): 날 끝을 +x로 K × (2 cm + push), 구동기 상한 300 N
-    F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push))
+    F = min(bs.DRIVE['Fmax'], L2.K * (0.02 + push)); rel0 = blade_in_handle(w, sc)
     for _try in range(3):                                                  # C 대용: 안 풀렸으면 물러나 날을 다시 보고 다시 민다(실행 잡음에 빗나간다)
         if _try: x, q, _ = p.hand_pose(h); yield from p.goto(h, x - [0.08, 0, 0], q=q, T=0.6)
         x, q, _ = p.hand_pose(h); off = edge_mid() - x
@@ -87,7 +87,7 @@ def overload(sc, rec, push=0.12, h=1, reach=0.38):
         if not w.binding_alive(rec['binding']) or p.held(h) is None: break
     rec['overload_released'] = not w.binding_alive(rec['binding'])
     x, q, _ = p.hand_pose(h); yield from p.goto(h, x - [0.10, 0, -0.05], q=q, T=0.6); yield from p.wait(1.0)
-    rec['mode'] = w.bindings[rec['binding']]['mode']
+    rec['mode'] = w.bindings[rec['binding']]['mode']; rec['blade_shift'] = float(np.linalg.norm(blade_in_handle(w, sc) - rel0))
 
 
 def grip_handle(sc, rec, back=0.05, h=1):
@@ -104,10 +104,9 @@ def grip_handle(sc, rec, back=0.05, h=1):
     rec['picked'] = p.held(h) == w.objects[sc['handle']]['body']
 
 
-def separation(w, sc):
-    """날과 자루 사이 가장 가까운 꼭짓점 거리(m)."""
-    A, _ = w.mesh_world(sc['blade']); B, _ = w.mesh_world(sc['handle'])
-    return float(np.min(np.linalg.norm(A[:, None] - B[None], axis=2)))
+def blade_in_handle(w, sc):
+    """자루 좌표에서 본 날 중심(m). 밀기 전후 차이가 이음이 실제로 풀렸는가다(꼭짓점 거리는 묶인 채로도 2 cm라 못 쓴다, A124·A132)."""
+    Rh, xh = w.body_frame(sc['handle']); return Rh.T @ (w.body_frame(sc['blade'])[1] - xh)
 
 
 def script(sc, rec):
@@ -127,4 +126,3 @@ def script(sc, rec):
     rec['bound_after_cut'] = w.binding_alive(rec['binding']); rec['held_after_cut'] = p.held(1) == w.objects[sc['handle']]['body']
     if rec.get('cut_s') is None: return
     yield from overload(sc, rec)
-    rec['separation'] = separation(w, sc)
