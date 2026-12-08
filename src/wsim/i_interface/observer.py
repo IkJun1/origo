@@ -235,7 +235,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
         if not torso and mode_v not in ('free', 'play'): mode_v = 'free'; view = -1
         P = bus.pose.copy(); A = bus.active.copy(); R = bus.rev.copy(); tick = int(bus.ctr[WRITTEN])
         if tick >= 0:
-            try: rs.update(P, R, A, last is None or tick // 500 != last // 500)
+            try: rs.update(P, R, A, last is None or tick // 500 != last // 500, {int(torso[i]): float(bus.gaze_yaw[i]) for i in range(min(len(torso), len(bus.gaze_yaw)))})
             except RuntimeError: pass                          # 새 메시가 오는 중: 이 프레임은 앞 장면을 그린다
             last = tick
         now = set()

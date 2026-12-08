@@ -30,6 +30,18 @@ def terrain_pkg(w):
     return w.nature.terrain_bins(T, soil) if w.nature.enabled else [(T, soil)]
 
 
+def skin_kinds(w):
+    """칸 -> 겉모습 종류(A134): 개체 몸(몸통·위팔·아래팔·손)과 통째 동물(산 것·사체, 토끼·사슴)."""
+    k = {}
+    for a in w.agents:
+        for name in ('torso', 'upper', 'fore', 'hand'):
+            for b in np.atleast_1d(a[name]): k[int(slot(b))] = name
+    for o, st in w.animals.a.items():
+        b = w.objects.get(o, {}).get('body')
+        if b is not None: k[int(slot(b))] = 'deer' if st['sp'].startswith('deer') else 'hare'
+    return k
+
+
 def package(w):
     """렌더·관찰자 프로세스에 보낼 전체 장면: 칸별 (revision, 충돌 형상 삼각형), 지형(세계 좌표), 색, 개체 몸통 칸."""
     c = w.core; ids = np.array(c.ids(), np.uint32)
@@ -40,7 +52,7 @@ def package(w):
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
-    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick - w.clock.tick % SUN_TICKS),   # 해는 SUN_TICKS마다 바꾼다: 복원한 장면도 같은 해(복원 뒤 영상이 비트 같게)
+    return dict(terrain=w.all_terrain_tris(), terrain_color=materials.get('soil')['color'], meshes=meshes, torso_slots=torso, colors=colors, skins=skin_kinds(w), water=w.water.mesh(force=True), ice=w.ice.mesh(force=True), snow=w.water.snow_mesh(force=True), marks=marks, sun=w.sky.light(w.clock.tick - w.clock.tick % SUN_TICKS),   # 해는 SUN_TICKS마다 바꾼다: 복원한 장면도 같은 해(복원 뒤 영상이 비트 같게)
                 
                 **(dict(terrain_bins=w.nature.terrain_bins(w.all_terrain_tris(), materials.get('soil')['color']), far=w.chunks.far_mesh(), sky=True) if w.nature.enabled else {}))
 
@@ -131,7 +143,8 @@ class Runner:
             from ..m_matter import materials
             col = {o['body']: materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] in w.changed}
             msgs += [('remove', s) for s in sorted(w.removed)]
-            msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b)) for b in sorted(w.changed)]
+            sk = skin_kinds(w) if w.changed else {}
+            msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b), sk.get(int(slot(b)))) for b in sorted(w.changed)]
             msgs += [('color', int(slot(w.objects[o]['body'])), w.fire.colors[o]) for o in sorted(w.recolor) if w.objects[o]['body'] is not None]
             msgs += [('marks', int(slot(w.objects[o]['body'])), w.marks.mesh(o)) for o in sorted(w.marks.changed) if w.objects[o]['body'] is not None]
             if w.clock.tick % SUN_TICKS == 0: msgs.append(('sun', w.sky.light(w.clock.tick)))   # 해 조명은 모의 1분마다(해가 0.25° 움직인다)

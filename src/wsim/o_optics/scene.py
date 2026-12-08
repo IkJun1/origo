@@ -44,7 +44,9 @@ class RenderScene:
         self.tiles = {}; self.rebuilds = 0; self.dirty = set()   # tiles: 열쇠 -> (칸 집합, 쓰지 않음)
         self.batches = {}; self.batch_of = {}; self.next_batch = 0
         self.marks = dict(pkg.get('marks', {}))                        # 칸 -> [(흔적 삼각형(몸체 좌표), 색)] (M02 확장)
+        self.skins = dict(pkg.get('skins', {})); self.head = {}; self.held = {}; self.pending = set(); self.skin_mat = None   # 칸 -> 겉모습 종류(A134), (고개 조각 엔티티, 조각)
         for s, (rev, t) in pkg['meshes'].items(): self.set_mesh(s, rev, t)
+        self.flush()
         self.water = None; self.set_water(pkg.get('water')); self.ice = None; self.set_ice(pkg.get('ice')); self.snow = None; self.set_snow(pkg.get('snow'))
 
     def material(self, rgb):
@@ -56,9 +58,11 @@ class RenderScene:
         rb = self.sapien.render.RenderBodyComponent(); rb.attach(tri_mesh(self.sapien, tris, mat or self.mat))
         e = self.sapien.Entity(); e.add_component(rb); self.scene.add_entity(e); return e
 
-    def set_mesh(self, s, rev, tris, color=None):
-        """새 칸 또는 새 revision: 따로 그리는 칸으로 둔다(타일에 있었으면 뺀다)."""
-        self.remove(s)
+    def set_mesh(self, s, rev, tris, color=None, skin=None):
+        """새 칸 또는 새 revision: 따로 그리는 칸으로 둔다(타일에 있었으면 뺀다). skin: 겉모습 종류(None이면 있던 것을 둔다)."""
+        keep = self.skins.get(s); held = self.head.pop(s, None); self.remove(s)
+        if skin or keep: self.skins[s] = skin or keep
+        if held is not None: self.held[s] = held                         # 고개 조각은 모양이 같으면 다시 쓴다(쪼그리기는 몸통 아래만 바꾼다)
         if color is not None: self.color[s] = tuple(color)
         self.tris[s] = tris; self.mesh_rev[s] = rev; self.known[s] = True
         self.make_free(s)
@@ -125,7 +129,7 @@ class RenderScene:
         self.color[s] = tuple(rgb)
         if not self.known[s]: return
         if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)
-        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self._drop(s)
         self.make_free(s)
 
     def set_marks(self, s, marks):
@@ -133,20 +137,57 @@ class RenderScene:
         self.marks[s] = marks
         if not self.known[s]: return
         if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)
-        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self._drop(s)
         self.make_free(s)
 
     def remove(self, s):
         """지운 몸체의 칸(조각이 분진이 됨, 다 탐)."""
         if s in self.tile_of: key = self.tile_of.pop(s); self.tiles[key][0].discard(s); self.dirty.add(key)   # 다음 update에서 타일을 다시 만든다
-        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        self._drop(s); self.skins.pop(s, None); self.pending.discard(s)  # 지운 몸체의 번호를 새 몸체가 다시 쓴다: 겉모습을 물려주지 않는다
+        if s in self.held: self.scene.remove_entity(self.held.pop(s)[0])
         self.known[s] = False; self.free_[s] = False
 
+    def _drop(self, s):
+        if s in self.ent: self.scene.remove_entity(self.ent.pop(s))
+        if s in self.head: self.scene.remove_entity(self.head.pop(s)[0])
+
+    def skin_mesh(self, part):
+        """겉모습 조각 하나 → 렌더 메시(팔레트 무늬 한 장, 칸마다 한 색, 해석 법선)."""
+        from . import skin as SK
+        if self.skin_mat is None:
+            P = np.clip(np.round(SK.PAL * 255), 0, 255).astype(np.uint8); P = np.concatenate([P, np.full((len(P), 1), 255, np.uint8)], 1)[None]
+            self.skin_mat = self.sapien.render.RenderMaterial(base_color=[1.0, 1.0, 1.0, 1.0])
+            self.skin_mat.base_color_texture = self.sapien.render.RenderTexture2D(np.ascontiguousarray(P), 'R8G8B8A8Unorm', filter_mode='nearest', address_mode='edge')
+        V = np.ascontiguousarray(part['tris'].reshape(-1, 3)); F = np.arange(len(V), dtype=np.uint32).reshape(-1, 3)
+        return self.sapien.render.RenderShapeTriangleMesh(V, F, np.ascontiguousarray(part['normals'].reshape(-1, 3)), np.ascontiguousarray(np.repeat(part['uv'], 3, 0)), self.skin_mat)
+
     def make_free(self, s):
-        rb = self.sapien.render.RenderBodyComponent(); rb.attach(tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
+        if s in self.skins: self.free_[s] = True; self.pending.add(s); return   # 겉모습은 프레임마다 한 번 만든다(flush): 쪼그리는 동안 몸통 메시가 틱마다 온다
+        # shortcut: 쪼그리기·눕기 전환(약 1초) 동안 몸통 겉모습을 프레임마다 새로 만들어 렌더가 프레임당 약 5 ms(몸통 하나) 더 든다(A134). 여럿이 함께 자세를 바꿔 렌더가 밀리면 바뀌지 않는 윗몸을 고개 조각처럼 남겨 둔다
+        self._entity(s, tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
+
+    def _entity(self, s, *shapes):
+        rb = self.sapien.render.RenderBodyComponent()
+        for m in shapes: rb.attach(m)
         for t, c in self.marks.get(s, []): rb.attach(tri_mesh(self.sapien, t, self.material(c)))      # 흔적 띠는 같은 몸체에 붙어 함께 움직인다
         e = self.sapien.Entity(); e.add_component(rb); self.scene.add_entity(e)
         self.ent[s] = e; self.free_[s] = True
+
+    def flush(self):
+        """미룬 겉모습 칸을 만든다. 형상이 맞지 않으면(잘린 사체) 한 색으로 그린다."""
+        from . import skin as SK
+        for s in sorted(self.pending):
+            P = SK.parts(self.skins[s], self.tris[s]); held = self.held.pop(s, None)
+            if P is None: self._entity(s, tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
+            else:
+                self._entity(s, self.skin_mesh(SK.merge(P['body'], P['mouth'])))
+                if P['head'] is not None:                                 # 고개 조각: update가 몸통 자세 + 고개 좌우로 둔다
+                    if held is not None and held[1] is P['head']: self.head[s] = held; held = None
+                    else:
+                        hb = self.sapien.render.RenderBodyComponent(); hb.attach(self.skin_mesh(P['head']))
+                        he = self.sapien.Entity(); he.add_component(hb); self.scene.add_entity(he); self.head[s] = (he, P['head'])
+            if held is not None: self.scene.remove_entity(held[0])
+        self.pending.clear()
 
     def rebuild(self, keys, P, batch=BATCH):
         """바뀐 타일들을 한 번에 다시 만든다. 새 렌더 메시 하나에 약 1.1 ms가 고정으로 들어서(12절 7) 타일마다 메시를 만들지 않고
@@ -175,20 +216,23 @@ class RenderScene:
             self.next_batch += 1
         self.rebuilds += len(affected)
 
-    def update(self, P, rev, active, merge_now):
-        """한 프레임: revision 확인, 타일에서 빼기(깨어남), 1초마다 편입(잠듦), 따로 그리는 칸의 자세. 바뀐 타일 수를 돌려준다."""
+    def update(self, P, rev, active, merge_now, yaw=None):
+        """한 프레임: revision 확인, 타일에서 빼기(깨어남), 1초마다 편입(잠듦), 따로 그리는 칸의 자세. 바뀐 타일 수를 돌려준다.
+        yaw: 몸통 칸 -> 고개 좌우(rad). 고개 조각(겉모습 얼굴·귀·머리카락)을 그만큼 돌린다."""
         k = self.known
         if (rev[k] > self.mesh_rev[k]).any(): raise RuntimeError('stale mesh')        # 낡은 형상을 그리지 않는다: 프레임이 가진 메시보다 새 판이면 메시를 기다린다
         # 메시가 프레임보다 새 판이면(물리가 형상을 바꿔 메시를 먼저 보냈고 렌더가 그 전 프레임을 늦게 읽음) 새 형상을 그 프레임 자세에 그린다:
         # 전에는 이때도 메시를 기다려 물리(렌더가 프레임을 가져가길 기다림)와 서로 멈췄다(눕기는 1초 동안 몸통 형상을 매 틱 바꾼다)
-        act = active.astype(bool)
+        act = active.astype(bool); self.flush()
         dirty = self.dirty; self.dirty = set(); merged = set()
         for s in np.nonzero(k & ~self.free_ & act)[0]:                                 # 깨어난 칸: 타일에서 뺀다
             key = self.tile_of.pop(int(s)); self.tiles[key][0].discard(int(s)); dirty.add(key); self.make_free(int(s))
         self.asleep = k & self.free_ & ~act
         if merge_now:                                                                  # 잠든 칸: 모의 1초마다 편입
             for s in np.nonzero(self.asleep)[0]:
-                s = int(s); key = (int(np.floor(P[s, 0] / TILE)), int(np.floor(P[s, 1] / TILE)))
+                s = int(s)
+                if s in self.skins: continue                                   # 겉모습 칸(사체 포함)은 타일에 넣지 않는다
+                key = (int(np.floor(P[s, 0] / TILE)), int(np.floor(P[s, 1] / TILE)))
                 self.scene.remove_entity(self.ent.pop(s)); self.free_[s] = False
                 self.tiles.setdefault(key, (set(), []))[0].add(s); self.tile_of[s] = key; merged.add(key)
         if dirty: self.rebuild(dirty, P)                                              # 깨어남: 같은 프레임의 타일을 묶어서
@@ -197,4 +241,7 @@ class RenderScene:
         sp = self.sapien.Pose
         for s in np.nonzero(self.free_ & (act | self.asleep))[0]:
             self.ent[int(s)].set_pose(sp(P[s, :3], P[s, 3:7]))
+        if self.head:
+            from .skin import head_q
+            for s, (he, _) in self.head.items(): he.set_pose(sp(P[s, :3], head_q(P[s, 3:7].astype(float), (yaw or {}).get(s, 0.0))))
         return len(dirty)

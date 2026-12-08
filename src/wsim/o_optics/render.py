@@ -65,7 +65,7 @@ def main(bus_args, conn, e_every=0):
         merge = last is None or (tick // MERGE_TICKS) != (last // MERGE_TICKS)
         while True:                                          # 낡은 형상을 그리지 않는다: 새 메시가 올 때까지 같은 프레임을 기다린다
             try:
-                rs.update(P, R, A, merge); break
+                rs.update(P, R, A, merge, {int(torso[k]): float(Y[k]) for k in range(min(len(torso), len(Y)))}); break
             except RuntimeError:
                 while not conn.poll(0.01):
                     if bus.ctr[STOP]: bus.close(); return
