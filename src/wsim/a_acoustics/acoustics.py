@@ -18,6 +18,7 @@ import numpy as np
 from ..m_matter import materials
 from ..i_interface import body_spec as bs
 from ..o_optics.scene import quat_mat
+from ..f_fluids.wading import MOUTH
 
 FS, BLOCK, TICK_SAMPLES = 16000, 160, 32           # 2 ms 틱 = 32샘플, 제어 틱 = 160샘플
 RING = 1 << 14
@@ -171,10 +172,10 @@ class Acoustics:
         X = w.core.poses64(self._tid); c = X[:, :3]
         y = np.asarray(w.gaze_yaw, float)[:len(X)] if len(w.gaze_yaw) == len(X) else np.zeros(len(X))
         Rz = np.zeros((len(X), 3, 3)); Rz[:, 0, 0] = Rz[:, 1, 1] = np.cos(y); Rz[:, 1, 0] = np.sin(y); Rz[:, 0, 1] = -np.sin(y); Rz[:, 2, 2] = 1
-        R = quat_mat(X[:, 3:7]) @ Rz                                    # 귀·입은 고개를 따라 돈다(고개 좌우, A125)
+        Rt = quat_mat(X[:, 3:7]); R = Rt @ Rz                            # 귀는 고개를 따라 돈다(고개 좌우, A125)
         z = bs.EYE_Z - bs.TORSO['z']
         ears = np.stack([c + R @ np.array([0, EAR_Y, z]), c + R @ np.array([0, -EAR_Y, z])], 1)
-        mouth = c + R @ np.array([0.10, 0, z - 0.08])
+        mouth = c + Rt @ MOUTH                                          # 목소리는 먹는 입에서 난다(몸통에 붙음, A133)
         return mouth, ears
 
     def plan(self, tick_end, voices=None, impacts=()):
