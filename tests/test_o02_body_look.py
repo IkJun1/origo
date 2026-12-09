@@ -113,7 +113,7 @@ def test_face_turns_with_head_shirt_does_not():
 def test_reused_slot_does_not_inherit_skin():
     from wsim.o_optics.scene import RenderScene
     w, h, _ = world(); pkg = package(w); s = int(slot(w.agents[0]['torso']))
-    assert pkg['skins'][s] == 'torso' and pkg['skins'][int(slot(w.objects[h]['body']))] == 'hare'
+    assert pkg['skins'][s] == 'torso/0' and pkg['skins'][int(slot(w.objects[h]['body']))] == 'hare'
     rs = RenderScene(pkg, max(pkg['meshes']) + 1)
     assert s in rs.head
     box = w.core.triangles(w.objects[h]['body'])

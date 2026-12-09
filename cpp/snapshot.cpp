@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-static const uint32 FORMAT = 13;   // 13: 촉각 온도·마찰 자리·걷는 힘(A130)
+static const uint32 FORMAT = 14;   // 13: 촉각 온도·마찰 자리·걷는 힘(A130), 14: 몸체 번호 매기기(A135)
 std::string format_fingerprint() {
 	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
@@ -51,6 +51,7 @@ std::string World::save() {
 	o.vec(squeezed);
 	o.vec(temp_ix); o.put(uint64(spot_ix.size())); for (auto &kv : spot_ix) { o.put(kv.first); o.put(kv.second); }   // 열 모듈은 50 스텝마다 보낸다: 복원 뒤 그때까지 상온을 느꼈다(A130)
 	o.vec(push_force);   // 다음 제어 틱의 걷는 힘(동물): 제어 틱 끝에 걸어 둔다
+	o.vec(seq_no); o.vec(free_ix); o.put(next_ix);
 	StateRecorderImpl rec; ps->SaveState(rec, EStateRecorderState::All); o.str(rec.GetData());
 	return o.s;
 }
@@ -91,6 +92,7 @@ std::unique_ptr<World> World::restore(const std::string &bytes, int threads) {
 	w->squeezed = in.vec<uint32>(); for (uint32 id : w->squeezed) { Body *x = w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); if (x && x->IsDynamic()) { x->GetMotionProperties()->SetNumVelocityStepsOverride(60); x->GetMotionProperties()->SetNumPositionStepsOverride(30); } }
 	w->temp_ix = in.vec<float>(); uint64 nsp = in.get<uint64>(); for (uint64 i = 0; i < nsp; ++i) { uint32 k = in.get<uint32>(); w->spot_ix[k] = in.get<std::array<float, 8>>(); }
 	w->push_force = in.vec<std::pair<uint32, std::array<float, 6>>>();
+	w->seq_no = in.vec<uint8>(); w->free_ix = in.vec<uint32>(); w->next_ix = in.get<uint32>();   // 몸체를 되살리며 매긴 값을 저장한 값으로 덮는다(지운 칸 순서·순번)
 	StateRecorderImpl rec; std::string js = in.str(); rec.WriteBytes(js.data(), js.size()); rec.Rewind();
 	if (!w->ps->RestoreState(rec)) throw std::runtime_error("Jolt RestoreState failed");
 	return w;

@@ -18,9 +18,29 @@ HARE = dict(fur=(0.52, 0.45, 0.36), belly=(0.84, 0.80, 0.72), ear=(0.60, 0.54, 0
             tail_top=(0.12, 0.10, 0.09), nose=(0.45, 0.30, 0.30), iris=(0.70, 0.52, 0.25))
 DEER = dict(fur=(0.56, 0.38, 0.24), belly=(0.86, 0.79, 0.66), leg=_mul((0.56, 0.38, 0.24), 0.72), back=_mul((0.56, 0.38, 0.24), 0.8),
             rump=(0.95, 0.93, 0.88), tail=(0.20, 0.14, 0.10), muzzle=(0.13, 0.10, 0.09), chin=(0.92, 0.90, 0.86))
-PALETTE = list(dict.fromkeys([SKIN, HAIR, EYE, LIP, *EAR_COLORS, NOSE, SKIN_GAP, SKIN_TIP, *[v for v in HIDE.values() if isinstance(v, tuple)],
-                              *HARE.values(), *DEER.values()]))
+BASE = list(dict.fromkeys([SKIN, HAIR, EYE, LIP, *EAR_COLORS, NOSE, SKIN_GAP, SKIN_TIP, *[v for v in HIDE.values() if isinstance(v, tuple)],
+                           *HARE.values(), *DEER.values()]))
+# 사람마다 다른 겉모습(A135 4-나): 윗옷 4 × 아랫옷 3 × 머리카락 3 × 피부 톤 3. 자연 범위(가죽 무두질·황토 물들임, 검정·갈색 머리) 안에서 고른다.
+# 사람 번호 i의 묶음 = (윗옷 i % 4, 아랫옷 i % 3, 머리카락 i // 4 % 3, 톤 i // 12 % 3): 처음 12명은 윗옷·아랫옷 짝이 모두 다르고 0번은 기본 색
+TOPS = (HIDE['top'], (0.33, 0.22, 0.14), (0.74, 0.63, 0.47), (0.55, 0.27, 0.17))      # 황갈색, 짙은 갈색, 밝은 담황색, 붉은 황토
+BOTTOMS = (HIDE['bottom'], (0.22, 0.17, 0.12), (0.58, 0.48, 0.35))
+HAIRS = (HAIR, (0.06, 0.05, 0.05), (0.32, 0.21, 0.12))
+TONES = (1.0, 0.82, 1.12)
+SKINS = {SKIN, *EAR_COLORS, NOSE, SKIN_GAP, SKIN_TIP}
+LOOKS = [dict(top=TOPS[i % 4], bottom=BOTTOMS[i % 3], hair=HAIRS[i // 4 % 3], tone=TONES[i // 12 % 3]) for i in range(36)]
+
+
+def _look_color(c, L):
+    if c == HIDE['top']: return L['top']
+    if c == HIDE['bottom']: return L['bottom']
+    if c == HAIR: return L['hair']
+    if c in SKINS and L['tone'] != 1.0: return tuple(min(1.0, round(x * L['tone'], 4)) for x in c)
+    return c
+
+
+PALETTE = list(dict.fromkeys(BASE + [_look_color(c, L) for L in LOOKS for c in BASE]))
 PAL = np.array(PALETTE, float); IDX = {c: i for i, c in enumerate(PALETTE)}
+LOOK_MAP = np.array([[IDX[_look_color(c, L)] for c in PALETTE[:len(BASE)]] + list(range(len(BASE), len(PALETTE))) for L in LOOKS])   # 묶음마다 기본 색 번호 → 그 사람 색 번호
 H_TOP = bs.TORSO['z'] + bs.TORSO['half_len'] + bs.TORSO['radius']       # 선 몸통 꼭대기 땅 위 1.58 m: 칠은 꼭대기에서 잰 거리로 정한다
 TOL = 1e-3                                                            # 충돌 겉면에서 벗어나도 되는 거리(A2 약 1 mm)
 LIE_M = np.array([[0, 0, 1], [0, -1, 0], [1, 0, 0]], float)          # 누운 몸통: 기준 좌표(축 z, 앞 x) → 몸체(축 x, 얼굴 위 z)
@@ -77,7 +97,8 @@ def _box(h, cell):
     return np.concatenate(Ts), np.concatenate(Ns), np.concatenate(Cs)
 
 
-def _part(T, N, idx, M=None, c=None):
+def _part(T, N, idx, M=None, c=None, look=0):
+    idx = LOOK_MAP[look][idx]
     if M is not None: T = T @ M.T; N = N @ M.T
     if c is not None: T = T + c
     return dict(tris=T.astype(np.float32), normals=N.astype(np.float32), color=PAL[idx], uv=np.stack([(idx + 0.5) / len(PALETTE), np.full(len(idx), 0.5)], 1).astype(np.float32))
@@ -104,30 +125,30 @@ def _torso_body(C, bottom_h, L=HIDE):
 _HEADS = {}
 
 
-def _torso(r, hl, M, c):
+def _torso(r, hl, M, c, look=0):
     """몸통 캡슐 겉모습. 칠은 땅 위 높이 h(선 몸통과 같은 꼭대기 기준)로 정한다. M이 있으면(누움) 머리를 나누지 않는다."""
     dz = H_TOP - (hl + r)                                               # 기준 z → 높이 h
     bottom = -hl - r + dz; cuts = [z - dz for z in (0.80, 0.91, 0.95, bottom + 0.11, 1.462, 1.471)]
-    key = (round(r, 6), round(float(c[2]) + hl, 6))                     # 위 반구 자리(몸체 좌표): 쪼그려도 같다
+    key = (round(r, 6), round(float(c[2]) + hl, 6), look)               # 위 반구 자리(몸체 좌표, 쪼그려도 같다)와 겉모습 묶음
     cached = M is None and key in _HEADS
     (Tl, Nl, Cl), top = _capsule(r, hl, 128, 0.005, 0.03, cuts, n_az_low=64, top_too=not cached)
     H = lambda C: C + [0, 0, dz]; il = _torso_body(H(Cl), bottom)
     if not cached: Tt, Nt, Ct = top; it = _head(H(Ct)); m = _mouth(H(Ct))
     if M is None:                                                        # 고개 조각·입은 같은 자리면 같은 것을 돌려준다(렌더가 다시 쓴다)
-        if not cached: _HEADS[key] = (_part(Tt, Nt, it, None, c), _part(Tt[m] + 0.0005 * Nt[m], Nt[m], np.full(int(m.sum()), IDX[LIP]), None, c))
+        if not cached: _HEADS[key] = (_part(Tt, Nt, it, None, c, look), _part(Tt[m] + 0.0005 * Nt[m], Nt[m], np.full(int(m.sum()), IDX[LIP]), None, c, look))
         head, mouth = _HEADS[key]
     if M is not None:                                                    # 누움: 한 조각, 입은 그대로 칠한다
         it = np.where(m, IDX[LIP], it)
-        return dict(body=_part(np.concatenate([Tl, Tt]), np.concatenate([Nl, Nt]), np.concatenate([il, it]), M, c), head=None, mouth=None)
-    return dict(body=_part(Tl, Nl, il, None, c), head=head, mouth=mouth)    # 입은 머리 겉면 0.5 mm 밖(A2의 1 mm 안)
+        return dict(body=_part(np.concatenate([Tl, Tt]), np.concatenate([Nl, Nt]), np.concatenate([il, it]), M, c, look), head=None, mouth=None)
+    return dict(body=_part(Tl, Nl, il, None, c, look), head=head, mouth=mouth)    # 입은 머리 겉면 0.5 mm 밖(A2의 1 mm 안)
 
 
-def _arm(kind, r, hl, c):
+def _arm(kind, r, hl, c, look=0):
     top = hl + r; cuts = [top - HIDE['sleeve']] if kind == 'upper' else []
     (Tl, Nl, Cl), (Tt, Nt, Ct) = _capsule(r, hl, 24, 0.01, 0.01, cuts)
     T, N, C = np.concatenate([Tl, Tt]), np.concatenate([Nl, Nt]), np.concatenate([Cl, Ct])
     idx = _pick([C[:, 2] > top - HIDE['sleeve']], [HIDE['top']], SKIN) if kind == 'upper' else np.full(len(C), IDX[SKIN])
-    return dict(body=_part(T, N, idx, None, c), head=None, mouth=None)
+    return dict(body=_part(T, N, idx, None, c, look), head=None, mouth=None)
 
 
 def _hand(C, h):
@@ -157,8 +178,9 @@ BOXES = dict(hand=(_hand, 0.005, bs.HAND['half']), hare=(_hare, 0.006, SPECIES['
 
 
 def parts(kind, tris):
-    """칸 종류 kind('torso' 'upper' 'fore' 'hand' 'hare' 'deer')와 충돌 형상 삼각형(몸체 좌표, (n, 3, 3)) → {'body','head','mouth': 조각 또는 None}.
+    """칸 종류 kind('torso' 'upper' 'fore' 'hand' 'hare' 'deer', 사람 몸은 '/묶음 번호'를 붙일 수 있다: 'torso/3')와 충돌 형상 삼각형(몸체 좌표, (n, 3, 3)) → {'body','head','mouth': 조각 또는 None}.
     조각 = tris(몸체 좌표)·normals·color(칸마다 색)·uv(팔레트). 형상이 맞지 않으면 None(그때는 예전처럼 한 색으로 그린다)."""
+    kind, _, lk = kind.partition('/'); look = int(lk) % len(LOOKS) if lk else 0
     P = np.asarray(tris, float).reshape(-1, 3)
     if not len(P): return None
     lo, hi = P.min(0), P.max(0); c = (lo + hi) / 2; ext = hi - lo
@@ -168,14 +190,14 @@ def parts(kind, tris):
         paint, cell, half = BOXES[kind]
         if not on.any(1).all() or not face.all(1).any(1).all() or np.abs(c[:2]).max() > 1e-4 or np.abs(h - half).max() > 1e-4: return None
         Tb, Nb, Cb = _box(h, cell)
-        return dict(body=_part(Tb, Nb, paint(Cb, h), None, c), head=None, mouth=None)
+        return dict(body=_part(Tb, Nb, paint(Cb, h), None, c, look), head=None, mouth=None)
     ax = int(np.argmax(ext)); o = [i for i in range(3) if i != ax]
     if kind != 'torso' and ax != 2 or ax not in (0, 2) or np.abs(c[o]).max() > 1e-4: return None
     r = float(np.max(np.linalg.norm(P[:, o] - c[o], axis=1))); hl = ext[ax] / 2 - r
     Q = np.tile(c, (len(P), 1)); Q[:, ax] += np.clip(P[:, ax] - c[ax], -hl, hl)
     if hl <= 0 or np.abs(np.linalg.norm(P - Q, axis=1) - r).max() > TOL: return None
-    if kind == 'torso': return _torso(r, hl, LIE_M if ax == 0 else None, c)
-    return _arm(kind, r, hl, c)
+    if kind == 'torso': return _torso(r, hl, LIE_M if ax == 0 else None, c, look)
+    return _arm(kind, r, hl, c, look)
 
 
 def merge(*ps):

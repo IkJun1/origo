@@ -27,12 +27,12 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
     from ..w_world.world import World
     from ..w_world.runner import Runner
     if snap is None:
-        w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'])
+        w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'], birth=cfg.get('birth', 0))
         for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
     else: w = World.restore(snap['world'], cfg['threads'])
     bb = dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args, resume=snap['b'] if snap else None)
     obs = None if view is None else dict(mode='offscreen', stream=view, title=f'C 조종 · 시드 {cfg["seed"]}')
-    r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb, observer=obs)
+    r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb, observer=obs, agent_slots=cfg['n_agents'])   # 칸 수 = 사람 수(죽어도 칸은 남는다)
     if snap is not None: r.load_snapshot(snap)
     ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]); msgs = []; shown = {}
     r.view_only = True; r.status_extra = lambda: dict(rec=shown, rec_title='C')
@@ -43,7 +43,7 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
             else: msgs.append(m)
     def idle(q):
         poll()
-        for m in [m for m in msgs if m[0] == 'save' and m[1] == q]: msgs.remove(m); conn.send(r.snapshot())
+        for m in [m for m in msgs if m[0] in ('save', 'people') and m[1] == q]: msgs.remove(m); conn.send(r.snapshot() if m[0] == 'save' else roster(r.w))
     r.idle = idle
     try:
         while not ring.ctr[STOP] and 'close' not in msgs:
@@ -55,10 +55,17 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
         r.close(); ring.close()
 
 
+def roster(w):
+    """사람 표(A135): 사람마다 번호·칸·들어온 틱·죽은 틱·부모(사람 번호). 자리 좌표·사체 물체는 정답이라 뺀다."""
+    return [dict(person=i, seat=p['seat'], born=p['born'], died=p['died'], parents=p['parents']) for i, p in enumerate(w.people)]
+
+
 class Env:
-    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=1.0, threads=4, timeout=300.0, view=None):
-        """view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다."""
-        self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads)
+    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=1.0, threads=4, timeout=300.0, view=None, birth=0):
+        """view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다.
+        birth: 태어나기(A135) 0 끔, 1 보충(죽은 사람이 사체가 되고 60초 뒤 그 사람의 처음 자리에서 어른 한 명이 들어와 같은 칸을 쓴다).
+        칸의 살아 있음(obs['body'][:, 7])이 0 → 1로 바뀌면 그 칸에 새 사람이 들어온 것이다. 누가 누구인지는 env.people()."""
+        self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads, birth=birth)
         if view is not None:
             host, _, port = str(view).rpartition(':'); view = (host or '127.0.0.1', int(port))
         self.view = view; self.timeout = None if view else timeout; self.n = n_agents; self.proc = None; self.actions = []
@@ -85,18 +92,27 @@ class Env:
         self.actions.append(a.copy()); self.ring.act[self.seq % RING] = a; self.ring.ctr[ACT_SEQ] = self.seq; self.seq += 1
         return self._wait(self.seq)
 
-    def save(self):
-        """지금 시점(행동을 보내기 전): 설정, 행동 열(관측 0부터 지금까지), A·B 스냅숏."""
-        self.conn.send(('save', self.seq)); t0 = time.perf_counter()
+    def _ask(self, kind):
+        """A 프로세스에 묻는다: 물리가 다음 행동(지금 self.seq)을 기다리는 때의 답."""
+        self.conn.send((kind, self.seq)); t0 = time.perf_counter()
         while not self.conn.poll(0.01):
             if not self.proc.is_alive(): raise RuntimeError('A process died')
-            if self.timeout and time.perf_counter() - t0 > self.timeout: raise TimeoutError('no snapshot')
-        snap = self.conn.recv()
+            if self.timeout and time.perf_counter() - t0 > self.timeout: raise TimeoutError(f'no {kind} answer')
+        return self.conn.recv()
+
+    def people(self):
+        """사람 표(A135, C 학습용, 관측 밖): [dict(person 번호(다시 쓰지 않음), seat 칸, born·died 틱(산 사람 died None), parents 사람 번호 묶음)].
+        가중치를 새 사람에게 어떻게 줄지(새로·복사·물려주기)는 C가 정한다. 죽은 이유는 없다(정답)."""
+        return self._ask('people')
+
+    def save(self):
+        """지금 시점(행동을 보내기 전): 설정, 행동 열(관측 0부터 지금까지), A·B 스냅숏."""
+        snap = self._ask('save')
         return dict(version=2, cfg=dict(self.cfg), actions=np.array(self.actions, dtype=self.ring.act.dtype).reshape(-1, self.n), snap=snap)
 
     def restore(self, blob):
         """저장한 시점으로. 반환: 그 시점의 관측. 스냅숏이 없는 옛 blob은 새로 띄워 행동 열을 다시 돌린다."""
-        if blob['cfg'] != {k: v for k, v in self.cfg.items()}: raise ValueError('restore: different config')
+        if dict(blob['cfg'], birth=blob['cfg'].get('birth', 0)) != self.cfg: raise ValueError('restore: different config')   # birth 없는 옛 blob은 끔
         if blob.get('snap') is None:
             obs = self.reset()
             for a in blob['actions']: obs = self.step(a)

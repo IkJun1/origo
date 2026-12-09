@@ -33,9 +33,9 @@ def terrain_pkg(w):
 def skin_kinds(w):
     """칸 -> 겉모습 종류(A134): 개체 몸(몸통·위팔·아래팔·손)과 통째 동물(산 것·사체, 토끼·사슴)."""
     k = {}
-    for a in w.agents:
+    for a, p in zip(w.agents, w.person_of):
         for name in ('torso', 'upper', 'fore', 'hand'):
-            for b in np.atleast_1d(a[name]): k[int(slot(b))] = name
+            for b in np.atleast_1d(a[name]): k[int(slot(b))] = f'{name}/{p}'   # 사람마다 겉모습 묶음(A135, skin.LOOKS)
     for o, st in w.animals.a.items():
         b = w.objects.get(o, {}).get('body')
         if b is not None: k[int(slot(b))] = 'deer' if st['sp'].startswith('deer') else 'hare'
@@ -68,7 +68,7 @@ class Runner:
         self.delay_ctl = delay_ticks // PERIODS['control']
         self.w = world; self.t = Timers(); self.ctx = mp.get_context('spawn'); self.procs = []
         world.acoustics.remote = sound; world.acoustics.last_job = None; self.sent = []   # 앞서(장면 만들기) 그린 작업은 소리 프로세스에 없다
-        n = len(world.agents); nb = max(n, agent_slots)
+        n = len(world.agents); nb = max(n, agent_slots, 1 + max([p['seat'] for p in world.people], default=-1))   # 칸 = 사람 자리(A135): 죽은 사람 자리도 센다
         spec = (b_body or {}).get('spec', 'basic')
         self.bus = Bus(MAX_SLOTS, nb, bs.HUMAN['res'] if spec == 'human' else bs.CAMERA['res'], spec=spec)          # 칸 = Jolt 몸체 인덱스
         self.ids = np.array(world.core.ids(), np.uint32)
@@ -80,7 +80,7 @@ class Runner:
         self.prev = np.zeros(0, np.uint32); self.first_frame = True; self.gone = set()   # gone: 앞 프레임 뒤 지운 칸(막 잠든 몸체 목록에서 뺀다)
         self.queue = []; self.seq = 0                     # B 명령 대기열(7.1절 지연): (묶음 번호, 틱)
         self.S = np.zeros(nb, self.bus.sense.dtype)
-        self.slots = list(range(n)); self.dead_eye = {}; self.n_corpse = len(getattr(world, 'corpses', []))   # slots: 개체 번호 → 버스 칸(죽으면 칸이 빠진다)
+        self.slots = []; self.dead_eye = {}; self._seats()   # slots: 개체 번호 → 버스 칸(세계 사람 표의 자리, A135)
         self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
@@ -212,7 +212,7 @@ class Runner:
                 self.send_status('poked:' + (self.w.objects[o]['material'] if o is not None else 'body'))
             elif self.on_command is not None:
                 ev = self.on_command(m); self.first_frame = True; self.ids = np.array(self.w.core.ids(), np.uint32)   # 놓은 잠든 몸체(나무)의 자세도 쓴다, 찌르기 번호
-                if len(self.w.agents) != len(self.slots): self._new_agents()
+                if self._seats(): self._rescene()
                 if ev: self.notes.append(ev)
 
     def send_status(self, event=None):
@@ -258,10 +258,7 @@ class Runner:
         self.w = w; self.w.periodic = periodic; self.w.on_frame.append(self._frame)
         if self.sound: self.w.acoustics.remote = True; self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
         self.ids = np.array(self.w.core.ids(), np.uint32); self.first_frame = True; self.frame_tick = self.prev_frame = -1   # 새 시간선: 앞 프레임이 없다
-        if len(self.w.agents) == len(self.S) or (not getattr(self.w, 'corpses', []) and len(self.w.agents) <= len(self.S)):   # 죽기 전 스냅숏이거나 다른 장면: 앞 칸부터 산다
-            self.slots = list(range(len(self.w.agents))); self.dead_eye = {}
-        elif len(self.w.agents) != len(self.slots): raise RuntimeError('restore: agent count does not match the bus slots')
-        self.n_corpse = len(getattr(self.w, 'corpses', []))
+        self._seat_key = None; self._seats()                  # 칸 표는 세계 사람 표에서(복원한 세계도 같은 자리)
         # shortcut: 세계 blob 복원(관찰자 되돌리기)은 지연 안의 B 명령 대기열을 버린다. C 학습의 Env 스냅숏은 대기열을 담는다(load_snapshot, A115)
         if self.queue: self._wait_b(self.queue[-1][0])
         self.queue.clear()
@@ -316,7 +313,7 @@ class Runner:
                     time.sleep(0)
                 w.acoustics.out = self.bus.audio[(need // 5) % 2][:n].copy(); self.t.add('wait_sound', time.perf_counter() - t_s)
             if self.b_procs:
-                if n == len(self.S): self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
+                if self.slots == list(range(len(self.S))): self.bus.sense[self.seq % RING] = contract.build_senses(w, k, self.prev_frame, self.S)   # 한 프레임 앞 영상(A57): 렌더 흔들림을 B가 기다리지 않는다
                 else:                                                 # 죽은 칸: 살아 있음 0인 빈 묶음(B가 C 연결을 끊는다, BP6)
                     S = np.zeros(len(self.S), self.S.dtype); S['version'] = contract.VERSION; S['tick'] = k; S['frame_tick'] = self.prev_frame
                     if n: S[self.slots] = contract.build_senses(w, k, self.prev_frame)
@@ -349,7 +346,7 @@ class Runner:
         tj0 = w.core.timers()
         if np.any(self.voices): w.voice_in = self.voices
         w.control_tick(rows)
-        self._deaths()
+        if self._seats(): self._rescene()                    # 죽음·도착(A135): 칸 표와 눈 카메라 배치를 다시 보낸다
         self.mesh_changed()
         tj1 = w.core.timers()
         for k_, v_ in w.t_mod.items(): self.t.add(k_, v_)
@@ -359,20 +356,18 @@ class Runner:
         if self.sound: self.sconn.send(('job', w.acoustics.last_job)); self.sent = (self.sent + [w.acoustics.last_job['tick']])[-2:]   # 합성·지연 줄은 소리 프로세스(A49)
         self.t.add('control_tick_total', time.perf_counter() - t3)
 
-    def _deaths(self):
-        """이 틱에 사체가 된 개체의 칸을 빼고(B가 살아 있음 0을 받는다) 렌더·관찰자에 눈 카메라 배치를 다시 보낸다."""
-        cs = getattr(self.w, 'corpses', [])
-        if len(cs) == self.n_corpse: return
-        for _, k, o in cs[self.n_corpse:]:
-            sl = self.slots.pop(k); self.dead_eye[sl] = int(slot(self.w.objects[o]['body']))
-        self.n_corpse = len(cs); self._rescene()
-
-    def _new_agents(self):
-        """관찰자 놀이터가 개체를 놓았다: 빈 버스 칸을 주고 렌더·관찰자에 장면을 다시 보낸다(눈 카메라 배치)."""
-        used = set(self.slots) | set(self.dead_eye); free = [s for s in range(len(self.S)) if s not in used]
-        if len(self.w.agents) - len(self.slots) > len(free): raise RuntimeError('no free bus slot for the new agent (Runner agent_slots)')
-        while len(self.slots) < len(self.w.agents): self.slots.append(free.pop(0))
-        self._rescene()
+    def _seats(self):
+        """칸 표를 세계 사람 표에서 다시 읽는다(A135): 산 사람은 자기 자리, 산 사람이 없는 자리에 사체가 남았으면 그 눈은 사체에 둔다(그 영상은 B가 버린다).
+        죽으면 칸이 빠지고(B가 살아 있음 0을 받는다), 보충·놀이터로 들어온 사람은 자기 자리를 쓴다. 반환: 바뀌었나."""
+        w = self.w; key = (len(w.people), len(w.agents))
+        if key == getattr(self, '_seat_key', None): return False
+        slots = [w.people[p]['seat'] for p in w.person_of]; dead = {}
+        for q in w.people:
+            o = q.get('corpse')
+            if q['died'] is not None and q['seat'] not in slots and o is not None and w.objects.get(o, {}).get('body') is not None: dead[q['seat']] = int(slot(w.objects[o]['body']))
+        if max(slots + list(dead), default=-1) >= len(self.S): raise RuntimeError('no free bus slot for the new agent (Runner agent_slots)')
+        self._seat_key = key; changed = (slots, dead) != (self.slots, self.dead_eye); self.slots, self.dead_eye = slots, dead
+        return changed
 
     def _rescene(self):
         self.gone |= self.w.removed; pkg = self.package()   # package()가 지운 몸체 목록을 비운다: 프레임 쓰기가 지운 몸체를 읽지 않게 먼저 옮긴다

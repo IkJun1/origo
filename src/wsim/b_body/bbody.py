@@ -113,6 +113,7 @@ class BBody:
             for i in np.nonzero(bad)[0]: t = C['tick'][i]; C[i] = z[0]; C['tick'][i] = t
         tick = int(S['tick'][0])
         C['voice'] = np.where(bad[:, None], 0.0, self.voice.synth(np.where(bad[:, None], 0.0, act['voice']), tick))   # 발성 합성(거부된 개체는 조용)
+        for k in np.nonzero(S['body'][:, 7] < 0.5)[0]: self.l2.run[k] = None   # 죽은 칸의 L2는 버린다(그 자리에 들어올 새 사람이 물려받지 않는다, A135)
         for k in range(n):                                                    # L2: 멈추거나 시작하고 진행한다(자기 손 위치·자세만 쓴다)
             if act['l2'][k] == CC.L2_STOP and not bad[k]: self.l2.run[k] = None; continue
             if self.l2.run[k] is None and not bad[k] and act['l2'][k] != CC.L2_NONE:

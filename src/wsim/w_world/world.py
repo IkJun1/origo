@@ -9,8 +9,10 @@ from ..m_matter.ledger import Ledger, LedgerError
 from ..m_matter import materials
 from ..k_mech import agents as ka
 from ..i_interface import body_spec as bs
+BIRTH_DELAY_S = 60.0     # 보충(A135): 사체가 된 뒤 새 사람이 들어오기까지(어림, 연구 설정)
+ARRIVE_CLEAR = 1.0       # 들어올 자리에서 사람 몸통까지, 물체 겉(경계 반지름)까지 떨어져야 하는 거리 m
 
-SNAPSHOT_VERSION = 4
+SNAPSHOT_VERSION = 5
 SMALL = 0.10          # 최소 치수가 이보다 작은 몸체는 LinearCast(EM 3.8 1d, 12절 11)
 D9 = 0.02             # 조각 크기 하한(REQUIREMENTS D9): 가장 긴 치수가 이보다 작은 조각은 분진
 THIN = 0.002          # 두께 하한: 가장 얇은 방향 두께가 이보다 작은 조각(깎인 비늘)도 분진(위임 결정 A35, 미검증)
@@ -48,7 +50,7 @@ class _Dummy:
 
 
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), nature=False, physio_rate=1.0, _core_world=None):
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), nature=False, physio_rate=1.0, birth=0, _core_world=None):
         """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역).
         heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로). climate: 날씨 생성기 인자(sky.CLIMATE를 덮어씀).
         detail_chunk: 상세 창(128 m)을 둘 청크 (i, j). 가운데 = (128 i, 128 j)(A75). nature: 상세 창이 처음 여는 청크에 자연물을 둔다(A96)."""
@@ -59,6 +61,9 @@ class World:
         self.objects = {}            # 물체 id -> dict(body, kind, material)
         self.body_obj = {}
         self.agents = []             # 개체마다 몸체 id dict
+        self.people = []             # 사람마다(A135): dict(seat = C 칸, home = 처음 자리 (x, y, yaw), born·died 틱, parents, 사체 물체). 번호는 다시 쓰지 않는다
+        self.person_of = []          # 개체 번호 → 사람 번호(개체 번호는 죽으면 당겨진다)
+        self.birth = int(birth); self.birth_delay_s = BIRTH_DELAY_S; self.arrivals = []   # 태어나기 0 끔·1 보충(A135), 기다리는 도착 [(가장 이른 틱, 빈 자리의 앞 사람)]
         self.periodic = []           # (주기 틱, 함수(tick)) — 필드 갱신 자리
         self.on_frame = []           # 함수(tick): 시각 경계(16틱)
         self.events = dict(start=[], end=[], release=[], impact=[], pairs=[])
@@ -464,10 +469,14 @@ class World:
             out.append(k)
         return out
 
-    def add_agent(self, x, y, yaw):
+    def add_agent(self, x, y, yaw, seat=None, parents=(), fund=None):
+        """seat: C 칸(없으면 산 사람이 쓰지 않는 가장 작은 칸). fund: 몸 물을 가져올 계정(없으면 세계를 만들 때처럼 새로 연다, 보충은 바깥 계정)."""
+        if seat is None: used = {self.people[p]['seat'] for p in self.person_of}; seat = next(s for s in range(len(self.people) + 1) if s not in used)
         k, ids = ka.add_agent(self.core, x, y, yaw, self.ground(x, y))
+        self.people.append(dict(seat=int(seat), home=(float(x), float(y), float(yaw)), born=int(self.clock.tick), died=None, parents=tuple(parents), corpse=None)); self.person_of.append(len(self.people) - 1)
+        self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
         self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.gaze_yaw = np.append(self.gaze_yaw, 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']])
-        self.physio.add(k, x, y); return k
+        self.physio.add(k, x, y, fund); return k
 
     def ground(self, x, y):
         """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at). 곁 창(A84)이면 그 높이장. 언 못 판(A91)이 있으면 그 윗면(밟는 곳)."""
@@ -693,7 +702,8 @@ class World:
         """개체 k(기본 마지막)가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다.
         뒤 개체의 번호가 하나씩 당겨진다(코어·몸 계정·생리·몸과 물 배열이 함께)."""
         k = len(self.agents) - 1 if k is None else int(k)
-        a = self.agents.pop(k); self.core.remove_agent(k)
+        a = self.agents.pop(k); self.core.remove_agent(k); p = self.person_of.pop(k)
+        if self.people[p]['died'] is None: self.people[p]['died'] = int(self.clock.tick)
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: self.changed.discard(b); self.removed.add(int(b & 0x7FFFFF))
         self.gaze = np.delete(self.gaze, k); self.gaze_yaw = np.delete(self.gaze_yaw, k); self.posture = np.delete(self.posture, k); self.torso_shape.pop(k); self.physio.remove(k); self.bodywater.remove(k)
         for f in ('last_touch', 'last_sat', 'last_touch_fine', 'last_tension'):                                    # 직전 제어 틱의 개체별 배열
@@ -702,6 +712,35 @@ class World:
         self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
         self.acoustics.jobs = []; self.acoustics.renderer = None; self.acoustics.out = None   # 소리 작업은 개체 수에 묶여 있다. shortcut: 남은 개체가 듣던 1초 안의 소리도 끊긴다
         self.squatting = any(s is not None for s in self.torso_shape)
+
+    def _arrive(self):
+        """때가 된 도착: 앞 사람의 처음 자리, 막혔으면 그 둘레 1.5 m·3 m 고리 8방향(처음 방향부터)에서 첫 빈자리로 어른 한 명이 들어온다.
+        빈자리 = 상세 창 안, 산 사람 몸통에서 ARRIVE_CLEAR 넘게, 물체 겉(몸체 원점에서 꼭짓점까지 가장 먼 거리)에서 ARRIVE_CLEAR 넘게. 없으면 1초 뒤 다시.
+        몸 물·위 계정은 바깥 계정에서 온다(이주: 살아 있는 몸의 마른 몫은 지금처럼 장부 밖)."""
+        from ..o_optics.scene import quat_mat
+        due = [a for a in self.arrivals if a[0] <= self.clock.tick]
+        if not due: return
+        T = self.core.poses64(np.array([a['torso'] for a in self.agents], np.uint32))[:, :2] if self.agents else np.zeros((0, 2))
+        objs = [o for o, d in self.objects.items() if d.get('body') is not None]
+        X = self.core.poses64(np.array([self.objects[o]['body'] for o in objs], np.uint32)) if objs else np.zeros((0, 7))
+        for a in due:
+            x0, y0, yaw = self.people[a[1]]['home']
+            spots = [(x0, y0)] + [(x0 + r * np.cos(yaw + i * np.pi / 4), y0 + r * np.sin(yaw + i * np.pi / 4)) for r in (1.5, 3.0) for i in range(8)]
+            for p in spots:
+                p = np.array(p)
+                if not self.in_any_window(p) or (len(T) and np.min(np.linalg.norm(T - p, axis=1)) <= ARRIVE_CLEAR): continue
+                near = np.nonzero(np.linalg.norm(X[:, :2] - p, axis=1) < 15.0)[0]
+                if any(np.linalg.norm(X[i, :2] - p) - self._reach(objs[i]) <= ARRIVE_CLEAR for i in near): continue
+                self.arrivals.remove(a)
+                self.add_agent(p[0], p[1], yaw, seat=self.people[a[1]]['seat'], fund=('external', 'world'))
+                T = np.vstack([T, p]); break
+
+    def _reach(self, o):
+        """물체 몸체 원점에서 겉까지 가장 먼 거리 m(점 구름·상자는 꼭짓점, 공·캡슐은 기본 형상)."""
+        g = self.geom.get(o)
+        V = g.get('V', g.get('Vh'))                                       # 용기(compound)는 부품을 이은 메시
+        if V is not None: return float(np.max(np.linalg.norm(V, axis=1)))
+        pr = g['primitive']; return float(pr[1] + pr[2]) if pr[0] == 'capsule' else float(pr[1])
 
     def lying(self, k):
         """개체 k가 다 누웠나(몸통 캡슐이 누운 꼴)."""
@@ -753,11 +792,13 @@ class World:
             w0, x0, y0, z0 = X[3:7]; w1, x1, y1, z1 = qx
             q = [w0 * w1 - x0 * x1 - y0 * y1 - z0 * z1, w0 * x1 + x0 * w1 + y0 * z1 - z0 * y1, w0 * y1 - x0 * z1 + y0 * w1 + z0 * x1, w0 * z1 + x0 * y1 - y0 * x1 + z0 * w1]
             for acc in (P.water_acc(k), P.food_acc(k)): L.rename(acc, acc[:2] + ('dead', int(self.clock.tick), int(k)))   # 빈 계정은 이름만 남긴다
-            self.remove_agent(k)
+            dead_p = self.person_of[k]; self.remove_agent(k)
             for j in range(k + 1, len(self.agents) + 1):
                 for acc in (P.water_acc, P.food_acc): L.rename(acc(j), acc(j - 1))
             o = self.add_object('flesh', 'capsule', [h, r], X[:3], q, fund_from=fund)
             self.corpses = getattr(self, 'corpses', []) + [(int(self.clock.tick), int(k), o)]   # (틱, 개체 번호, 사체 물체) 기록
+            self.people[dead_p]['corpse'] = o
+            if self.birth == 1: self.arrivals.append((int(self.clock.tick) + int(round(self.birth_delay_s / DT)), dead_p))   # 보충(A135): 그 사람 자리에 새 사람
 
     def poke(self, body, J, point, tick=None):
         """힘 기반 조작(I03): 다음 제어 틱 시작에 충격량을 건다. 상한은 호출한 쪽(관찰자)이 건다."""
@@ -821,6 +862,7 @@ class World:
         if self.animals.a: self.animals.step(PERIODS['control'] * DT)   # 다음 제어 틱의 걷는 힘(push)을 건다
         if self.bindings: self._watch_bindings()
         if ph.dead.any(): self._corpses()                                       # 죽어 다 쓰러진 개체는 사체 물체가 된다(B BP6)
+        if self.arrivals and self.clock.tick % 500 == 0: self._arrive()          # 보충(A135): 1초마다 빈자리를 본다
         if self.agents: self.follow_agents()                                     # 창이 개체를 따라간다(A79·A84, 제어 틱마다: 창 밖으로 나간 뒤 10 ms 안에 땅이 생긴다)
         if self.clock.tick % PERIODS['ledger'] == 0: self.ledger.check_closed(); self.air.check(); self.water.check()
 
@@ -838,7 +880,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), gaze_yaw=self.gaze_yaw.copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), bodywater=self.bodywater.state(), physio=self.physio.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), gaze_yaw=self.gaze_yaw.copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), people=[dict(p) for p in self.people], person_of=list(self.person_of), birth=(self.birth, self.birth_delay_s, list(self.arrivals)), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), bodywater=self.bodywater.state(), physio=self.physio.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -852,7 +894,7 @@ class World:
         w.rng.bit_generator.state = py['rng']; w.inputs = list(py['inputs']); w.pending = list(py['pending'])
         for k, o in w.objects.items():
             if o['body'] is not None: w._index(k)
-        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.gaze_yaw = np.asarray(py.get('gaze_yaw', np.zeros(len(w.agents))), float).copy(); w.posture = py['posture'].copy(); w.torso_shape = list(py['torso_shape']); w.squatting = any(s is not None for s in w.torso_shape) or any(w.core.squat_depth(k) for k in range(len(w.agents))); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
+        w.bindings = dict(py['bindings']); w.sticks = dict(py.get('sticks', {})); w.gaze = np.asarray(py.get('gaze', np.zeros(len(w.agents))), float).copy(); w.gaze_yaw = np.asarray(py.get('gaze_yaw', np.zeros(len(w.agents))), float).copy(); w.posture = py['posture'].copy(); w.torso_shape = list(py['torso_shape']); w.people = [dict(p) for p in py['people']]; w.person_of = list(py['person_of']); w.birth, w.birth_delay_s, w.arrivals = py['birth'][0], py['birth'][1], list(py['birth'][2]); w.corpses = [(p['died'], -1, p['corpse']) for p in w.people if p.get('corpse') is not None]; w.squatting = any(s is not None for s in w.torso_shape) or any(w.core.squat_depth(k) for k in range(len(w.agents))); w.acoustics.load(py['acoustics']); w.cutting.load(py['cutting']); w.fracture.load(py.get('fracture')); w.marks.load(py.get('marks')); w.animals.load(py.get('animals')); w.clay.load(py.get('clay')); w.heat.load(py['heat']); w.fire.load(py['fire']); w.fire.colors = dict(py['colors'])
         from ..f_fluids.air import Air
         w.air = Air(_Dummy(), **py['air_args']); w.air.w = w; w.air.load(py['air'])   # 격자 모양만 새로, 값과 장부 계정은 스냅숏에서
         from ..f_fluids.water import Water

@@ -143,6 +143,7 @@ struct World {
 	std::vector<float> touch;                                // 개체마다 384칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도, 진동 (2차 차분 법선 힘)²) 합(B BD6: 칸 수가 아니라 접촉점 수에 비례)
 	std::vector<float> vib_cur, vib_v, vib_p1, vib_p2; std::vector<int> vib_n, vib_cell;   // vib_cur: 칸마다 이번 스텝 법선 힘. 나머지는 부위(개체 × 7)마다: 이번 스텝 닿은 상대 속도 합(3)·수, 앞·앞앞 스텝 상대 속도(3), 진동을 둘 칸
 	void touch_reset() { size_t m = agents.size() * TOUCH_FINE, q = agents.size() * 7; touch.assign(m * 4, 0.0f); vib_cur.assign(m, 0.0f); vib_v.assign(q * 3, 0.0f); vib_p1.assign(q * 3, 0.0f); vib_p2.assign(q * 3, 0.0f); vib_n.assign(q, 0); vib_cell.assign(q, -1); }
+	std::vector<uint8> seq_no; std::vector<uint32> free_ix; uint32 next_ix = 0;   // 몸체 번호는 코어가 매긴다(Jolt와 같은 순서: 지운 칸을 나중 것부터, 칸마다 순번 +1). 스냅숏에 담아 복원 뒤 새 몸체도 같은 번호(A135)
 	std::vector<float> temp_ix;                              // 몸체 인덱스별 표면 온도(K, 열 모듈이 넣는다. 촉각 온도용)
 	std::map<uint32, std::array<float, 8>> spot_ix;          // 몸체 인덱스 → 마찰 자리(온도 K, 몸체 좌표 선분 끝 a·b, 반지름 m, A128): 그 캡슐 안의 접촉점만 자리 온도를 느낀다
 	std::vector<uint32> fluid_ids; std::vector<std::array<float, 12>> fluid;   // 물에 닿은 몸체: 수면 점 3, 법선 3, 물 속도 3, 밀도, 선형·회전 항력 계수(물 모듈이 40 ms마다 넣는다)

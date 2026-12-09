@@ -86,10 +86,13 @@ class Physiology:
         self.log = []                                                          # 부상 기록: (틱, 개체, 부위(−1 몸통, 0·1 팔), 둔기·날, E, 부상)
 
     # ---- 개체 늘고 줄기 ----
-    def add(self, k, x, y):
-        """개체 k를 만들 때: 배부르지도 고프지도 않은 쉰 어른(글리코겐 가득, 위 빔, 37 °C, 졸림 0). 몸 물 계정을 연다(몸과 함께 생긴다)."""
+    def add(self, k, x, y, fund=None):
+        """개체 k를 만들 때: 배부르지도 고프지도 않은 쉰 어른(글리코겐 가득, 위 빔, 37 °C, 졸림 0). 몸 물 계정을 연다(몸과 함께 생긴다).
+        fund: 세계가 돈 뒤 들어오는 사람(보충, A135)의 몸 물을 가져올 계정(장부 재고는 세계를 만들 때만 새로 생긴다)."""
         L = self.w.ledger
-        if water_acc(k) not in L.index: L.open(water_acc(k), WATER0)
+        if water_acc(k) not in L.index:
+            if fund is None: L.open(water_acc(k), WATER0)
+            else: L.open(water_acc(k)); L.transfer(fund, water_acc(k), WATER0)
         if food_acc(k) not in L.index: L.open(food_acc(k), 0.0)
         init = dict(gly=GLY_MAX, fat=FAT0, T=T_SET, x=x, y=y, Wp0=WP_MAX, Wp1=WP_MAX)
         for f in FIELDS: setattr(self, f, np.append(getattr(self, f), init.get(f, 0)).astype(bool if f in BOOL else float))

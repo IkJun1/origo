@@ -86,7 +86,13 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 	b.mAllowSleeping = s.allow_sleep; b.mMotionQuality = s.linear_cast ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
 	set_mass(s, b); b.mAllowedDOFs = dofs(s);
 	if (s.kind == COMPOUND) b.mUseManifoldReduction = false;   // 부품 여럿(그릇)의 접촉을 합치면 바닥판 접점이 빠져 3.6~8 mm 가라앉았다(A81)
-	Body *body = with_id ? bi().CreateBodyWithID(BodyID(s.id), b) : bi().CreateBody(b);
+	if (seq_no.size() < max_bodies) seq_no.resize(max_bodies, 0);
+	if (!with_id) {
+		uint32 ix; if (!free_ix.empty()) { ix = free_ix.back(); free_ix.pop_back(); } else ix = next_ix++;
+		if (ix >= max_bodies) throw std::runtime_error("body limit reached");
+		s.id = BodyID(ix, ++seq_no[ix]).GetIndexAndSequenceNumber();
+	} else { BodyID w(s.id); seq_no[w.GetIndex()] = w.GetSequenceNumber(); next_ix = std::max(next_ix, w.GetIndex() + 1); }
+	Body *body = bi().CreateBodyWithID(BodyID(s.id), b);
 	if (!body) throw std::runtime_error("body limit reached");
 	s.id = body->GetID().GetIndexAndSequenceNumber();
 	bi().AddBody(body->GetID(), s.motion == int(EMotionType::Static) ? EActivation::DontActivate : act);
@@ -100,7 +106,7 @@ void World::remove_body(uint32 id) {
 	for (size_t a = 0; a < agents.size(); ++a) for (int h = 0; h < 2; ++h) if (agents[a].grip[h] >= 0 && cons[agents[a].grip[h]].b == id) release(int(a), h, 2);
 	BodyID b(id); AABox box = bi().GetTransformedShape(b).GetWorldSpaceBounds(); box.ExpandBy(Vec3::sReplicate(0.01f));
 	hfs.erase(id); hf_n = int(hfs.size());
-	bi().RemoveBody(b); bi().DestroyBody(b); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1; spot_ix.erase(b.GetIndex());
+	bi().RemoveBody(b); bi().DestroyBody(b); free_ix.push_back(b.GetIndex()); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1; spot_ix.erase(b.GetIndex());
 	// 번호에 매인 곁 상태를 비운다(A130): Jolt는 지운 번호를 다음 새 몸체에 바로 준다. 남기면 새 몸체가 옛 촉각 온도를 지니고(700 K로 탄 장작 자리의 찬 열매에 손이 덴다),
 	// 바로 같은 상대에 닿으면 옛 접촉 쌍에 이어 붙어 시작·충돌 사건이 없고 쌍 사건에 지운 몸체 번호가 실렸다(사체 만들기)
 	temp_ix[b.GetIndex()] = 293.15f;
