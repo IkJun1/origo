@@ -50,7 +50,7 @@ class _Dummy:
 
 
 class World:
-    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), nature=False, physio_rate=1.0, birth=0, _core_world=None):
+    def __init__(self, seed=0, threads=8, max_bodies=16384, hull_radius=0.0, linear_cast=True, air=None, heights=None, climate=None, detail_chunk=(0, 0), nature=False, physio_rate=1.0, birth=0, predators=0, _core_world=None):
         """air: 공기 격자 인자(Air의 center, half, height, cell, wind). 기본은 원점 둘레 128 m × 32 m(P04 상세 영역).
         heights: 지형 높이 (257, 257)을 시드 대신 준다(시험 장면: 웅덩이·수로). climate: 날씨 생성기 인자(sky.CLIMATE를 덮어씀).
         detail_chunk: 상세 창(128 m)을 둘 청크 (i, j). 가운데 = (128 i, 128 j)(A75). nature: 상세 창이 처음 여는 청크에 자연물을 둔다(A96)."""
@@ -84,6 +84,8 @@ class World:
         from ..g_ecology.animals import Animals
         from ..s_solids.clay import Clay
         self.marks = Marks(self); self.animals = Animals(self); self.clay = Clay(self)
+        from ..g_ecology.predators import Predators
+        self.predators = Predators(self, predators)   # 포식자(A141, 기본 꺼짐)
         from ..c_chem.food import Food
         from ..t_thermal.phase import Phase
         from ..s_solids.wear import Wear
@@ -152,7 +154,7 @@ class World:
 
     def _hour_tick(self, tick):
         import time
-        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.air.T_out = float(wx['T']); self.plants.hourly(tick, wx); self.food.hourly(wx); self.nature.renew(tick); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
+        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.air.T_out = float(wx['T']); self.plants.hourly(tick, wx); self.food.hourly(wx); self.nature.renew(tick); self.predators.hourly(tick, wx); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
         self.t_mod['hour'] = self.t_mod.get('hour', 0.0) + time.perf_counter() - t0
 
     def fast_forward(self, hours):
@@ -883,7 +885,7 @@ class World:
                   tick=self.clock.tick, ledger=self.ledger.state(), geom=self.geom.parts, objects=self.objects, agents=self.agents,
                   terrain_body=self.terrain_body, H=self.H, rng=self.rng.bit_generator.state,
                   inputs=self.inputs, pending=self.pending, cutting=self.cutting.state(),
-                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), gaze_yaw=self.gaze_yaw.copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), people=[dict(p) for p in self.people], person_of=list(self.person_of), birth=(self.birth, self.birth_delay_s, list(self.arrivals)), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), bodywater=self.bodywater.state(), physio=self.physio.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
+                  heat=self.heat.state(), fire=self.fire.state(), fracture=self.fracture.state(), marks=self.marks.state(), animals=self.animals.state(), clay=self.clay.state(), air_args=self.air_args, air=self.air.state(), colors=dict(self.fire.colors), bindings=self.bindings, sticks=self.sticks, gaze=getattr(self, 'gaze', np.zeros(0)).copy(), gaze_yaw=self.gaze_yaw.copy(), posture=self.posture.copy(), torso_shape=list(self.torso_shape), people=[dict(p) for p in self.people], person_of=list(self.person_of), birth=(self.birth, self.birth_delay_s, list(self.arrivals)), acoustics=self.acoustics.state(), water=self.water.state(), plants=self.plants.state(), food=self.food.state(), phase=self.phase.state(), wear=self.wear.state(), dig=self.dig.state(), ice=self.ice.state(), bonds=self.bonds.state(), nature=self.nature.state(), predators=self.predators.state(), bodywater=self.bodywater.state(), physio=self.physio.state(), chunks=self.chunks.state(), climate=self.climate, detail_chunk=self.detail_chunk, frozen=self.frozen, side={c: dict(body=sd['body'], H=sd['H'], origin=sd['origin'], home=sd['home']) for c, sd in self.side.items()}, dormant={ij: dict(water=d['water'].state(), H=d['H'], origin=d['origin'], names=self._dormant_names(ij)) for ij, d in self.dormant.items()})
         return pickle.dumps(dict(core=self.core.save(), py=py), protocol=5)
 
     @classmethod
@@ -904,7 +906,7 @@ class World:
         w.water = Water(w); w.water.load(py['water'])      # 장부 계정은 이미 있다(열지 않는다)
         from ..f_fluids.wading import BodyWater
         w.bodywater = BodyWater(w)
-        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds')); w.nature.load(py.get('nature')); w.bodywater.load(py.get('bodywater'))
+        w.plants.load(py['plants']); w.food.load(py.get('food')); w.phase.load(py.get('phase')); w.wear.load(py.get('wear')); w.dig.load(py.get('dig')); w.ice.load(py.get('ice')); w.bonds.load(py.get('bonds')); w.nature.load(py.get('nature')); w.predators.load(py.get('predators')); w.bodywater.load(py.get('bodywater'))
         from ..b_body.physiology import Physiology, PERIOD as P_PHYSIO
         w.physio = Physiology(w); w.periodic_core.append((P_PHYSIO, w.physio.tick)); w.physio.load(py['physio'])
         from .nature import stream_segments

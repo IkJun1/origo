@@ -9,6 +9,7 @@
 - 부상(물성 blunt_lethal, vital_frac): 충돌마다 E = ½μv_n². 다른 몸체가 날·끝(형상)이면 관통 깊이 δ를 ∫ 절삭 강도 × 도구 단면(δ) dδ = E로 풀고
   δ/(급소 깊이)만큼 다치며 출혈(δ에 비례)이 시작된다. 아니면 둔기: E/(blunt_lethal × 질량). 부상 + 잃은 피 ≥ 1이면 죽는다.
 - 죽으면 사체: 기울기 잠금을 풀고 행동을 멈춘다. 사체는 보통 물체라 자르기(S04)·열·불이 그대로 다룬다.
+- 포식자(A141): SPECIES의 pred 종은 결정·가려는 속도를 g_ecology/predators가 정한다(찾아옴·사냥·물기·떠남).
 shortcut: 다리·관절이 없다(미끄러지듯 걷는다). 번식은 없고 개체 수는 청크마다 로지스틱으로 회복한다(A139, w_world/nature `renew`). 사체 부위(가죽·뼈·살)는 한 재료다."""
 import numpy as np
 from ..m_matter import materials
@@ -17,6 +18,7 @@ from ..i_interface import body_spec as bs
 SPECIES = {'hare': dict(half=(0.11, 0.05, 0.05), vmax=6.0, walk=0.5, flee_r=0.8, home_r=1.5, store=2e5, graze_W=30.0)}
 SPECIES['hare_wild'] = dict(SPECIES['hare'], flee_r=6.0, home_r=12.0)          # 자연 세계(A98): 사람이 6 m 안이면 달아난다(EXP07 토끼는 0.8 m)
 SPECIES['deer'] = dict(half=(0.5, 0.12, 0.16), vmax=13.0, walk=1.2, flee_r=25.0, home_r=25.0, store=2e7, graze_W=300.0)   # 약 80 kg(살 밀도 상자), 어림
+SPECIES['leopard'] = dict(half=(0.45, 0.10, 0.13), vmax=16.7, walk=1.0, flee_r=0.0, home_r=0.0, store=5e7, graze_W=0.0, pred=True)   # 포식자(A141, g_ecology/predators): 약 49 kg, 덮치는 속도 약 60 km/h
 TAU, A_MAX = 0.15, 15.0
 MU_SLIDE = 0.55                 # 몸 상자와 땅의 미끄럼 마찰(Jolt 기하 평균 어림)
 SKIN = 2e-3                     # 이보다 얕은 끝은 가죽을 뚫지 못한다(둔기로 본다)
@@ -87,8 +89,10 @@ class Animals:
             st = self.a[o]; sp = SPECIES[st['sp']]; x = X[i, :3]; v = X[i, 7:10]; m = w.ledger[('object', o)]
             st['blood'] += st['bleed'] * dt
             if st['damage'] + st['blood'] >= 1.0: self._die(o, 'wounds'); continue
-            if w.clock.tick % 50 == 0: self._decide(o, st, sp, x, heads)
-            vd = self._avoid(self._desired(st, sp, x), x, int(ids[i]), sp)
+            pred = sp.get('pred', False)
+            if w.clock.tick % 50 == 0: w.predators.decide(o, st, sp, x) if pred else self._decide(o, st, sp, x, heads)
+            if o not in self.a: continue                                       # 포식자가 떠나 없어졌다
+            vd = self._avoid(w.predators.desired(st, sp, x) if pred else self._desired(st, sp, x), x, int(ids[i]), sp)
             vmax = sp['vmax'] * max(0.0, 1 - 0.7 * min(1.0, st['damage'] + st['blood'])); s_ = np.linalg.norm(vd)
             if s_ > vmax: vd *= vmax / s_
             F = m * (vd - v[:2]) / TAU
