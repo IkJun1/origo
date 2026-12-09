@@ -56,19 +56,21 @@ MATERIALS = {
     'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.52, 0.42, 0.32),
                   youngs=1e6, poisson=0.45, cut_strength=2e6, cut_energy=5e5, k=0.45, c=3500.0, emissivity=0.95,
                   blunt_lethal=4.0, vital_frac=0.35,
-                  cook=dict(T=330.0, A=2.8e12, Ea=1.0e5, cooked='cooked_flesh'), rot=dict(k20=5.8e-6, Q10=3.0, loss=0.6), food=dict(E=5.0e6, water=0.74),
+                  cook=dict(T=330.0, A=2.8e12, Ea=1.0e5, cooked='cooked_flesh'), rot=dict(k20=5.8e-6, Q10=3.0, loss=0.6), food=dict(E=5.0e6, water=0.74, sda=0.20),
                   taste=(0.0, 0.006, 0.0, 0.0003),        # 맛(A117) kg/kg 단·신·쓴·감칠: 고기 젖산 약 0.6%, 유리 글루탐산 약 0.03%(어림)
                   source='동물 몸·사체(털가죽 + 살, 한 재료로, G03 EXP07). 연조직 Y 1 MPa 어림. 가죽 절삭 강도 약 2 MPa, 살을 자르는 에너지 '
                          '약 1.5 kJ/m²를 홈 너비 3 mm로 나눈 5e5 J/m³(어림·미검증). 둔기 치사 에너지 4 J/kg, 급소 깊이 = 몸 두께의 0.35(어림·미검증). '
                          '익음(A85): 57 °C 위 Arrhenius(E_a 100 kJ/mol, 70 °C에서 10분에 다 익음 — 고기 단백질 변성 어림). 부패: 20 °C에서 하루 약 40%(2일 시간 상수), '
                          'Q10 3(4 °C에서 약 6배 느림), 다 썩으면 처음 질량의 60%가 분해 기체·물로(어림·미검증). '
-                         '먹기(A103): 사슴고기 날것 약 120 kcal/100 g = 5.0 MJ/kg, 수분 74%(식품 성분표 어림, 사전 지식)'),
+                         '먹기(A103): 사슴고기 날것 약 120 kcal/100 g = 5.0 MJ/kg, 수분 74%(식품 성분표 어림, 사전 지식). '
+                         '소화 비용 sda(A138) 0.20: 식이 열 생성이 단백질 에너지의 20~30%·지방 0~3%(Westerterp 2004), 사슴고기 에너지의 약 75%가 단백질'),
     'cooked_flesh': dict(density=1000.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.42, 0.26, 0.15),
                          youngs=2e6, poisson=0.45, cut_strength=1.5e6, cut_energy=4e5, k=0.45, c=3300.0, emissivity=0.95, rot=dict(k20=2.9e-6, Q10=3.0, loss=0.6),
-                         food=dict(E=6.6e6, water=0.65), taste=(0.0, 0.005, 0.0003, 0.0006),   # 맛(A117): 익히면 감칠맛이 늘고 마이야르 쓴맛이 조금(어림)
-                         source='익은 고기(C04, A85). 날것보다 단단하고 덜 썩는다(부패 속도 절반, 어림·미검증). 먹기(A103): 구운 사슴고기 약 158 kcal/100 g = 6.6 MJ/kg, 수분 65%(식품 성분표 어림)'),
+                         food=dict(E=6.6e6, water=0.65, sda=0.17), taste=(0.0, 0.005, 0.0003, 0.0006),   # 맛(A117): 익히면 감칠맛이 늘고 마이야르 쓴맛이 조금(어림)
+                         source='익은 고기(C04, A85). 날것보다 단단하고 덜 썩는다(부패 속도 절반, 어림·미검증). 먹기(A103): 구운 사슴고기 약 158 kcal/100 g = 6.6 MJ/kg, 수분 65%(식품 성분표 어림). '
+                                '소화 비용 sda 0.17(A138): 익힌 고기의 식이 열 생성이 날것보다 13% 낮다(비단뱀, Boback 2007 · Carmody 2011 인용)'),
     'seed': dict(density=1200.0, friction=0.5, restitution=0.2, rolling=0.05, color=(0.62, 0.50, 0.30), youngs=5e8, poisson=0.3,
-                 food=dict(E=1.37e7, water=0.13),                                   # 먹기(A103): 밀 낟알 약 327 kcal/100 g, 수분 13%(식품 성분표 어림)
+                 food=dict(E=1.37e7, water=0.13, sda=0.10),                                   # 먹기(A103): 밀 낟알 약 327 kcal/100 g, 수분 13%(식품 성분표 어림). sda(A138): 녹말 5~10%·단백질 20~30%의 가중 어림
                  taste=(0.015, 0.001, 0.0002, 0.0),                                 # 맛(A117): 밀 당류 약 1.5%(어림)
                  plant=dict(T_base=8.0, T_opt=25.0, T_max=38.0, beta_germ=0.4, beta_dry=0.15, imbibe=1.0, tt_germ=40.0, tt_emerge=60.0, tt_flower=600.0, tt_mature=1100.0,
                             rue=1.3e-3, wue=4e-3, sla=25.0, f_leaf=0.5, k_ext=0.6, a_max=0.15, a_shoot=0.75, a_fruit=0.7, wf_shoot=4.0, n_frac=0.03,

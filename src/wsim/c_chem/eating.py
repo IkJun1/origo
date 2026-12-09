@@ -3,7 +3,7 @@
 - 입술에 닿음(lips): 입 점이 쥔 물체 볼록 껍질 안이거나 겉에서 LIP 안. 입 촉각(닿음·온도·이가 들어간 깊이)도 이것으로 잰다.
 - 한 입 BITE kg, 다음 입은 CHEW s 뒤(씹고 삼킨다: 연구 어림 한 입 약 10 g, 분당 약 5번). 물체가 1.5입보다 가벼우면 통째로 삼킨다.
   아니면 물체 무게 중심에서 입 쪽 방향에 수직인 평면으로 입 쪽 BITE 몫을 잘라 낸다(형상 변경, 잘린 질량은 개체 몸 계정 ('body', 'food', k)로).
-- 감각 eaten = (질량, 수분 = 질량 × food.water, 에너지 = 질량 × food.E, 독성 = 질량 × 썩음 정도 r).
+- 감각 eaten = (질량, 수분 = 질량 × food.water, 에너지 = 질량 × food.E, 독성 = 질량 × 썩음 정도 r)(익힌 것은 HEAT_STABLE 몫, A138). 에너지는 소화 비용을 빼기 전 값이다(생리가 food.sda 몫을 몸 열로 뺀다).
 - 감각 taste(A117) = 재료의 맛 성분 taste(단맛·신맛·쓴맛·감칠맛 kg/kg) + r × (0, ROT_SOUR, ROT_BITTER, 0)(썩으면 산·아민이 는다, 어림). 문 틱에만.
 shortcut: 입은 점이다(이빨 자국 모양 없이 평면으로 잘린다). 먹을 것이 아닌 것은 맛이 없다(재료 taste 없음). 씹는 동안 입이 막히지 않는다(마시기와 같이 할 수 있다)."""
 import numpy as np
@@ -51,6 +51,7 @@ def bite(w, k, mouth, next_tick):
     V = w.mesh_world(o)[0]; L = w.ledger; acc = account(k)
     if acc not in L.index: L.open(acc, 0.0)
     m0 = L[('object', o)]; r = w.food.toxicity(o)
+    rot = w.food.st.get(o, {}).get('r', 0.0)                                # 맛은 익혀도 남는다(산·아민)
     if m0 <= 1.5 * BITE:                                                   # 통째로
         w.remove_object(o, acc); got = m0
     else:
@@ -59,8 +60,8 @@ def bite(w, k, mouth, next_tick):
         if s is not None: s['m0'] *= (m0 - got) / m0                       # 썩음 손실은 남은 몫에서
     water, E = got * fd.get('water', 0.0), got * fd.get('E', 0.0)
     out += (got, water, E, got * r)
-    w.physio.ingest(k, water, E, got * r)
-    taste = np.asarray(mat.get('taste', (0.0,) * 4), float) + r * np.array([0.0, ROT_SOUR, ROT_BITTER, 0.0])
+    w.physio.ingest(k, water, E, got * r, fd.get('sda', 0.0))
+    taste = np.asarray(mat.get('taste', (0.0,) * 4), float) + rot * np.array([0.0, ROT_SOUR, ROT_BITTER, 0.0])
     return out, taste, w.clock.tick + int(round(CHEW / 0.002)), depth
 
 

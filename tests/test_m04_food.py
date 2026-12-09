@@ -1,6 +1,6 @@
 """M04 음식(익음·부패)·C04 익은 음식·G04 사체 부패(A85). 기준은 돌리기 전에 적었다(장부 A, 재현 비트 동일):
 - 익음: 날고기 덩이(5 cm)를 작은 화덕 받침돌 위에서 구우면 익음 정도 ≥ 0.9, 재료가 익은 고기로 바뀌고 색이 바뀐다. 불 없이 두면 익지 않는다.
-  익는 동안 내보낸 익는 냄새 = F_COOK × 질량 × 익음 정도 ± 1%(A117, 익지 않는 고기는 내지 않는다).
+  익는 동안 내보낸 익는 냄새 = F_COOK × 질량 × 익음 정도 ± 1%(A117, 익지 않는 고기는 내지 않는다. 질량은 익은 고기로 바뀔 때 물이 빠진 만큼 준다, A138).
 - 부패(빨리감기, 기온 20 °C 고정 기후): 2일 뒤 썩음 정도가 1 − e⁻¹(0.632) ±10%, 질량이 처음의 60% × 썩음 정도만큼 줄어든다(1e-9).
   4 °C 기후에서는 2일 뒤 썩음 정도가 20 °C의 1/3 이하다. 익은 고기는 같은 20 °C에서 날것보다 덜 썩는다.
 - 사체: 죽은 산토끼는 잠들고(빨리감기 가능) 10일 뒤 썩음 정도 ≥ 0.9, 산 산토끼(상세에서 같은 한 시간 과정을 거친다)는 썩지 않는다.
@@ -36,7 +36,8 @@ def test_cooking_on_a_hearth():
     assert w.food.st[m]['c'] >= 0.9 and w.objects[m]['material'] == 'cooked_flesh', w.food.st.get(m)
     assert w.fire.colors[m] != tuple(np.round(np.array([0.52, 0.42, 0.32]), 3))
     assert w.food.st.get(cold, dict(c=0))['c'] == 0 and w.objects[cold]['material'] == 'flesh'
-    want = odor.F_COOK * m0 * w.food.st[m]['c']; assert abs(w.odor.emitted['cooked'] / want - 1) < 0.01, (w.odor.emitted['cooked'], want)
+    keep = (1 - 0.74) / (1 - 0.65); c = w.food.st[m]['c']                    # 익은 고기로 바뀔 때(c = 0.5) 물이 빠져 질량이 keep배(A138)
+    want = odor.F_COOK * m0 * (0.5 + keep * (c - 0.5)); assert abs(w.odor.emitted['cooked'] / want - 1) < 0.01, (w.odor.emitted['cooked'], want)
     w.ledger.check_closed()
 
 

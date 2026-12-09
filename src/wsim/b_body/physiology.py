@@ -1,5 +1,5 @@
 """생리 최소판(B BP1~BP3·BP4 졸림·BP6 죽음 판정, ARCHITECTURE 15절): 물리 프로세스에서 개체 배열로 1초마다 돈다. 숫자의 출처는 B_REQUIREMENTS 5절.
-- 에너지(BP1): 먹은 것은 위에 들어가 반감 2시간으로 흡수된다. 흡수한 에너지는 글리코겐(최대 8.5 MJ)에, 넘치면 지방에 쌓인다.
+- 에너지(BP1): 먹은 것은 위에 들어가 반감 2시간으로 흡수된다. 먹은 에너지의 sda 몫(재료 food.sda, A138)은 소화 비용으로 흡수를 따라 몸 열이 된다. 흡수한 에너지는 글리코겐(최대 8.5 MJ)에, 넘치면 지방에 쌓인다.
   쓰는 것 = 기초 대사 77 W + 걷기 순 대사(걷기 1.9, 달리기 4.2 J/kg/m) + 손 기계 일 / 0.24 + 떨기. 글리코겐이 있으면 쓰는 것의 절반을 거기서, 나머지는 지방에서.
   배고픔 = 1 − (위 에너지 + 글리코겐) / (4 + 8.5 MJ). 글리코겐과 지방이 다 떨어지면 굶어 죽는다.
 - 물(BP2): 몸 물 36 kg(몸무게 60%)이 장부 계정 ('body', 'water', k)이다(개체를 만들 때 연다). 숨·피부 0.9 kg/일과 땀은 공기 수증기로 나간다.
@@ -50,7 +50,7 @@ S_SLEEP, S_WAKE, LATENCY = 0.15, 0.09, 600.0   # 잠들 수 있는 졸림, 저�
 COMFORT = (K0 + 36.0, K0 + 38.0)   # 체온이 이 밖이면 깬다
 LOUD = 1.0                         # Pa: 이보다 큰 소리가 귀에 오면 깬다(약 94 dB)
 PERIOD = 500                        # 틱(1 s)
-FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'rad', 'gut_tox', 'inc', 'tox', 'vomit_t', 'dead', 'out', 'asleep')   # rad: 지난 1초에 받은 불 복사 J(c_chem/fire, A118)
+FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk1', 'x', 'y', 'lie_t', 'Wp0', 'Wp1', 'inj_t', 'inj0', 'inj1', 'blood', 'bleed', 'rad', 'gut_tox', 'inc', 'tox', 'vomit_t', 'gut_H', 'dead', 'out', 'asleep')   # gut_H: 위에 든 소화 비용 J(A138). rad: 지난 1초에 받은 불 복사 J(c_chem/fire, A118)
 # 피로(BM5, 임계 일률 모형): 팔마다 임계 일률 CP를 넘게 쓰면 무산소 저장 W'가 줄고, 밑이면 반감 30초로 돌아온다. 손 힘·일률 상한 = 0.5 + 0.5 × W'/W'최대
 #   (최대 일률 500 W로 30초면 상한 50%: 윈게이트 피로 지수 40~60%, 3분이면 거의 다 돌아온다. 값은 어림·미검증).
 # 부상(BP5·BM6): 몸에 온 충돌(동물 부상 모형과 같은 꼴: 둔기 E / (치사 4 J/kg × 몸통 60 kg) 또는 E / 50 J(팔), 날·끝은 관통 깊이 / 급소 깊이, 둘 중 큰 쪽)과
@@ -105,9 +105,10 @@ class Physiology:
         for f in FIELDS: setattr(self, f, np.delete(getattr(self, f), k))
         self.sig = np.delete(self.sig, k, axis=0); self.vcap = np.delete(self.vcap, k)
 
-    def ingest(self, k, water, energy, tox=0.0):
-        """먹기(A103)가 한 입마다 부른다: 위에 든 물(kg)·에너지(J)·독성(kg·r, A120). 질량은 이미 ('body', 'food', k) 계정에 있다."""
-        self.gut_w[k] += water; self.gut_E[k] += energy; self.gut_tox[k] += tox
+    def ingest(self, k, water, energy, tox=0.0, sda=0.0):
+        """먹기(A103)가 한 입마다 부른다: 위에 든 물(kg)·에너지(J)·독성(kg·r, A120). 질량은 이미 ('body', 'food', k) 계정에 있다.
+        sda: 소화 비용 몫(A138, 재료 food.sda). 그 몫은 저장으로 가지 않고 흡수되는 동안 몸 열이 된다(식이 열 생성)."""
+        self.gut_w[k] += water; self.gut_E[k] += energy * (1 - sda); self.gut_H[k] += energy * sda; self.gut_tox[k] += tox
 
     # ---- 신호 ----
     def deficit(self):
@@ -200,11 +201,12 @@ class Physiology:
         shiver = np.minimum(SHIVER_MAX, SHIVER_GAIN * np.maximum(0, T_SHIVER - self.T)) * np.clip(self.T - SHIVER_STOP, 0, 1)   # 32 °C 밑에서는 떨지 않는다(HT II)
         sweat = np.minimum(SWEAT_MAX, SWEAT_GAIN * np.maximum(0, self.T - T_SET))
         self.q_rad = self.rad / dt; self.rad[:] = 0.0                        # 불 복사(A118, W): 불 주기마다 쌓인 것
-        heat_in = BMR + walk + hand * (1 - EFF) + shiver + self.q_rad       # 몸 안에서 열이 되는 몫(기계 일은 세계로 나갔다) + 받은 복사
+        f = 1 - 0.5 ** (dt * r / GUT_HALF)                                  # 위 흡수 몫(반감, 배율)
+        sda = np.where(live, f * self.gut_H, 0.0); self.gut_H -= sda         # 소화 비용(A138): 흡수를 따라 몸 열로
+        heat_in = BMR + walk + hand * (1 - EFF) + shiver + self.q_rad + sda / dt   # 몸 안에서 열이 되는 몫(기계 일은 세계로 나갔다) + 받은 복사 + 소화 비용
         evap = (INSENSIBLE + sweat) * L_V
         self.T = np.where(live, self.T + (heat_in - dry - evap) / C_BODY * dt, self.T)
         # 에너지: 흡수(반감, 배율) → 글리코겐·지방, 쓰기
-        f = 1 - 0.5 ** (dt * r / GUT_HALF)
         for k in np.nonzero(live)[0]:
             m = L[food_acc(k)]
             if m <= 0: continue
@@ -273,7 +275,7 @@ class Physiology:
             else: L.transfer(food_acc(k), w.air.account('vapor'), wm); w.air.add_mass(x, 'vapor', wm)
         if m - wm > 0: L.transfer(food_acc(k), w.air.account('products'), m - wm); w.air.add_mass(x, 'products', m - wm)
         self.log.append((w.clock.tick, int(k), -2, 'vomit', m, float(self.gut_E[k])))   # (틱, 개체, 입, 토함, 잃은 kg, 잃은 J)
-        self.gut_w[k] = 0.0; self.gut_E[k] = 0.0; self.vomit_t[k] = VOMIT_GAP
+        self.gut_w[k] = 0.0; self.gut_E[k] = 0.0; self.gut_H[k] = 0.0; self.vomit_t[k] = VOMIT_GAP
 
     def _void(self, k, x):
         w = self.w; amt = float(self.bladder[k]); self.bladder[k] = 0.0
