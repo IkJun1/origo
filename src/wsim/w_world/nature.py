@@ -6,7 +6,11 @@
 - 풀: 1 m 칸마다 풀 덮임 0~1(습기 잡음 × 생체량). 시각 프록시(REQUIREMENTS 5절 '풀의 세부')로 땅 색에만 쓴다.
 - 같은 시드·청크 → 같은 자연물(청크마다 rng 씨앗 = (시드, 91, i, j)). 한 번 채운 청크는 다시 채우지 않는다(떠나면 얼리고 돌아오면 되살린다).
 shortcut: 원점 청크 야영지(반경 15 m)에는 두지 않는다. 나무는 베거나 쓰러뜨릴 수 없다(움직이지 않는 몸체). 수관은 단단한 덩이다(던진 돌이 튄다).
-나무 수·풀은 그 뒤 자라거나 줄지 않는다(집계 생체량과 따로). 강·호수는 여기서 만들지 않는다."""
+나무 수·풀은 그 뒤 자라거나 줄지 않는다(집계 생체량과 따로). 강·호수는 여기서 만들지 않는다.
+- 동물 개체 수 회복(A139, `renew`, 한 시간마다): 상세·곁 창 청크마다 종별 N = 산 마릿수 + 쌓인 몫 f가 로지스틱 dN/dt = r · max(N, 1) · (1 − N/K)로 는다
+  (K = 처음 놓은 마릿수, max(N, 1)은 둘레에서 들어오는 몫). 산 마릿수가 round(N)보다 적으면 다 자란 한 마리가 그 청크 안, 산 사람에게서 SPAWN_AWAY 밖에 나타난다
+  (질량은 바깥 계정). 창 밖에 있던 동안의 몫은 다시 열릴 때 한 번에 는다(마지막으로 센 틱부터).
+shortcut: 짝짓기·새끼·자람이 없다(다 자란 개체가 나타난다). 집계 초식 동물(A80)과 따로 센다."""
 import numpy as np
 from .terrain import CAMP_R
 
@@ -18,6 +22,9 @@ A_MIN = 30              # 물길이 되는 집수(위쪽 청크 수)
 Q_UNIT = 0.17           # kg/s: 청크 하나의 평균 유출(한 해 비 약 1,000 mm의 1/3, 128 m 청크)
 GRASS = (0.33, 0.45, 0.20)
 SIZE = 128.0
+GROWTH = dict(hare=0.34, deer=0.47)    # r /년: 사슴은 George Reserve가 불어나던 6년 해마다 약 60%(ln 1.6), 산토끼는 스코틀랜드 모형 λ 1.40(ln 1.4, 최댓값보다 낮을 수 있다)
+SPAWN_AWAY = 30.0                      # m: 산 사람에게서 이보다 먼 곳에 나타난다
+YEAR = 365.25 * 86400 / 0.002          # 틱
 
 
 def field(seed, k, X, Y, L):
@@ -89,7 +96,7 @@ def fit_crown(t, placed, m=0.1, r_min=0.15):
 
 class Nature:
     def __init__(self, world):
-        self.w = world; self.enabled = False; self.done = set(); self.counts = {}; self.roots = {}; self.log = []; self.detached = {}
+        self.w = world; self.enabled = False; self.done = set(); self.counts = {}; self.roots = {}; self.log = []; self.detached = {}; self.herd = {}   # herd: (청크, 종) → dict(f 쌓인 몫, t 마지막 틱)
 
     def enable(self):
         c = self.w.chunks; self.enabled = True; self.populate(self.w.detail_chunk, float(c.B[c.home]), float(c.Hb[c.home]))
@@ -386,8 +393,41 @@ class Nature:
             if not ((np.einsum('pfk,fk->pf', d - Vt[F[:, 0]][None], nf) < 0.01).all(1)).any():   # 가지 꼭짓점이 하나도 줄기(1 cm 여유) 안에 없다
                 w.core.set_bind(w.objects[o]['body'], 0); self.detached.pop(o)
 
-    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts), roots={k: dict(v, parts=[dict(p) for p in v.get('parts', [])]) for k, v in self.roots.items()},
+    def renew(self, tick):
+        """동물 개체 수 회복(A139): 상세·곁 창 청크의 종마다 로지스틱으로 N을 늘리고 모자란 마리를 놓는다."""
+        if not self.enabled: return
+        w = self.w; T = w.core.poses64(np.array([a['torso'] for a in w.agents], np.uint32))[:, :2] if w.agents else np.zeros((0, 2))
+        for c in sorted({tuple(w.detail_chunk)} | {tuple(k) for k in w.side}):
+            if c not in self.counts: continue
+            org = SIZE * np.array(c, float)
+            for sp, key in (('hare_wild', 'hare'), ('deer', 'deer')):
+                K = self.counts[c][key]
+                if not K: continue
+                st = self.herd.setdefault((c, key), dict(f=0.0, t=int(tick)))
+                n = sum(1 for o, a in w.animals.a.items() if a['alive'] and a['sp'] == sp and w.objects[o]['body'] is not None and (np.abs(a['home'] - org) < SIZE / 2).all())
+                Ne = max(n + st['f'], 1.0); e = np.exp(-GROWTH[key] * (tick - st['t']) / YEAR)
+                st['f'] = min(st['f'] + max(0.0, K / (1 + (K / Ne - 1) * e) - Ne), K - n); st['t'] = int(tick)
+                rng = np.random.default_rng([w.seed, 94, c[0] + 10000, c[1] + 10000, int(tick)]); r_home = 2 * (12.0 if key == 'hare' else 25.0)
+                while st['f'] >= 0.5 and n < K:
+                    p = next((p for p in org + rng.uniform(-(62 - r_home), 62 - r_home, (20, 2)) if self._open(p, T)), None)
+                    if p is None: break                                                    # 빈자리가 없으면 다음 시간에
+                    w.animals.add(sp, [p[0], p[1], w.ground(*p)], yaw=rng.uniform(0, 2 * np.pi), fund=('external', 'world')); st['f'] -= 1.0; n += 1
+                    self.log.append((int(tick), 'renew', c, key))
+
+    def _open(self, p, T):
+        """동물이 나타날 빈자리: 상세 창 안, 물 밖, 산 사람에게서 SPAWN_AWAY 밖, 물체 겉(나무 포함)에서 1 m 밖."""
+        w = self.w
+        if not w.in_any_window(p) or (len(T) and np.min(np.linalg.norm(T - p, axis=1)) <= SPAWN_AWAY): return False
+        if w.in_window(p):
+            s = w.water.surf; j, i = s.ij(*p)
+            if s.h[j, i] > 1e-3: return False
+        objs = [o for o, d in w.objects.items() if d.get('body') is not None]
+        X = w.core.poses64(np.array([w.objects[o]['body'] for o in objs], np.uint32))[:, :2]
+        near = np.nonzero(np.linalg.norm(X - p, axis=1) < 15.0)[0]
+        return not any(np.linalg.norm(X[i] - p) - w._reach(objs[i]) <= 1.0 for i in near)
+
+    def state(self): return dict(enabled=self.enabled, done=sorted(self.done), counts=dict(self.counts), herd={k: dict(v) for k, v in self.herd.items()}, roots={k: dict(v, parts=[dict(p) for p in v.get('parts', [])]) for k, v in self.roots.items()},
                                  n_grp=getattr(self, 'n_grp', 0), n_con=getattr(self, 'n_con', 0), log=list(self.log), detached=dict(self.detached))
     def load(self, st):
-        st = st or {}; self.enabled = st.get('enabled', False); self.done = {tuple(c) for c in st.get('done', [])}; self.counts = dict(st.get('counts', {}))
+        st = st or {}; self.enabled = st.get('enabled', False); self.done = {tuple(c) for c in st.get('done', [])}; self.counts = dict(st.get('counts', {})); self.herd = {k: dict(v) for k, v in st.get('herd', {}).items()}
         self.roots = {k: dict(v, parts=[dict(p) for p in v.get('parts', [])]) for k, v in st.get('roots', {}).items()}; self.n_grp = st.get('n_grp', 0); self.n_con = st.get('n_con', 0); self.log = list(st.get('log', [])); self.detached = dict(st.get('detached', {}))

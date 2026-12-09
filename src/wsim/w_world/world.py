@@ -149,7 +149,7 @@ class World:
 
     def _hour_tick(self, tick):
         import time
-        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.air.T_out = float(wx['T']); self.plants.hourly(tick, wx); self.food.hourly(wx); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
+        t0 = time.perf_counter(); wx = self.hour_wx(tick); self.air.T_out = float(wx['T']); self.plants.hourly(tick, wx); self.food.hourly(wx); self.nature.renew(tick); self.chunks.hourly(wx); self._dormant_hour(wx); self._set_weather(tick)
         self.t_mod['hour'] = self.t_mod.get('hour', 0.0) + time.perf_counter() - t0
 
     def fast_forward(self, hours):

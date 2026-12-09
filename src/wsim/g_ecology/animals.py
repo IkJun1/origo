@@ -9,7 +9,7 @@
 - 부상(물성 blunt_lethal, vital_frac): 충돌마다 E = ½μv_n². 다른 몸체가 날·끝(형상)이면 관통 깊이 δ를 ∫ 절삭 강도 × 도구 단면(δ) dδ = E로 풀고
   δ/(급소 깊이)만큼 다치며 출혈(δ에 비례)이 시작된다. 아니면 둔기: E/(blunt_lethal × 질량). 부상 + 잃은 피 ≥ 1이면 죽는다.
 - 죽으면 사체: 기울기 잠금을 풀고 행동을 멈춘다. 사체는 보통 물체라 자르기(S04)·열·불이 그대로 다룬다.
-shortcut: 다리·관절이 없다(미끄러지듯 걷는다). 번식·개체수는 6단계 집계에서. 사체 부위(가죽·뼈·살)는 한 재료다."""
+shortcut: 다리·관절이 없다(미끄러지듯 걷는다). 번식은 없고 개체 수는 청크마다 로지스틱으로 회복한다(A139, w_world/nature `renew`). 사체 부위(가죽·뼈·살)는 한 재료다."""
 import numpy as np
 from ..m_matter import materials
 from ..i_interface import body_spec as bs
@@ -27,10 +27,11 @@ class Animals:
     def __init__(self, world):
         self.w = world; self.a = {}; self.log = []
 
-    def add(self, species, pos, yaw=0.0):
+    def add(self, species, pos, yaw=0.0, fund=None):
+        """fund: 세계가 돈 뒤 나타나는 동물(A139)의 질량을 가져올 계정(없으면 처음 재고)."""
         sp = SPECIES[species]; w = self.w
         q = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
-        o = w.add_object('flesh', 'box', list(sp['half']), [pos[0], pos[1], pos[2] + sp['half'][2] + 0.002], q=q, sleep_allowed=False)
+        o = w.add_object('flesh', 'box', list(sp['half']), [pos[0], pos[1], pos[2] + sp['half'][2] + 0.002], q=q, sleep_allowed=False, fund_from=fund)
         w.core.set_upright(w.objects[o]['body'], True)
         self.a[o] = dict(sp=species, alive=True, damage=0.0, blood=0.0, bleed=0.0, energy=sp['store'], mode='rest', until=0, goal=None,
                          home=np.asarray(pos[:2], float), threat=None, cause=None)
