@@ -36,12 +36,13 @@ def smooth(seed, stream, t, scale):
 
 
 class Sky:
-    def __init__(self, seed=0, climate=None):
-        self.seed = int(seed); self.c = dict(CLIMATE, **(climate or {}))
+    def __init__(self, seed=0, climate=None, rate=1.0):
+        self.seed = int(seed); self.c = dict(CLIMATE, **(climate or {})); self.rate = float(rate)
 
     # ---- 시각 ----
-    @staticmethod
-    def seconds(tick): return np.asarray(tick, np.int64) * 0.002
+    def seconds(self, tick):
+        """틱 → 생활 시각(초): 물리 시간 × 생활 시계 배율(A140). 하루·계절·날씨가 이 시각을 따른다."""
+        return np.asarray(tick, np.int64) * 0.002 * self.rate
 
     def doy_hour(self, t):
         """(연중 날 0~365, 현지 시각 0~24 h). 틱 0 = 4월 1일(연중 90일) 9시."""
@@ -50,16 +51,20 @@ class Sky:
     # ---- 해(O03) ----
     def sun(self, tick):
         """틱 하나 또는 배열 → dict(dir 해 쪽 단위 벡터(세계), elev rad, ghi·dni·dhi W/m², cloud 0~1). 같은 틱 → 같은 값."""
+        out = self.sun_at(np.atleast_1d(self.seconds(tick)))
+        return {k: v[0] for k, v in out.items()} if np.ndim(tick) == 0 else out
+
+    def sun_at(self, t):
+        """생활 시각 배열 t(초) → sun()과 같은 dict(배열)."""
         import pandas as pd, pvlib
-        t = np.atleast_1d(self.seconds(tick)); times = pd.DatetimeIndex(START + (t * 1000).astype('timedelta64[ms]'), tz='UTC')
+        times = pd.DatetimeIndex(START + (t * 1000).astype('timedelta64[ms]'), tz='UTC')
         sp = pvlib.solarposition.get_solarposition(times, LAT, LON, method='nrel_numpy')
         zen = sp['apparent_zenith'].to_numpy(); az = np.radians(sp['azimuth'].to_numpy()); el = np.radians(90.0 - zen)
         c = self.weather_at(t)['cloud']
         ghi = pvlib.clearsky.haurwitz(pd.Series(zen, index=times))['ghi'].to_numpy() * (1 - 0.75 * c ** 3.4)
         sp_ = pvlib.irradiance.erbs(ghi, zen, times); dni = np.nan_to_num(sp_['dni'].to_numpy()); dhi = np.nan_to_num(sp_['dhi'].to_numpy())
         d = np.stack([np.sin(az) * np.cos(el), np.cos(az) * np.cos(el), np.sin(el)], -1)
-        out = dict(dir=d, elev=el, ghi=ghi, dni=dni, dhi=dhi, cloud=c)
-        return {k: v[0] for k, v in out.items()} if np.ndim(tick) == 0 else out
+        return dict(dir=d, elev=el, ghi=ghi, dni=dni, dhi=dhi, cloud=c)
 
     # ---- 날씨(G01) ----
     def weather_at(self, t):
@@ -86,8 +91,8 @@ class Sky:
 
     def hour(self, tick):
         """틱 tick에서 끝나는 한 시간의 대표 값(가운데 시각): 날씨 + 해 + PET. 식물·흙이 한 시간 스텝에 쓴다."""
-        mid = int(tick) - 900_000; t = self.seconds(mid)
-        w = {k: float(v) for k, v in self.weather_at(t).items()}; s = self.sun(mid)
+        t = self.seconds(int(tick)) - H / 2
+        w = {k: float(v) for k, v in self.weather_at(t).items()}; s = {k: v[0] for k, v in self.sun_at(np.atleast_1d(t)).items()}
         w.update(sun=s, pet=float(self.pet(w['T'], s['ghi']))); return w
 
     def light(self, tick):
@@ -98,11 +103,11 @@ class Sky:
 
     def hours(self, ticks):
         """여러 한 시간의 대표 값(hour와 같은 값, 한 번의 배열 계산). 빨리감기가 하루치를 미리 구한다."""
-        ticks = np.asarray(ticks, np.int64); mid = ticks - 900_000; t = self.seconds(mid)
-        W = self.weather_at(t); S = self.sun(mid); P = self.pet(W['T'], S['ghi'])
+        t = self.seconds(np.asarray(ticks, np.int64)) - H / 2
+        W = self.weather_at(t); S = self.sun_at(t); P = self.pet(W['T'], S['ghi'])
         return [dict({k: float(v[i]) for k, v in W.items()}, sun={k: (v[i] if k == 'dir' else v[i]) for k, v in S.items()}, pet=float(P[i])) for i in range(len(ticks))]
 
-    def state(self): return dict(seed=self.seed, c=dict(self.c))
+    def state(self): return dict(seed=self.seed, c=dict(self.c), rate=self.rate)
 
 
 def _ndtri(p):

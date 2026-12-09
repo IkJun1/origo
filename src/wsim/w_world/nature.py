@@ -405,7 +405,7 @@ class Nature:
                 if not K: continue
                 st = self.herd.setdefault((c, key), dict(f=0.0, t=int(tick)))
                 n = sum(1 for o, a in w.animals.a.items() if a['alive'] and a['sp'] == sp and w.objects[o]['body'] is not None and (np.abs(a['home'] - org) < SIZE / 2).all())
-                Ne = max(n + st['f'], 1.0); e = np.exp(-GROWTH[key] * (tick - st['t']) / YEAR)
+                Ne = max(n + st['f'], 1.0); e = np.exp(-GROWTH[key] * (tick - st['t']) * w.rate / YEAR)   # 생활 시간(A140)
                 st['f'] = min(st['f'] + max(0.0, K / (1 + (K / Ne - 1) * e) - Ne), K - n); st['t'] = int(tick)
                 rng = np.random.default_rng([w.seed, 94, c[0] + 10000, c[1] + 10000, int(tick)]); r_home = 2 * (12.0 if key == 'hare' else 25.0)
                 while st['f'] >= 0.5 and n < K:

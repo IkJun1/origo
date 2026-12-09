@@ -61,7 +61,7 @@ def roster(w):
 
 
 class Env:
-    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=1.0, threads=4, timeout=300.0, view=None, birth=0):
+    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=2.0, threads=4, timeout=300.0, view=None, birth=0):
         """view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다.
         birth: 태어나기(A135) 0 끔, 1 보충(죽은 사람이 사체가 되고 60초 뒤 그 사람의 처음 자리에서 어른 한 명이 들어와 같은 칸을 쓴다).
         칸의 살아 있음(obs['body'][:, 7])이 0 → 1로 바뀌면 그 칸에 새 사람이 들어온 것이다. 누가 누구인지는 env.people()."""

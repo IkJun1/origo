@@ -101,7 +101,7 @@ class Animals:
                 err = (np.arctan2(vd[1], vd[0]) - yaw + np.pi) % (2 * np.pi) - np.pi
                 w.core.set_velocity(int(ids[i]), v.astype(np.float32), np.array([0, 0, np.clip(4 * err, -6, 6)], np.float32))
             sp_now = float(np.linalg.norm(v[:2]))
-            st['energy'] += (sp['graze_W'] * (st['mode'] == 'graze') - 3.4 * m ** 0.75 - 0.5 * m * sp_now ** 2) * dt
+            st['energy'] += (sp['graze_W'] * (st['mode'] == 'graze') - 3.4 * m ** 0.75 - 0.5 * m * sp_now ** 2) * dt * w.rate   # 생활 시계 배율(A140)
             if st['energy'] <= 0: self._die(o, 'starved')
 
     def _decide(self, o, st, sp, x, heads):

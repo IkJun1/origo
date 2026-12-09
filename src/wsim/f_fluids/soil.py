@@ -39,8 +39,8 @@ class Soil:
     def kg(self, depth): return float(np.sum(depth)) * self.A * RHO
 
     def step(self, dt):
-        """dt초. 순서: 비 → 지표수 침투 → 배수 → 증발. 이체는 칸 합으로 한 번씩(배열 모듈 보고)."""
-        led = self.w.ledger; s = self.surf; S = self.S; s.reconcile()
+        """dt: 물리 초. 흙·눈·비·증발은 생활 시계를 따라 dt × 배율(A140)만큼 간다. 순서: 비 → 지표수 침투 → 배수 → 증발. 이체는 칸 합으로 한 번씩(배열 모듈 보고)."""
+        dt = dt * getattr(self.w, 'rate', 1.0); led = self.w.ledger; s = self.surf; S = self.S; s.reconcile()
         room = np.maximum(self.por * self.depth - S, 0.0); cap = np.minimum(self.Ks * dt, room)
         if s.snow_kg > 0 and self.T > T_F:                           # 눈 녹음: 녹은 물은 흙이 먼저, 넘친 것은 그 칸 지표수(같은 계정)
             m = np.minimum(s.snow, DDF * (self.T - T_F) * dt * RHO * self.A); into = np.minimum(m / (RHO * self.A), cap)

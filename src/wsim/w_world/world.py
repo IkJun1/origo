@@ -102,10 +102,13 @@ class World:
         self.acoustics = Acoustics(self); self.voice_in = None   # voice_in: (개체, 160) 이 제어 틱의 발성(B 명령)
         self.split_hooks += [self.heat.on_split, self.fire.on_split, lambda o, k: self.nature.on_split(o, k)]
         self.air_args = dict(air or {}); self.air_args.setdefault('center', (float(self.origin[0]), float(self.origin[1])))
-        self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick), (PERIODS['aggregate'], self._hour_tick)]
+        self.rate = float(physio_rate); hk = PERIODS['aggregate'] / self.rate      # 생활 시계 배율(A140): 한 시간 과정은 생활 한 시간 = 물리 3600/R 초마다
+        if self.rate <= 0 or abs(hk - round(hk)) > 1e-9: raise ValueError(f'physio_rate must divide {PERIODS["aggregate"]} ticks, got {physio_rate!r}')
+        self.HOUR = int(round(hk))
+        self.periodic_core = [(PERIODS['water'], self._water_tick), (PERIODS['heat'], self._heat_tick), (PERIODS['air'], self._air_tick), (self.HOUR, self._hour_tick)]
         from .sky import Sky
         from ..g_ecology.plants import Plants
-        self.climate = dict(climate or {}); self.sky = Sky(seed, self.climate); self.plants = Plants(self); self._wx = {}
+        self.climate = dict(climate or {}); self.sky = Sky(seed, self.climate, self.rate); self.plants = Plants(self); self._wx = {}
         if _core_world is not None:
             self.core = _core_world; return
         self.core = _core.World(DT, threads, max_bodies)
@@ -137,7 +140,7 @@ class World:
         """틱 tick에서 끝나는 한 시간의 날씨·해(Sky.hour). 같은 틱이면 같은 값이라 다시 계산하지 않게 둔다(저장하지 않는다)."""
         if tick not in self._wx:
             if len(self._wx) > 200: self._wx.clear()
-            Hk = PERIODS['aggregate']
+            Hk = self.HOUR
             if tick % Hk: self._wx[tick] = self.sky.hour(tick)
             else:                                                     # 한 시간 경계: 앞으로 48시간을 한 번에(같은 값, 빠름)
                 ts = np.arange(tick, tick + 48 * Hk, Hk); self._wx.update(zip(ts.tolist(), self.sky.hours(ts)))
@@ -145,7 +148,7 @@ class World:
 
     def _set_weather(self, tick):
         """tick부터 한 시간의 비·잠재 증발량을 흙에 준다."""
-        self.water.soil.weather(self.hour_wx(tick + PERIODS['aggregate']))
+        self.water.soil.weather(self.hour_wx(tick + self.HOUR))
 
     def _hour_tick(self, tick):
         import time
@@ -162,7 +165,7 @@ class World:
         if act: raise RuntimeError(f'fast_forward: {len(act)} bodies are awake')
         if any(b.flaming or b.glowing for b in self.fire.burn.values()): raise RuntimeError('fast_forward: fire burning')
         if self.clock.tick % PERIODS['control']: raise RuntimeError('fast_forward only at control tick boundary')
-        Hk = PERIODS['aggregate']; S = self.water.SOIL_TICKS; soil = self.water.soil
+        Hk = self.HOUR; S = self.water.SOIL_TICKS; soil = self.water.soil
         for _ in range(hours):
             b = (self.clock.tick // Hk + 1) * Hk
             last = self.clock.tick // S * S                           # 흙은 마지막 1초 경계까지 돌았다
@@ -627,7 +630,7 @@ class World:
             self.water = Water(self); soil = self.water.soil; soil.S[:] = 0.0; soil.N[:] = 0.0     # 계정은 앞 청크에서 0이 됐다. 집계 값으로 채운다
             if old_home not in self.dormant: self.chunks.detail[old_home] = False
             self.chunks.home = new_home; self.chunks.to_detail(self)
-        self._set_weather(self.clock.tick // PERIODS['aggregate'] * PERIODS['aggregate'])
+        self._set_weather(self.clock.tick // self.HOUR * self.HOUR)
         self._thaw_inside(self.origin)                                       # 새 창 안의 얼린 물체를 되살린다
         self.plants.thawed(); self.nature.reattach(); self.nature.populate(self.detail_chunk, B0, Hb0)
         self.ledger.check_closed(); self.water.check(); self.air.check(); self.chunks.check(); self._check_dormant()
@@ -665,7 +668,7 @@ class World:
     def _dormant_hour(self, wx):
         """보관 청크의 흙 버킷을 한 시간 dt로(빨리감기와 같은 식). 고인 물은 흐르지 않는다(shortcut, 빨리감기와 같다)."""
         for d in self.dormant.values():
-            so = d['water'].soil; so.weather(wx); so.step(PERIODS['aggregate'] * DT)
+            so = d['water'].soil; so.weather(wx); so.step(self.HOUR * DT)
 
     def _check_dormant(self):
         for d in self.dormant.values(): d['water'].check()
@@ -887,7 +890,7 @@ class World:
     def restore(cls, blob, threads=8):
         d = pickle.loads(blob); py = d['py']
         if py['version'] != SNAPSHOT_VERSION: raise ValueError('snapshot version mismatch')
-        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], climate=py['climate'], detail_chunk=py['detail_chunk'], _core_world=_core.World.restore(d['core'], threads))
+        w = cls(py['seed'], threads, hull_radius=py['hull_radius'], linear_cast=py['linear_cast'], air=py['air_args'], climate=py['climate'], detail_chunk=py['detail_chunk'], physio_rate=py['physio'].get('rate', 1.0), _core_world=_core.World.restore(d['core'], threads))
         w.clock.tick = py['tick']; w.ledger.load(py['ledger']); w.geom.parts = py['geom']; w.objects = py['objects']; w.agents = py['agents']
         w.body_obj = {o['body']: k for k, o in w.objects.items()}; w.terrain_body = py['terrain_body']; w.H = py['H']
         w.terrain_tris = terrain_truth(w.core, w.terrain_body, np.linspace(-terrain.HALF, terrain.HALF, terrain.N), w.origin)[0]
