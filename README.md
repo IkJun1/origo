@@ -2,26 +2,25 @@
 
 **English** · [한국어](README.ko.md)
 
-A research testbed in which AI agents with early-human bodies live in a 3D physics world. The question it is built to study is whether such agents learn to survive, make stone tools, start fires, fire pottery, build shelters, hunt and pass on sounds without being told how. Whether language or culture emerges is the research question. The code does not script that outcome.
+A 3D physics simulation of a natural world with people in it. The people have senses and a physiology, and they act only through forces, torques and grip commands, sent by scripted controllers or by your own code.
 
 | | | |
 |---|---|---|
 | ![A seeded natural world with trees, stones, two people and animals](docs/images/world.jpg) | ![Fire by friction: rubbing a stick along a fireboard (fire plough)](docs/images/fire_drill.jpg) | ![Stone knapping at a workbench](docs/images/stone_knapping.jpg) |
 | Natural world from a seed | Fire by friction (EXP03) | Stone knapping (EXP01) |
 
-## What it is
+## What is implemented
 
-The project has three parts. This repository holds the world and the body.
+- **Physics:** rigid bodies (Jolt Physics); breaking, cutting and wear from material properties; shaping wet clay; binding with cord and gluing with resin.
+- **Terrain and climate:** an 8 km world generated from a seed and streamed in chunks, digging, weather, sun and seasons, fast-forward.
+- **Water, heat and fire:** surface water, buoyancy and drag, soil moisture, water in containers, freezing and melting, heat flow, ignition, spreading fire, charcoal and ash.
+- **Living things:** plants that grow, trees that can be felled, wild animals whose numbers recover, an optional predator, food that cooks and rots.
+- **People:** a capsule body with two arms and hands that grip, release and bind; walking, squatting and lying down; eyes (rendered cameras), ears, touch, proprioception, smell and taste; voice; hunger, thirst, body temperature, fatigue, injury, sleep and death. Three sense settings (low, basic, human). Head turning is optional and off by default.
+- **Control API:** `Env` steps the world, returns observations, takes actions, and saves, restores, records and replays runs.
+- **Viewer:** a browser view with a free camera and the people's eyes, pause and speed controls, poking objects, and a sandbox for placing things.
+- **Experiments:** eleven scripted experiments pass: stone tools, wood splitting, fire, building, pottery, farming, hunting, sound, marking, binding and hafting.
 
-| Part | What it does | Where |
-|---|---|---|
-| World | Rigid bodies and fracture, terrain and digging, weather, sun and seasons, water, heat and fire, materials, plants, animals and a predator, cooking and decay, observation, recording and replay | this repository |
-| Body | Body and joint drive, senses (eyes, ears, touch, proprioception, smell, taste), voice, physiology (hunger, thirst, temperature, fatigue, injury, sleep, death) | this repository |
-| Mind | Perception, learning, memory, decisions, language (neural networks) | separate repository (`origo-mind`, not started) |
-
-- Senses flow world → body → mind. The mind acts only through the body, as forces, torques and grip, release and bind commands. It never edits world state.
-- Physical cause comes before graphics. Results come from material properties, shape and applied force and heat. There are no recipes, teleporting interactions or scripted success events.
-- Until the mind exists, scripted controllers drive the bodies. Eleven experiments pass this way: stone tools, wood splitting, fire, building, pottery, farming, hunting, sound, marking, binding and hafting.
+Outcomes come from material properties, shape and the applied force and heat. There are no recipes, teleporting interactions or scripted success events.
 
 ## Requirements
 
@@ -95,7 +94,7 @@ Everything installed goes into `.wsenv/` (Python environment, tools, download ca
 ### More commands
 
 - Walk around a seeded natural world (map at `/map`): `.wsenv/ws-a/bin/python tools/world_view.py --web 8000`. `--seed N` gives a different world and `--speed 8` runs faster. Use "Place" at the top left to put people, animals, stones or trees on the ground, and "My character" (`j`) to steer one person (`w s a d` walk, Shift run, drag to look, `e` pick up or drop, `z` crouch, `j` stop).
-- Drive agents from your own code, the way the mind will: [examples/c_example.py](examples/c_example.py) (no screen) and [examples/c_view.py](examples/c_view.py) (browser view).
+- Drive people from your own code through `Env`: [examples/c_example.py](examples/c_example.py) (no screen) and [examples/c_view.py](examples/c_view.py) (browser view).
 - Full test suite (about 12 minutes, uses the GPU): `.wsenv/ws-a/bin/python -m pytest -q`
 - Speed regression (P08): `.wsenv/ws-a/bin/python bench/p03.py`
 - Experiment success over several noise seeds: `PYTHONPATH=src .wsenv/ws-a/bin/python -m origo.experiments.seeds exp01 exp07 --seeds 0 1 2 3 4`
@@ -104,12 +103,12 @@ Everything installed goes into `.wsenv/` (Python environment, tools, download ca
 
 | Path | Contents |
 |---|---|
-| `src/origo/` | Python package. One folder per field: `w_world` (world loop, chunks, sky, runner), `k_mech` (bodies and joints), `s_solids` (fracture, clay), `m_matter` (materials), `f_fluids` (water, air, soil), `t_thermal` (heat, fire), `c_chem` (food, eating, cooking), `o_optics` (rendering, skins), `a_acoustics` (sound), `g_ecology` (plants, animals, predators), `b_body` (body, senses, physiology, the `Env` API for the mind), `i_interface` (observer, contracts), `experiments` (scripted scenes) |
+| `src/origo/` | Python package. One folder per field: `w_world` (world loop, chunks, sky, runner), `k_mech` (bodies and joints), `s_solids` (fracture, clay), `m_matter` (materials), `f_fluids` (water, air, soil), `t_thermal` (heat, fire), `c_chem` (food, eating, cooking), `o_optics` (rendering, skins), `a_acoustics` (sound), `g_ecology` (plants, animals, predators), `b_body` (body, senses, physiology, the `Env` control API), `i_interface` (observer, contracts), `experiments` (scripted scenes) |
 | `cpp/` | C++ core: Jolt Physics, contact patch, per-step hooks, snapshots |
 | `tests/` | pytest suite, one file per requirement ID (for example `test_g06_predator.py`) |
 | `tools/` | browser viewers: `exp_view.py` (experiments), `world_view.py` (natural world and sandbox) |
 | `bench/` | speed measurements (`p03.py` is the P08 regression run) |
-| `examples/` | how a mind connects through `Env` |
+| `examples/` | driving people from your own code through `Env` |
 | `docs/` | design documents, in Korean (index: [docs/README.md](docs/README.md)) |
 
 The previous implementation and the engine-survey code are kept under the git tag `archive`.
@@ -120,7 +119,7 @@ The design documents are written in Korean. Start at [docs/README.md](docs/READM
 
 - [REQUIREMENTS.md](docs/REQUIREMENTS.md): experiments, requirements and pass criteria
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): structure, measurements and the decision log
-- [B_REQUIREMENTS.md](docs/B_REQUIREMENTS.md): the body, senses and the body-to-mind contract
+- [B_REQUIREMENTS.md](docs/B_REQUIREMENTS.md): the body, senses and the control contract
 - [ACCURACY_TARGET.md](docs/ACCURACY_TARGET.md): accuracy grades used for test tolerances
 
 ## Removing it
