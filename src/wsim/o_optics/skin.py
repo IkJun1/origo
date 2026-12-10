@@ -132,7 +132,7 @@ def _torso(r, hl, M, c, look=0):
     bottom = -hl - r + dz; cuts = [z - dz for z in (0.80, 0.91, 0.95, bottom + 0.11, 1.462, 1.471)]
     key = (round(r, 6), round(float(c[2]) + hl, 6), look)               # 위 반구 자리(몸체 좌표, 쪼그려도 같다)와 겉모습 묶음
     cached = M is None and key in _HEADS
-    (Tl, Nl, Cl), top = _capsule(r, hl, 128, 0.005, 0.03, cuts, n_az_low=64, top_too=not cached)
+    (Tl, Nl, Cl), top = _capsule(r, hl, 64, 0.01, 0.06, cuts, n_az_low=32, top_too=not cached)   # 칸 2배(A143: 사람 한 명 삼각형 32,854 → 9,860)
     H = lambda C: C + [0, 0, dz]; il = _torso_body(H(Cl), bottom)
     if not cached: Tt, Nt, Ct = top; it = _head(H(Ct)); m = _mouth(H(Ct))
     if M is None:                                                        # 고개 조각·입은 같은 자리면 같은 것을 돌려준다(렌더가 다시 쓴다)
@@ -146,7 +146,7 @@ def _torso(r, hl, M, c, look=0):
 
 def _arm(kind, r, hl, c, look=0):
     top = hl + r; cuts = [top - HIDE['sleeve']] if kind == 'upper' else []
-    (Tl, Nl, Cl), (Tt, Nt, Ct) = _capsule(r, hl, 24, 0.01, 0.01, cuts)
+    (Tl, Nl, Cl), (Tt, Nt, Ct) = _capsule(r, hl, 16, 0.02, 0.02, cuts)   # 둘레 16칸: 12칸은 아래팔 겉넓이가 2.3% 작았다(A2 2% 기준)
     T, N, C = np.concatenate([Tl, Tt]), np.concatenate([Nl, Nt]), np.concatenate([Cl, Ct])
     idx = _pick([C[:, 2] > top - HIDE['sleeve']], [HIDE['top']], SKIN) if kind == 'upper' else np.full(len(C), IDX[SKIN])
     return dict(body=_part(T, N, idx, None, c, look), head=None, mouth=None)
@@ -192,8 +192,8 @@ def _leopard(C, h):
                  [S['nose'], EYE, S['ear'], S['spot'], S['belly'], S['spot']], S['fur'])
 
 
-BOXES = dict(hand=(_hand, 0.005, bs.HAND['half']), hare=(_hare, 0.006, SPECIES['hare']['half']), deer=(_deer, 0.015, SPECIES['deer']['half']),
-             leopard=(_leopard, 0.01, SPECIES['leopard']['half']))   # 칠, 칸 크기, 반폭(다르면 잘린 몸)
+BOXES = dict(hand=(_hand, 0.01, bs.HAND['half']), hare=(_hare, 0.012, SPECIES['hare']['half']), deer=(_deer, 0.03, SPECIES['deer']['half']),
+             leopard=(_leopard, 0.02, SPECIES['leopard']['half']))   # 칠, 칸 크기, 반폭(다르면 잘린 몸)
 
 
 def parts(kind, tris):
