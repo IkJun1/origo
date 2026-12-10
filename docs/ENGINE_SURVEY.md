@@ -118,7 +118,7 @@
 |---|---|---|
 | 라이선스 | Apache-2.0. 정책 허용 | 1차 [N1][GH] |
 | 성숙도 | 저장소 2025-04. 1.0.0은 2026-03-10, 1.8.0은 2026-11-11(8개월에 부 버전 8개). Linux Foundation 프로젝트, Disney Research·Google DeepMind·NVIDIA가 시작. 열린 이슈+PR 478 | 1차 [N1][PY][GH] |
-| 설치·하드웨어 | `pip install "newton[examples]"`. Python 3.11+. Warp 휠은 드라이버 R580 이상 필요(개발 PC는 580.178.04) | 1차 [N1], 드라이버는 실측 |
+| 설치·하드웨어 | `pip install "newton[examples]"`. Python 3.11+. Warp 휠은 드라이버 R580 이상 필요 | 1차 [N1], 드라이버는 실측 |
 | 범위 | 주 백엔드는 MuJoCo Warp. 케이블(`add_rod`)·천·MPM·VBD 예제. 센서 예제(접촉, 카메라, IMU) | 1차 [N1][N2] |
 | 단일 장면 속도 | "a simulation step with MJWarp will be less performant than a step with MuJoCo for the same simulation", "MuJoCo is likely more useful for real-time applications" | 1차 [M5] |
 | 결정론 | MuJoCo Warp는 GPU에서 "ordering or small numerical differences". Newton의 결정론 모드(`run_to_run`, `gpu_to_gpu`)는 메모리·속도 비용이 있고 MJWarp에서는 센서를 꺼야 한다 | 1차 [M5][N3] |
@@ -129,7 +129,7 @@
 | 항목 | 내용 | 확인 |
 |---|---|---|
 | 라이선스 | 저장소는 Apache-2.0. Omniverse Kit SDK와 자산은 NVIDIA 별도 약관 | 1차 [I3] |
-| 하드웨어 | **최소 RTX 4080·VRAM 16 GB·RAM 32 GB. 드라이버 Linux 595.58.03.** 개발 PC는 RTX 4070 12 GB, 드라이버 580.178.04다. "GPUs with less than 16GB VRAM may be insufficient" | 1차 [I2], PC 사양은 실측 |
+| 하드웨어 | **최소 RTX 4080·VRAM 16 GB·RAM 32 GB. 드라이버 Linux 595.58.03.** 개발 PC(P01)는 RTX 4070 12 GB다. "GPUs with less than 16GB VRAM may be insufficient" | 1차 [I2], PC 사양은 실측 |
 | 성숙도 | 6.0.0(2026-06), 6.2.0(2026-10), 7.0.0a1(2026-09). 유지 주체 NVIDIA | 1차 [GH] |
 | 결정론 | 같은 하드웨어·버전에서 강체·관절 장면은 같은 결과. 변형체는 보장하지 않는다 | 1차 [N3] |
 | 판단 | 기능은 가장 넓지만(끊어지는 관절, RTX 카메라) **P01에 맞지 않는다** | — |

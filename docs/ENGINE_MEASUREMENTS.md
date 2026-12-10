@@ -135,7 +135,7 @@
 
 ## 2. 환경과 조건
 
-**환경** (후보마다 따로 만든 버리는 환경. 기존 `world-simulator` 환경과 legacy는 건드리지 않았다)
+**환경** (후보마다 따로 만든 버리는 환경. 측정 코드는 git 태그 `archive`의 `stage2/`)
 
 | 환경 | 고정한 버전 | 용도 |
 |---|---|---|
@@ -149,21 +149,21 @@ Jolt 빌드(소스는 저장소 밖 임시 폴더에 받았다):
 ```bash
 git clone --depth 1 --branch v5.6.0 https://github.com/jrouwe/JoltPhysics.git <jolt_src>
 cd <jolt_src> && git apply <repo>/cpp/patches/contact_impulses.patch
-~/micromamba/envs/ws-s2-jolt/bin/cmake -S <repo>/stage2/jolt -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release -DJOLT_DIR=<jolt_src>
-~/micromamba/envs/ws-s2-jolt/bin/cmake --build <build> -j 18
+cmake -S <repo>/stage2/jolt -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release -DJOLT_DIR=<jolt_src>
+cmake --build <build> -j 18
 ```
 
-Jolt 장면 입력은 `stage2/jolt/gen_inputs.py`가 `stage2/scenes.py`에서 만든다(두 엔진과 같은 배치). C++ 장면은 시간을 `std::chrono::steady_clock`으로 잰다.
+Jolt 장면 입력은 `stage2/jolt/gen_inputs.py`(태그 `archive`)가 `stage2/scenes.py`에서 만든다(두 엔진과 같은 배치). C++ 장면은 시간을 `std::chrono::steady_clock`으로 잰다.
 
 설치 명령:
 
 ```bash
-~/.local/bin/micromamba create -y -n ws-s2-mujoco -c conda-forge python=3.12 pip
-~/micromamba/envs/ws-s2-mujoco/bin/pip install mujoco==4.0.1 numpy manifold3d==3.5.5 trimesh==5.2.1 scipy==1.18.1
-~/.local/bin/micromamba create -y -n ws-s2-sapien -c conda-forge python=3.12 pip
-~/micromamba/envs/ws-s2-sapien/bin/pip install sapien==3.0.3 manifold3d==3.5.5 trimesh==5.2.1 scipy==1.18.1
-~/.local/bin/micromamba create -y -n ws-s2-parts -c conda-forge python=3.12 pip
-~/micromamba/envs/ws-s2-parts/bin/pip install landlab==2.11.0 manifold3d==3.5.5 trimesh==5.2.1 coacd==1.0.14 pvlib==0.16.1 vhacdx==0.1.1 scipy rtree
+micromamba create -y -n ws-s2-mujoco -c conda-forge python=3.12 pip
+micromamba run -n ws-s2-mujoco pip install mujoco==4.0.1 numpy manifold3d==3.5.5 trimesh==5.2.1 scipy==1.18.1
+micromamba create -y -n ws-s2-sapien -c conda-forge python=3.12 pip
+micromamba run -n ws-s2-sapien pip install sapien==3.0.3 manifold3d==3.5.5 trimesh==5.2.1 scipy==1.18.1
+micromamba create -y -n ws-s2-parts -c conda-forge python=3.12 pip
+micromamba run -n ws-s2-parts pip install landlab==2.11.0 manifold3d==3.5.5 trimesh==5.2.1 coacd==1.0.14 pvlib==0.16.1 vhacdx==0.1.1 scipy rtree
 ```
 
 **주의:** SAPIEN 3.0.3에 든 PhysX는 5.3.1이다. 조사 문서가 인용한 PhysX 문서(5.4.1, 5.6.1)의 기능이 SAPIEN에서 그대로 쓰인다는 보장이 없다. 실제로 끊어지는 관절과 높이장은 SAPIEN Python API에 노출되지 않았다(5절 S-2, S-7).

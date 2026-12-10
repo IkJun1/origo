@@ -11,17 +11,17 @@ A research testbed in which AI agents with early-human bodies live in a 3D physi
 
 ## What it is
 
-The project has three parts. This repository holds the world (A) and the body (B).
+The project has three parts. This repository holds the world and the body.
 
 | Part | What it does | Where |
 |---|---|---|
-| A — World | Rigid bodies and fracture, terrain and digging, weather, sun and seasons, water, heat and fire, materials, plants, animals and a predator, cooking and decay, observation, recording and replay | this repository |
-| B — Body | Body and joint drive, senses (eyes, ears, touch, proprioception, smell, taste), voice, physiology (hunger, thirst, temperature, fatigue, injury, sleep, death) | this repository |
-| C — Mind | Perception, learning, memory, decisions, language (neural networks) | separate repository (`origo-mind`, not started) |
+| World | Rigid bodies and fracture, terrain and digging, weather, sun and seasons, water, heat and fire, materials, plants, animals and a predator, cooking and decay, observation, recording and replay | this repository |
+| Body | Body and joint drive, senses (eyes, ears, touch, proprioception, smell, taste), voice, physiology (hunger, thirst, temperature, fatigue, injury, sleep, death) | this repository |
+| Mind | Perception, learning, memory, decisions, language (neural networks) | separate repository (`origo-mind`, not started) |
 
 - Senses flow world → body → mind. The mind acts only through the body, as forces, torques and grip, release and bind commands. It never edits world state.
 - Physical cause comes before graphics. Results come from material properties, shape and applied force and heat. There are no recipes, teleporting interactions or scripted success events.
-- Until C exists, scripted controllers drive the bodies. Eleven experiments pass this way: stone tools, wood splitting, fire, building, pottery, farming, hunting, sound, marking, binding and hafting.
+- Until the mind exists, scripted controllers drive the bodies. Eleven experiments pass this way: stone tools, wood splitting, fire, building, pottery, farming, hunting, sound, marking, binding and hafting.
 
 ## Requirements
 
@@ -95,7 +95,7 @@ Everything installed goes into `.wsenv/` (Python environment, tools, download ca
 ### More commands
 
 - Walk around a seeded natural world (map at `/map`): `.wsenv/ws-a/bin/python tools/world_view.py --web 8000`. `--seed N` gives a different world and `--speed 8` runs faster. Use "Place" at the top left to put people, animals, stones or trees on the ground, and "My character" (`j`) to steer one person (`w s a d` walk, Shift run, drag to look, `e` pick up or drop, `z` crouch, `j` stop).
-- Drive agents from your own code, the way C will: [examples/c_example.py](examples/c_example.py) (no screen) and [examples/c_view.py](examples/c_view.py) (browser view).
+- Drive agents from your own code, the way the mind will: [examples/c_example.py](examples/c_example.py) (no screen) and [examples/c_view.py](examples/c_view.py) (browser view).
 - Full test suite (about 12 minutes, uses the GPU): `.wsenv/ws-a/bin/python -m pytest -q`
 - Speed regression (P08): `.wsenv/ws-a/bin/python bench/p03.py`
 - Experiment success over several noise seeds: `PYTHONPATH=src .wsenv/ws-a/bin/python -m origo.experiments.seeds exp01 exp07 --seeds 0 1 2 3 4`
@@ -104,12 +104,12 @@ Everything installed goes into `.wsenv/` (Python environment, tools, download ca
 
 | Path | Contents |
 |---|---|
-| `src/origo/` | Python package. One folder per field: `w_world` (world loop, chunks, sky, runner), `k_mech` (bodies and joints), `s_solids` (fracture, clay), `m_matter` (materials), `f_fluids` (water, air, soil), `t_thermal` (heat, fire), `c_chem` (food, eating, cooking), `o_optics` (rendering, skins), `a_acoustics` (sound), `g_ecology` (plants, animals, predators), `b_body` (body, senses, physiology, the `Env` API for C), `i_interface` (observer, contracts), `experiments` (scripted scenes) |
+| `src/origo/` | Python package. One folder per field: `w_world` (world loop, chunks, sky, runner), `k_mech` (bodies and joints), `s_solids` (fracture, clay), `m_matter` (materials), `f_fluids` (water, air, soil), `t_thermal` (heat, fire), `c_chem` (food, eating, cooking), `o_optics` (rendering, skins), `a_acoustics` (sound), `g_ecology` (plants, animals, predators), `b_body` (body, senses, physiology, the `Env` API for the mind), `i_interface` (observer, contracts), `experiments` (scripted scenes) |
 | `cpp/` | C++ core: Jolt Physics, contact patch, per-step hooks, snapshots |
 | `tests/` | pytest suite, one file per requirement ID (for example `test_g06_predator.py`) |
 | `tools/` | browser viewers: `exp_view.py` (experiments), `world_view.py` (natural world and sandbox) |
 | `bench/` | speed measurements (`p03.py` is the P08 regression run) |
-| `examples/` | how a mind (C) connects through `Env` |
+| `examples/` | how a mind connects through `Env` |
 | `docs/` | design documents, in Korean (index: [docs/README.md](docs/README.md)) |
 
 The previous implementation and the engine-survey code are kept under the git tag `archive`.
@@ -119,7 +119,7 @@ The previous implementation and the engine-survey code are kept under the git ta
 The design documents are written in Korean. Start at [docs/README.md](docs/README.md). The main ones:
 
 - [REQUIREMENTS.md](docs/REQUIREMENTS.md): experiments, requirements and pass criteria
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md): structure, measurements and the decision log (A1–A143)
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md): structure, measurements and the decision log
 - [B_REQUIREMENTS.md](docs/B_REQUIREMENTS.md): the body, senses and the body-to-mind contract
 - [ACCURACY_TARGET.md](docs/ACCURACY_TARGET.md): accuracy grades used for test tolerances
 
