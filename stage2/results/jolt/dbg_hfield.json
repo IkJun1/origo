@@ -1,8 +1,0 @@
-{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
-  {"case": "box_ground", "drift_m_s": 0.00835044, "vx": 0.0110658, "vy": -0.0196607, "z": 0.49996},
-  {"case": "hf65_b4", "drift_m_s": 0.0370867, "vx": -0.133445, "vy": -0.167512, "z": 0.493742},
-  {"case": "hf65_b2", "drift_m_s": 0.0378185, "vx": 0.0456459, "vy": -0.0456404, "z": 0.496744},
-  {"case": "hf64_b4", "drift_m_s": 0.0709026, "vx": 0.0355863, "vy": -0.0233078, "z": 0.496671},
-  {"case": "hf65_b4_at_vertex", "drift_m_s": 0, "vx": 0, "vy": 0, "z": 0.5},
-  {"case": "hf65_b4_cell_center", "drift_m_s": 1.82074e-06, "vx": 1.70494e-05, "vy": -1.70494e-05, "z": 0.5}
-]}

@@ -8,8 +8,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.join(
 
 def main():
     import p03_scene, sapien
-    from wsim.w_world.runner import package, slot, MAX_SLOTS
-    from wsim.o_optics.scene import RenderScene
+    from origo.w_world.runner import package, slot, MAX_SLOTS
+    from origo.o_optics.scene import RenderScene
     w, info = p03_scene.build(threads=8)
     pkg = package(w); ids = np.array(w.core.ids(), np.uint32)
     P = np.zeros((MAX_SLOTS, 7), np.float32); R = np.zeros(MAX_SLOTS, np.uint32); A = np.zeros(MAX_SLOTS, np.uint8)

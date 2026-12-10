@@ -5,9 +5,9 @@
   거의 편 팔이 떨었고, 날을 댄 널이 소켓에서 덜걱였다. 날–나무 마찰은 7~11 J).
 - 쥔 손이 명령 목표에서 5 cm 안(고치기 전: 마찰열에 손이 데어 힘 상한이 0이 되자 0.9 m 떠났다), 손 부상 inj1 < 0.1(멍 문턱 BRUISE 밑: 힘이 줄지 않는다)."""
 import numpy as np
-from wsim.experiments import exp01
-from wsim.experiments.seeds import _exp01
-from wsim.o_optics.scene import quat_mat
+from origo.experiments import exp01
+from origo.experiments.seeds import _exp01
+from origo.o_optics.scene import quat_mat
 
 
 def test_exp01_noise_seed0_saws_with_steady_arm():

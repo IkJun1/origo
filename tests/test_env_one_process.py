@@ -5,7 +5,7 @@ import numpy as np
 def test_all_parts_import_and_run_together():
     import sapien, landlab, pvlib, manifold3d, trimesh, scipy
     from landlab.components import SoilMoisture
-    from wsim import _core
+    from origo import _core
     g = landlab.RasterModelGrid((4, 4)); assert g.number_of_nodes == 16
     m = manifold3d.Manifold.cube([1, 1, 1]); assert abs(m.volume() - 1.0) < 1e-9
     # 동경 127°의 정오 ≈ 03:00 UTC

@@ -14,9 +14,9 @@
   어느 두 사람이든 윗옷이나 아랫옷 가운데 하나의 RGB 거리가 15 이상이다(눈 잡음 ±3의 5배)."""
 import threading, time
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface import contract
-from wsim.b_body import physiology as P
+from origo.w_world.world import World
+from origo.i_interface import contract
+from origo.b_body import physiology as P
 
 STILL = lambda n: np.tile(contract.zero_row(), (n, 1))
 
@@ -80,10 +80,10 @@ def test_pending_arrival_survives_save_restore():
 
 
 def test_runner_seats_come_from_world_roster():
-    from wsim.b_body import contract_c as CC
-    from wsim.b_body.ring import CRing, OBS_SEQ, ACT_SEQ, STOP
-    from wsim.o_optics.bus import RING
-    from wsim.w_world.runner import Runner
+    from origo.b_body import contract_c as CC
+    from origo.b_body.ring import CRing, OBS_SEQ, ACT_SEQ, STOP
+    from origo.o_optics.bus import RING
+    from origo.w_world.runner import Runner
     w = world(); ticks(w, 20); kill(w, 0); ticks(w, 300); assert len(w.agents) == 1
     w = World.restore(w.save(), 2)
     ring = CRing(2); stop = threading.Event(); seen = []
@@ -109,8 +109,8 @@ def test_runner_seats_come_from_world_roster():
 
 
 def test_bbody_drops_l2_of_dead_seat():
-    from wsim.b_body import contract_c as CC
-    from wsim.b_body.bbody import BBody
+    from origo.b_body import contract_c as CC
+    from origo.b_body.bbody import BBody
     w = world(n=1, birth=0); ticks(w, 5)
     S = contract.build_senses(w, w.clock.tick, -1); b = BBody(1)
     a = CC.still(1); a['l2'] = 1; a['l2_args'][0, :3] = [0.3, 0.0, 0.0]; a['l2_args'][0, 3] = 1.0
@@ -119,7 +119,7 @@ def test_bbody_drops_l2_of_dead_seat():
 
 
 def test_people_have_distinct_looks():
-    from wsim.o_optics import skin
+    from origo.o_optics import skin
     pairs = {(skin.LOOKS[i]['top'], skin.LOOKS[i]['bottom']) for i in range(12)}
     assert len(pairs) == 12
     w = world(n=1, birth=0); t = w.core.triangles(w.agents[0]['torso'])
@@ -129,8 +129,8 @@ def test_people_have_distinct_looks():
 
 
 def test_env_people_and_birth_config():
-    from wsim.b_body import contract_c as CC
-    from wsim.b_body.env import Env
+    from origo.b_body import contract_c as CC
+    from origo.b_body.env import Env
     env = Env(seed=0, n_agents=2, render=False, sound=False, threads=2, birth=1)
     try:
         env.reset()
@@ -145,8 +145,8 @@ def test_env_people_and_birth_config():
 
 def test_eight_people_distinguishable_in_eye_at_5m():
     import itertools
-    from wsim.w_world.runner import Runner
-    from wsim.i_interface import body_spec as bs
+    from origo.w_world.runner import Runner
+    from origo.i_interface import body_spec as bs
     D, n, gap = 5.0, 8, 0.8
     w = World(seed=0, threads=2); w.add_agent(0, 0, 0); ys = [(j - (n - 1) / 2) * gap for j in range(n)]
     for y in ys: w.add_agent(D, y, np.pi)

@@ -5,10 +5,10 @@
 - 날 끝을 멈춤 돌에 밀어 이음 상한을 넘기면 이음이 풀리고 날이 자루에서 1 cm 넘게 떨어진다.
 - 장부·물·공기 닫힘, NaN 0. 굳는 중 저장 → 복원 → 계속이 비트 동일하다."""
 import numpy as np
-from wsim.experiments import exp12, exp01
-from wsim.experiments.exp01 import step
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet, run
+from origo.experiments import exp12, exp01
+from origo.experiments.exp01 import step
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet, run
 
 
 def test_exp12_resin_haft_cut_and_overload():

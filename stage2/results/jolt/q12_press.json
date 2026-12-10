@@ -1,6 +1,0 @@
-{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
-  {"variant": "default", "dt": 0.002, "rtf": 388.332, "ms_per_stroke": 2.58799, "Fn_static": 19.9893, "Fn_mean": 20.8247, "Fn_std": 1.13927, "Fn_err": 0.041233, "slide_err": -0.0745924, "frac_steps_no_contact": 0, "ok": true},
-  {"variant": "default", "dt": 0.001, "rtf": 206.719, "ms_per_stroke": 4.86166, "Fn_static": 19.9941, "Fn_mean": 20.8061, "Fn_std": 1.34764, "Fn_err": 0.0403063, "slide_err": -0.0723118, "frac_steps_no_contact": 0, "ok": true},
-  {"variant": "tight", "dt": 0.002, "rtf": 396.536, "ms_per_stroke": 2.53445, "Fn_static": 19.9893, "Fn_mean": 20.8232, "Fn_std": 1.13285, "Fn_err": 0.0411599, "slide_err": -0.0745449, "frac_steps_no_contact": 0, "ok": true},
-  {"variant": "tight", "dt": 0.001, "rtf": 208.022, "ms_per_stroke": 4.83122, "Fn_static": 19.9941, "Fn_mean": 20.8064, "Fn_std": 1.35179, "Fn_err": 0.04032, "slide_err": -0.0723231, "frac_steps_no_contact": 0, "ok": true}
-]}

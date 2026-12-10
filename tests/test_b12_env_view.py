@@ -8,8 +8,8 @@
 import json, socket, threading, time
 import urllib.request
 import numpy as np
-from wsim.b_body.env import Env
-from wsim.b_body import contract_c as CC
+from origo.b_body.env import Env
+from origo.b_body import contract_c as CC
 
 FIELDS = [f for f in CC.OBS.names if f != 'vision']
 

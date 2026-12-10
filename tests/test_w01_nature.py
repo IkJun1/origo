@@ -7,8 +7,8 @@
 - 자유 시점: w를 1초 누르면 3 m, Shift와 함께면 15 m 간다. 왼쪽 화살표 1초 = 60°.
 - 개체 없는 세계에서 자유 시점이 다른 청크로 가면 상세 창이 그 청크로 옮겨 간다(Runner.follow_camera)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner
+from origo.w_world.world import World
+from origo.w_world.runner import Runner
 
 
 def test_nature_fills_origin_chunk_deterministically():
@@ -44,7 +44,7 @@ def test_world_map_image():
 
 
 def test_free_camera_held_keys():
-    from wsim.i_interface.observer import fly_held
+    from origo.i_interface.observer import fly_held
     s = [0.0, 0.0, 2.0, 0.0, 0.0]
     for _ in range(30): s = fly_held(s, {'w'}, 1 / 30)
     assert abs(s[0] - 3.0) < 1e-9
@@ -69,8 +69,8 @@ def test_window_follows_free_camera():
 def test_streams_carve_channels_and_flow():
     """물길: 같은 시드 → 같은 물길. 물길 청크 (0, 1)의 창 높이가 이웃 창과 경계에서 같고(A75), 물길 가운데가 둑(1.5 hw 밖)보다 낮다.
     창에 샘이 생기고 60초 뒤 젖은 칸이 30칸 넘는다. 장부·물 닫힘."""
-    from wsim.w_world.nature import stream_segments
-    from wsim.w_world import terrain
+    from origo.w_world.nature import stream_segments
+    from origo.w_world import terrain
     a, b = stream_segments(0), stream_segments(0); assert len(a) == len(b) > 50 and all(np.array_equal(x['P'], y['P']) for x, y in zip(a, b))
     _, H1 = terrain.generate(0, center=(0.0, 128.0), streams=a); _, H2 = terrain.generate(0, center=(128.0, 128.0), streams=a)
     assert np.array_equal(H1[:, -1], H2[:, 0])
@@ -90,8 +90,8 @@ def test_mountains_lakes_animals_and_clay():
     - 호수 청크로 창을 옮기면 물이 차고(> 0) 그 물이 창 가장자리 칸에 닿지 않는다.
     - 창을 열어 간 청크 가운데 사슴이 있는 청크가 있고, 물길이 지나는 청크에는 강가 점토가 있다.
     - 창을 옮기면 창 밖 산 동물은 얼고, 돌아오면 같은 수가 살아서 되살아난다(시점 따라가기처럼 창 밖 깨어 있는 물체도 얼린다). 장부·물 닫힘."""
-    from wsim.w_world.chunks import elevation, SIZE, HALF
-    from wsim.w_world.nature import lake_chunks
+    from origo.w_world.chunks import elevation, SIZE, HALF
+    from origo.w_world.nature import lake_chunks
     z1, z0 = elevation(0, True), elevation(0); c = (np.arange(64) - HALF) * SIZE; X, Y = np.meshgrid(c, c)
     near = np.hypot(X, Y) < 2000; assert np.array_equal(z1[near], z0[near]) and z1.max() > 500 and z0.max() < 100
     w = World(seed=0, threads=2, nature=True); alive0 = sum(st['alive'] for st in w.animals.a.values())
@@ -189,7 +189,7 @@ def test_boulders_are_heavy_movable_rocks():
 
 def swing(w, tr, x, y, z, side, n, v=10.0, seed=0):
     """1 kg 부싯돌 쐐기(날 수평, 줄기 접선 방향)를 줄기 옆 side 쪽에서 v m/s로 n번까지 던진다(높이 ±2 cm 흩어짐). 줄기가 끊기면 멈춘다. 반환: (친 횟수, 도끼)."""
-    from wsim.experiments.exp02 import axe_pts
+    from origo.experiments.exp02 import axe_pts
     c = np.sqrt(0.5); q = np.array((c, 0, -c, 0) if side < 0 else (c, 0, c, 0), np.float32); rng = np.random.default_rng(seed)
     ax = w.add_object('flint', 'hull', axe_pts(H=0.15, T=0.07), [x, y, z + 3], q=q, sleep_allowed=False); n0 = len(w.nature.roots)
     for i in range(n):

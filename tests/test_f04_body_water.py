@@ -5,10 +5,10 @@
 - 물가에서 먹기 명령: 서 있으면 마시지 못한다. 쪼그려 앉아 앞 0.5 m에 물이 있으면 2초에 20 g(± 2 g)을 마시고 감각 eaten에 질량·수분이 온다.
 - 쥔 그릇 입구를 입 가까이 들고 먹기 명령이면 그릇 물이 준다. 장부 닫힘. 저장 → 복원 → 계속이 비트 동일(먹기 켠 채)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.f_fluids.wading import wade_speed, SWIM, FLOAT_D
-from wsim.i_interface import contract
-from wsim.i_interface import body_spec as bs
+from origo.w_world.world import World
+from origo.f_fluids.wading import wade_speed, SWIM, FLOAT_D
+from origo.i_interface import contract
+from origo.i_interface import body_spec as bs
 
 
 def test_wade_speed_formula():
@@ -60,8 +60,8 @@ def test_drink_at_bank_and_from_bowl():
 
 
 def test_drink_from_held_bowl():
-    from wsim.experiments import exp06
-    from wsim.experiments.exp01 import step
+    from origo.experiments import exp06
+    from origo.experiments.exp01 import step
     sc = exp06.build(sow_days=0); w, p = sc['world'], sc['puppet']; rec = {}; con = w.water.containers; o = sc['bowl']
     def pick_and_drink():
         gen = exp06.water_seed(sc, rec)

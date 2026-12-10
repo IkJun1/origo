@@ -4,14 +4,14 @@
 - 쥔 씨앗 덩이(3.4 g)는 앞 입을 다 씹은 뒤 통째로 삼킨다(물체가 사라지고 몸 계정에 그 질량, 에너지 = 질량 × 13.7 MJ/kg).
 - 쥔 나무 막대는 먹지 않는다. 장부 닫힘. 씹는 중(다음 입 전)에 저장 → 복원 → 계속이 비트 동일."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet
-from wsim.i_interface import body_spec as bs
-from wsim.i_interface import contract
-from wsim.experiments.exp01 import step
-from wsim.experiments.exp06 import body_point
-from wsim.c_chem.eating import account
-from wsim.f_fluids.wading import MOUTH
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet
+from origo.i_interface import body_spec as bs
+from origo.i_interface import contract
+from origo.experiments.exp01 import step
+from origo.experiments.exp06 import body_point
+from origo.c_chem.eating import account
+from origo.f_fluids.wading import MOUTH
 
 
 def hold(w, p, k, mat, kind, size, h=1):
@@ -65,8 +65,8 @@ def test_eating_save_restore_mid_chew():
 def test_taste_meat_rotten_meat_seed():
     """맛(A117): 한 입 틱의 감각 taste = 재료의 맛 성분 taste(단맛·신맛·쓴맛·감칠맛, kg/kg) + 썩음 정도 r × (0, ROT_SOUR, ROT_BITTER, 0)(단정밀도).
     물지 않은 틱은 0. 날고기는 씨앗보다 덜 달고 더 시며, 썩은 고기(r = 0.5)는 날고기보다 시고 쓰다."""
-    from wsim.c_chem.eating import ROT_SOUR, ROT_BITTER
-    from wsim.m_matter import materials
+    from origo.c_chem.eating import ROT_SOUR, ROT_BITTER
+    from origo.m_matter import materials
     w = World(seed=0, threads=2); k = w.add_agent(0.0, 0.0, 0.0); p = Puppet(w, k); sc = dict(world=w, puppet=p, k=k)
     def bites(s):
         w.bodywater.eat = np.array([True]); out = []

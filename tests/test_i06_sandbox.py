@@ -7,15 +7,15 @@
   Shift(달리기)로 2초 → 마지막 1초 평균 속력 > 2 m/s.
 - 집기: 개체 앞 1 m 돌에 e → 20초 안에 오른손이 그 돌을 쥐고, 돌 바닥이 땅보다 0.4 m 넘게 위다(들고 섰다). 2 m 걸어도 쥐고 있다. 다시 e → 놓고 3초 안에 땅에 닿는다(바닥이 땅 + 5 cm 안).
 - 고개(A125 키 [ ]): 조종 중 [ 한 번 → 고개 좌우 각 +0.43 rad(1.3/3) 0.01 안, 네 번 → +1.3(상한), ] 여섯 번 → −1.3. 서 있는 몸통 yaw는 0.01 rad 안 그대로.
-- 브라우저 길(bench/world_view.py --web): /cmd place(사람) → 상태의 개체 1, '놓았습니다' 알림. /cmd play → 상태 player 0, 시점 play."""
+- 브라우저 길(tools/world_view.py --web): /cmd place(사람) → 상태의 개체 1, '놓았습니다' 알림. /cmd play → 상태 player 0, 시점 play."""
 import os, socket, subprocess, sys, time, json
 import urllib.request
 import numpy as np
 import pytest
 from conftest import ROOT
-from wsim.w_world.world import World
-from wsim.i_interface.sandbox import Sandbox, ground_hit, KINDS
-from wsim.i_interface import body_spec as bs
+from origo.w_world.world import World
+from origo.i_interface.sandbox import Sandbox, ground_hit, KINDS
+from origo.i_interface import body_spec as bs
 
 
 @pytest.fixture(scope='module')
@@ -104,7 +104,7 @@ def test_play_turn_head():
 
 def test_world_view_browser_place_and_play():
     with socket.socket() as so: so.bind(('127.0.0.1', 0)); port = so.getsockname()[1]
-    p = subprocess.Popen([sys.executable, os.path.join(ROOT, 'bench', 'world_view.py'), '--web', str(port), '--sim', '120'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'world_view.py'), '--web', str(port), '--sim', '120'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     get = lambda path: urllib.request.urlopen(f'http://127.0.0.1:{port}{path}', timeout=3).read()
     try:
         for _ in range(1200):

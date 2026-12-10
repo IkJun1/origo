@@ -2,10 +2,10 @@
 2초 안에 다시 잠들고 그 뒤 이동 ≤ 1e-5 m/s, 근거 없는 에너지 증가 ≤ 0.1%/s(D 기준)인지 본다(12절 6)."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
-from wsim.w_world.clock import DT
-from wsim.m_matter.geometry import capsule_props
-from wsim.w_world import terrain
+from origo.w_world.world import World
+from origo.w_world.clock import DT
+from origo.m_matter.geometry import capsule_props
+from origo.w_world import terrain
 
 
 def k1_scene():
@@ -64,8 +64,8 @@ def test_k1_resleep_with_rolling_resistance():
 
 def test_rolling_ball_stops_by_coefficient():
     """평지에서 굴린 공이 μ_r에 맞게 멈춘다: 구름(미끄럼 없음) 공의 감속은 (5/7)·μ_r·g. P 위치 10%(K01)."""
-    from wsim.k_mech import agents as ka
-    from wsim import _core
+    from origo.k_mech import agents as ka
+    from origo import _core
     c = _core.World(DT, 1, 64); mu_r = 0.04
     c.add_body(ka.BOX, np.array([20, 20, 0.5, 0], np.float32), np.array([0, 0, -0.5]), np.array([1, 0, 0, 0], np.float32), ka.STATIC, ka.L_STATIC, 0.8, 0, mu_r, 0, np.zeros(9, np.float32), False, False, -1, False)
     r = 0.05; m = 2650 * 4 / 3 * np.pi * r ** 3

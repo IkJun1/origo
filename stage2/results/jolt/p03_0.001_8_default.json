@@ -1,3 +1,0 @@
-{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
-  {"dt": 0.001, "threads": 8, "variant": "default", "listener": false, "sim_s": 3, "build_s": 0.0347698, "ms_step": 0.14549, "ms_contact_read": 0.0175093, "rtf_physics_only": 6.87561, "rtf_physics_plus_read": 6.13703, "contact_points_mean": 791.64, "sleepers_asleep": 5000, "awake_below_terrain": 0, "torso_speed_mean": 0.5, "held_stone_dev_mm": 0.0822246, "arm_angle_err_max_rad": 0.355004, "nan": false, "ok": true}
-]}

@@ -5,7 +5,7 @@
 - 수면이 그려진다: 첫 창 물 메시에 곁 창 못 칸의 삼각형이 들어 있다.
 - 저장 → 복원 → 계속이 비트 동일하다."""
 import numpy as np
-from wsim.w_world.world import World
+from origo.w_world.world import World
 from test_f01_f02_water import run
 
 
@@ -45,8 +45,8 @@ def test_side_window_water_spreads():
 
 def test_side_window_streams_run():
     """A102: 물길이 지나는 청크를 곁 창으로 열면 그 창 물에 샘이 생기고 10초 뒤 그 창 지표수가 0보다 많다(전에는 첫 창만 샘을 가졌다). 장부 닫힘."""
-    from wsim.w_world.nature import stream_segments
-    from wsim.w_world.chunks import N, HALF as CH
+    from origo.w_world.nature import stream_segments
+    from origo.w_world.chunks import N, HALF as CH
     w = World(seed=0, threads=2, nature=True); me = lambda c: (c[1] + CH) * N + (c[0] + CH)
     segs = stream_segments(0); near = [(i, j) for i in range(-3, 4) for j in range(-3, 4) if (i, j) != (0, 0) and abs(i) + abs(j) <= 3]
     c = next(c for c in near if any(s['src'] == me(c) or s['dst'] == me(c) for s in segs))

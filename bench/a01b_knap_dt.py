@@ -7,10 +7,10 @@ dt를 바꾸려고 코어를 감싸 한 틱(2 ms)에 코어 스텝을 2 ms/dt번
 import json, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
-from wsim import _core
-from wsim.w_world import world as wm
-from wsim.experiments import exp01
-from wsim.s_solids.section import max_dim
+from origo import _core
+from origo.w_world import world as wm
+from origo.experiments import exp01
+from origo.s_solids.section import max_dim
 
 
 class Core:

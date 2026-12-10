@@ -9,13 +9,13 @@
 - EXP07: 스크립트 제어기가 돌을 던져 8번 안에 죽이고, 칼로 사체를 둘 이상으로 자른다. 장부 닫힘.
 - 저장 → 복원 → 계속 실행(살아 움직이는 동물)이 비트 동일."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.experiments import exp07
-from wsim.experiments.exp01 import step
-from wsim.experiments.common import throw
-from wsim.g_ecology.animals import SPECIES
-from wsim.i_interface.puppet import Puppet
-from wsim.i_interface import body_spec as bs
+from origo.w_world.world import World
+from origo.experiments import exp07
+from origo.experiments.exp01 import step
+from origo.experiments.common import throw
+from origo.g_ecology.animals import SPECIES
+from origo.i_interface.puppet import Puppet
+from origo.i_interface import body_spec as bs
 
 
 def hare_world(pos=(3.0, 0.0)):

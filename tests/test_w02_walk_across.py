@@ -3,8 +3,8 @@
 - 앞 창에 두고 온 잠든 돌은 기록으로 얼고, 되돌아 걸어오면(x = 50 m) 같은 자세로 되살아난다.
 - 매번 장부·흙·물·공기·청크 배열이 닫힌다. 옮긴 뒤 저장 → 복원 → 계속이 비트 동일하다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet, run
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet, run
 
 
 def test_walk_across_chunk_border_and_back():

@@ -5,11 +5,11 @@
 - 세계는 사양과 무관하다(BD3): 같은 시드·같은 행동이면 기본과 낮음의 몸 안 신호·고유 감각 원값이 같다(잡음 전 값: 몸 안 신호는 잡음이 없다). Env(spec='low')가 20스텝 돈다."""
 import numpy as np
 import pytest
-from wsim.b_body import contract_c as CC
-from wsim.b_body.bbody import BBody
-from wsim.b_body.env import Env
-from wsim.i_interface import contract
-from wsim.w_world.world import World
+from origo.b_body import contract_c as CC
+from origo.b_body.bbody import BBody
+from origo.b_body.env import Env
+from origo.i_interface import contract
+from origo.w_world.world import World
 
 
 def test_low_contract():

@@ -5,16 +5,16 @@
 - 같은 일로 화강암 갈판에 갈면(abrasive 1) 부싯돌이 1/10만큼 닳는다(±1%).
 - 문지르지 않고 누르기만 하면 마찰 일이 1 J 밑이고 그만큼만 닳는다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.m_matter.materials import MATERIALS as MAT
-from wsim.s_solids.wear import DV_TICK
+from origo.w_world.world import World
+from origo.m_matter.materials import MATERIALS as MAT
+from origo.s_solids.wear import DV_TICK
 
 
 def rub(slab='sandstone', slide=True, seconds=30.0):
     """개체가 오른손에 쥔 부싯돌을 작업대 높이 갈판에 대고 누르며(손 목표를 닿는 높이 1.5 cm 밑, 약 45 N) 앞뒤로 ±5 cm, 1 Hz 문지른다(L2 누르며 움직이기)."""
-    from wsim.i_interface.puppet import Puppet, run
-    from wsim.i_interface import body_spec as bs
-    from wsim.experiments.exp01 import TOP
+    from origo.i_interface.puppet import Puppet, run
+    from origo.i_interface import body_spec as bs
+    from origo.experiments.exp01 import TOP
     w = World(seed=0, threads=2); rng = np.random.default_rng(3); k = w.add_agent(0.0, 0.0, 0.0); p = Puppet(w, k)
     sl = w.add_object(slab, 'box', [0.2, 0.25, TOP / 2], [0.45, -0.2, TOP / 2], static=True)
     P = rng.normal(0, 1, (60, 3)); P /= np.linalg.norm(P, axis=1, keepdims=True); P *= [0.025, 0.022, 0.015]

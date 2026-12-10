@@ -1,3 +1,0 @@
-{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
-  {"cuts": 100, "pieces": 101, "cut_ms_median": 0.0356501, "cut_ms_max": 0.157417, "vol_rel_err_total": 0.0185226, "vol_rel_err_worst_cut": 0.0408352, "mass_rel_err_engine": 0.0185226, "state_bytes": 13600, "restore_same_system_ok": true, "restore_same_system_bitwise": true, "restore_new_system_ok": true, "restore_new_system_bitwise": true, "ok": true}
-]}

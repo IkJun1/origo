@@ -2,8 +2,8 @@
 import math
 import numpy as np
 import pytest
-from wsim.m_matter.ledger import Ledger, LedgerError
-from wsim.w_world.world import StopRule
+from origo.m_matter.ledger import Ledger, LedgerError
+from origo.w_world.world import StopRule
 
 
 def L():

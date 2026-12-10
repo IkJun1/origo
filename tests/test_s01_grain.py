@@ -5,9 +5,9 @@
 - 절단: 같은 날(0.19 kg 쐐기)·같은 힘(100 N으로 누르고 ±3 cm 목표로 왕복)으로 문지르면 결을 품는 홈(켜기)이 결을 끊는 홈(자르기)보다 1.5배 넘게 빨리 잘린다(물성 비 2.5).
 - 결은 조각에 이어진다(몸체 좌표 같은 벡터)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.experiments.common import prism
-from wsim.m_matter import materials
+from origo.w_world.world import World
+from origo.experiments.common import prism
+from origo.m_matter import materials
 
 
 def wedge_pts(L=0.06, H=0.08, T=0.03):

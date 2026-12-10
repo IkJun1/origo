@@ -8,10 +8,10 @@
 - 잠기면 찬다: 웅덩이 바닥에 가라앉은 화강암 그릇이 입구 높이까지 찬다(들이 ±10%).
 - 저장 → 복원 → 계속 실행이 비트 동일."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.experiments.common import box_bowl
-from wsim.f_fluids.container import RHO, CD
-from wsim.m_matter import materials
+from origo.w_world.world import World
+from origo.experiments.common import box_bowl
+from origo.f_fluids.container import RHO, CD
+from origo.m_matter import materials
 from test_f01_f02_water import basin_world, run
 
 A_IN, H_IN, T = 0.28, 0.14, 0.01

@@ -7,10 +7,10 @@
 - 식물 흡수는 위조점 위의 물만 준다."""
 import types
 import numpy as np
-from wsim.f_fluids.water import SurfaceWater
-from wsim.f_fluids.soil import Soil, PET
-from wsim.f_fluids.air import Air
-from wsim.m_matter.ledger import Ledger
+from origo.f_fluids.water import SurfaceWater
+from origo.f_fluids.soil import Soil, PET
+from origo.f_fluids.air import Air
+from origo.m_matter.ledger import Ledger
 
 
 def plot(slope=0.05, n=20):

@@ -8,12 +8,12 @@
 - EXP01: 스크립트 제어기(B 명령만)가 돌을 쳐서 날 있는 조각(D9 이상, 쐐기각 ≤ 40°)을 만들고, 그 조각으로 나무 널을 둘로 자른다."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World, D9
-from wsim.experiments import exp01
-from wsim.experiments.common import prism, cobble
-from wsim.s_solids.section import max_dim, edges
-from wsim.s_solids.cutting import tool_contact, Cutting
-from wsim.m_matter import materials
+from origo.w_world.world import World, D9
+from origo.experiments import exp01
+from origo.experiments.common import prism, cobble
+from origo.s_solids.section import max_dim, edges
+from origo.s_solids.cutting import tool_contact, Cutting
+from origo.m_matter import materials
 
 G = 9.81
 
@@ -24,7 +24,7 @@ def mech_energy(w):
         if o['body'] is None or o.get('static'): continue
         X = w.core.poses64(np.array([o['body']], np.uint32))[0]; m = w.ledger[('object', k)]
         I = np.array(w.core.spec(o['body'])['inertia']).reshape(3, 3)
-        from wsim.o_optics.scene import quat_mat
+        from origo.o_optics.scene import quat_mat
         R = quat_mat(X[None, 3:7])[0]; com = w.mesh_world(k)[0].mean(0) if 'V' in w.geom.get(k) else X[:3]
         E += 0.5 * m * X[7:10] @ X[7:10] + 0.5 * X[10:13] @ (R @ I @ R.T) @ X[10:13] + m * G * com[2]
     return E
@@ -121,7 +121,7 @@ def wedge(angle_deg, L=0.04, h=0.02):
     """날 길이 L, 높이 h, 쐐기각 angle의 볼록 쐐기(날은 아래 z = 0, x축 방향)."""
     t = h * np.tan(np.radians(angle_deg) / 2)
     P = np.array([[x, y, z] for x in (-L / 2, L / 2) for (y, z) in ((0, 0), (-t, h), (t, h))])
-    from wsim.m_matter.geometry import hull_mesh
+    from origo.m_matter.geometry import hull_mesh
     m = hull_mesh(P); return m.vertices, edges(m.faces)
 
 

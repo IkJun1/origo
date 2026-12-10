@@ -6,9 +6,9 @@
 - 화상(Henriques): 손바닥이 60 °C에 닿으면 10초 안에 손 부상 1, 44 °C 이하는 한 시간에도 0.
 - 낫기: 부상 0.6이 사흘 뒤 0.6/e ±2%."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface import contract
-from wsim.b_body import physiology as P
+from origo.w_world.world import World
+from origo.i_interface import contract
+from origo.b_body import physiology as P
 
 
 def one(rate=1.0):

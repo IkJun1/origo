@@ -1,4 +1,4 @@
-// wsim._core: 매 스텝 도는 일(ARCHITECTURE 4.3절). Jolt 객체는 이 모듈 밖으로 나가지 않는다.
+// origo._core: 매 스텝 도는 일(ARCHITECTURE 4.3절). Jolt 객체는 이 모듈 밖으로 나가지 않는다.
 #pragma once
 #include <Jolt/Jolt.h>
 #include <Jolt/RegisterTypes.h>

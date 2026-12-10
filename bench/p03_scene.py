@@ -1,9 +1,9 @@
 """P03 기준 장면(REQUIREMENTS P03): 개체 8명, 깨어 있는 물체 200(쥔 돌 8 포함), 잠든 물체 5,000, 흐르는 물 1곳(야영지 밖 샘 20 kg/s)."""
 import time
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world import terrain
-from wsim.i_interface import body_spec as bs, scripted
+from origo.w_world.world import World
+from origo.w_world import terrain
+from origo.i_interface import body_spec as bs, scripted
 
 AGENT_R = 3.0
 

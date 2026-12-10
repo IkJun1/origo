@@ -7,7 +7,7 @@
 - 나타난 자리: 그 청크 안, 상세 창 안, 산 사람 몸통에서 30 m 넘게. 질량은 바깥 계정에서 온다(장부 닫힘).
 - 저장 → 복원 → 같은 때 부르기가 비트 동일하다(쌓인 몫 포함)."""
 import numpy as np
-from wsim.w_world.world import World
+from origo.w_world.world import World
 
 MONTH = 365.25 * 86400 / 12 / 0.002
 

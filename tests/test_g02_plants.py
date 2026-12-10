@@ -9,9 +9,9 @@
 import time
 import numpy as np
 import pytest
-from wsim.w_world.world import World
-from wsim.g_ecology.plants import seed_points
-from wsim.m_matter import materials
+from origo.w_world.world import World
+from origo.g_ecology.plants import seed_points
+from origo.m_matter import materials
 
 HALF = materials.get('seed')['plant']['seed_half']
 A, B, C = (8.5, 0.5), (8.5, -4.5), (-3.5, 0.5)                              # 흙 칸(1 m) 가운데

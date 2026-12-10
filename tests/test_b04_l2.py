@@ -11,12 +11,12 @@
 - 감기(EXP11): 끈을 쥐어 이음매 위에 얹은 뒤 감기를 명령하면 묶음이 생긴다(감은 수 3).
 - 던지기(EXP07): 돌을 쥐어 어깨 앞 놓는 점에서 6 m/s로 토끼 쪽에 던지면 돌이 놓이고, 떨어진 자리가 겨냥 점 0.4 m 안이다."""
 import numpy as np
-from wsim.b_body import l2 as L2, contract_c as CC
-from wsim.b_body.bbody import BBody, act_from_rows
-from wsim.i_interface import contract
-from wsim.o_optics.scene import quat_mat
-from wsim.experiments.exp01 import step
-from wsim.experiments.common import lowest_point, launch_dir
+from origo.b_body import l2 as L2, contract_c as CC
+from origo.b_body.bbody import BBody, act_from_rows
+from origo.i_interface import contract
+from origo.o_optics.scene import quat_mat
+from origo.experiments.exp01 import step
+from origo.experiments.common import lowest_point, launch_dir
 
 
 def frame(w, k=0):
@@ -67,7 +67,7 @@ def test_bm4_execution_noise_scatter():
 
 
 def test_swing_knaps_core():
-    from wsim.experiments import exp01
+    from origo.experiments import exp01
     sc = exp01.build(); w = sc['world']; b = BBody(1, motor_noise=False); n0 = len(w.objects)
     hb, cb = w.objects[sc['ham']]['body'], w.objects[sc['core']]['body']; first = None
     for t in range(10):
@@ -87,7 +87,7 @@ def test_swing_knaps_core():
 
 
 def test_press_hollows_clay():
-    from wsim.experiments import exp05
+    from origo.experiments import exp05
     sc = exp05.build(); w, p = sc['world'], sc['puppet']; b = BBody(1, motor_noise=False)
     x, q, _ = p.hand_pose(1); step(sc, p.goto(1, [max(x[0], 0.15), x[1], exp05.TOP + 0.30], q=q, T=0.8))
     for _ in range(12):
@@ -102,8 +102,8 @@ def test_press_hollows_clay():
 
 
 def test_rub_makes_ember():
-    from wsim.experiments import exp03
-    from wsim.i_interface.puppet import qmul, axis_angle
+    from origo.experiments import exp03
+    from origo.i_interface.puppet import qmul, axis_angle
     sc = exp03.build(); w, p = sc['world'], sc['puppet']; rec = {}; b = BBody(1, motor_noise=False)
     step(sc, exp03.grip_end(sc, rec)); assert rec['gripped']
     x, q, _ = p.hand_pose(1); step(sc, p.goto(1, x + [0, 0, 0.12], q=q, T=0.6))
@@ -116,8 +116,8 @@ def test_rub_makes_ember():
 
 
 def test_wrap_binds():
-    from wsim.experiments import exp11, exp01
-    from wsim.i_interface.puppet import qmul, axis_angle
+    from origo.experiments import exp11, exp01
+    from origo.i_interface.puppet import qmul, axis_angle
     sc = exp11.build(); w, p = sc['world'], sc['puppet']; rec = {}; b = BBody(1, motor_noise=False)
     step(sc, exp01.route(p, (exp11.BENCH[0] - 0.22, exp11.HANDLE_AT[1] + 0.22, 0.0)))
     step(sc, exp01.pick(sc, rec, sc['cord'], h=1)); assert rec['picked']
@@ -134,7 +134,7 @@ def test_wrap_binds():
 
 
 def test_throw_lands_near_target():
-    from wsim.experiments import exp07, exp01
+    from origo.experiments import exp07, exp01
     sc = exp07.build(); w, p = sc['world'], sc['puppet']; rec = {}; b = BBody(1, motor_noise=False)
     for st in sc['stones']:                                          # EXP07 사냥처럼 못 쥔 돌은 건너뛴다(장면 준비)
         step(sc, exp01.pick(sc, rec, st, h=1))

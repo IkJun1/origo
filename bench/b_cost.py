@@ -40,9 +40,9 @@ def main():
 def spec_cost(spec, n=8, ticks=400):
     """B 4단계(ARCHITECTURE 15.6): 실제 BBody의 감각 변환 + 행동(L2 실행기 2개 + 발성 2개)의 개체 하나 제어 틱당 ms(BPF2: 0.3 밑)."""
     import sys, os; sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-    from wsim.b_body.bbody import BBody
-    from wsim.b_body import contract_c as CC
-    from wsim.i_interface import contract, body_spec as bs
+    from origo.b_body.bbody import BBody
+    from origo.b_body import contract_c as CC
+    from origo.i_interface import contract, body_spec as bs
     g = np.random.default_rng(0); S = np.zeros(n, contract.sense_dtype(spec)); S['version'] = contract.VERSION; S['body'][:, 6:8] = 1
     S['hand_q'][..., 0] = 1; S['hand_pos'] = [[0.3, 0.25, 0.0], [0.3, -0.25, 0.0]]; S['touch'][..., 0] = g.random((n, 96)) * (g.random((n, 96)) < 0.1)
     if spec == 'human': S['touch_fine'][..., 0] = g.random((n, 384)) * (g.random((n, 384)) < 0.1); res, eyes = bs.HUMAN['res'], 4

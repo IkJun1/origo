@@ -4,8 +4,8 @@
 ③ 렌더를 켜고 휘두르기·발성 도중 저장 → 15스텝 더 간 관측과, 스냅숏으로 복원한 뒤 같은 15스텝의 관측이 시각까지 비트 같다."""
 import time
 import numpy as np
-from wsim.b_body.env import Env
-from wsim.b_body import contract_c as CC
+from origo.b_body.env import Env
+from origo.b_body import contract_c as CC
 
 GAZE_I = sum(m for name, m in CC.PROPRIO[:[p[0] for p in CC.PROPRIO].index('gaze')])
 YAW_I = sum(m for name, m in CC.PROPRIO[:[p[0] for p in CC.PROPRIO].index('gaze_yaw')])

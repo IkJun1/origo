@@ -164,7 +164,7 @@ struct PyWorld {
 namespace swe { std::pair<int, double> step(double *, double *, double *, const double *, int, int, double, double, double, const bool[4], double); }
 
 PYBIND11_MODULE(_core, m) {
-	m.doc() = "wsim C++ core: Jolt 5.6 + contact impulse patch";
+	m.doc() = "origo C++ core: Jolt 5.6 + contact impulse patch";
 	m.attr("FINGERPRINT") = format_fingerprint();
 	// 지표수 한 갱신(water.cpp): h hu hv를 제자리에서 바꾼다(C 연속 float64, 쓰기 가능). (부분 스텝 수, 열린 경계로 나간 부피 m³)
 	m.def("swe_step", [](py::array_t<double, py::array::c_style> h, py::array_t<double, py::array::c_style> hu, py::array_t<double, py::array::c_style> hv, F64 z,

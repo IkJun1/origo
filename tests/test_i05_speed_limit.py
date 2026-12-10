@@ -5,9 +5,9 @@
   (처음 적은 20 kg은 상한 2.6 m/s가 맞게 섰지만, 달리기 시작할 때 무게 188 N + 가속이 쥐기 상한 300 N을 넘어 놓쳤다(K04). 쥐기 모델대로라 짐을 줄였다.)
 - 쪼그리면 0.3 m/s를 넘지 않는다. 저장 → 복원 뒤에도 같은 상한이다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world import terrain
-from wsim.i_interface.puppet import Puppet, run
+from origo.w_world.world import World
+from origo.w_world import terrain
+from origo.i_interface.puppet import Puppet, run
 
 
 def ramp_world(tan):

@@ -1,4 +1,0 @@
-{"meta": {"engine": "jolt", "version": "5.6.0+contact_impulses.patch"}, "rows": [
-  {"activate_first": false, "asleep_before": true, "v_read_back": 2, "moved_m": 0.39735},
-  {"activate_first": true, "asleep_before": true, "v_read_back": 2, "moved_m": 0.39735}
-]}

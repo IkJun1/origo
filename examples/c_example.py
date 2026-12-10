@@ -2,8 +2,8 @@
 돌리기: PYTHONPATH=src python examples/c_example.py [--render]"""
 import sys
 import numpy as np
-from wsim.b_body.env import Env
-from wsim.b_body import contract_c as CC
+from origo.b_body.env import Env
+from origo.b_body import contract_c as CC
 
 
 def main(render=False, ticks=100):

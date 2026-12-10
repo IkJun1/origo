@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 from conftest import run
-from wsim.i_interface import contract as C, scripted
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner
+from origo.i_interface import contract as C, scripted
+from origo.w_world.world import World
+from origo.w_world.runner import Runner
 
 SENSE_FIELDS = ('version', 'tick', 'frame_tick', 'torso_vel', 'posture', 'gaze', 'gaze_yaw', 'shoulder_q', 'elbow', 'wrist_q', 'hand_pos', 'hand_q', 'hand_vel', 'grip', 'saturated',
                 'grip_force', 'grip_torque', 'touch', 'audio', 'smell', 'smoke', 'oxygen', 'eaten', 'taste', 'air_temp', 'mouth_touch', 'water', 'body')

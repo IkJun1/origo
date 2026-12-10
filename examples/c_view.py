@@ -3,8 +3,8 @@
 화면에서 t 따라가기, c 개체 눈, 스페이스 정지, n·b 배속. 오른쪽 'C' 패널에 C가 env.show로 보낸 값이 보인다. Ctrl-C로 끝낸다."""
 import argparse
 import numpy as np
-from wsim.b_body.env import Env
-from wsim.b_body import contract_c as CC
+from origo.b_body.env import Env
+from origo.b_body import contract_c as CC
 
 
 def brain(obs, mem):

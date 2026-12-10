@@ -1,10 +1,10 @@
 """O01·O04·E: 렌더 프로세스는 물리가 쓴 자세를 그대로 그리고(단정밀도 비트 일치), 낡은 revision을 그리지 않고, 형상이 바뀐 뒤 영상도 바뀐다.
 개체 눈의 왼쪽(+y)에 둔 물체는 영상 왼쪽에 보인다(좌우 반전 없음, LESSONS_LEARNED 1절)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner
-from wsim.o_optics.bus import E_BAD, E_CHECKED, RENDERED, WRITTEN
-from wsim.m_matter.geometry import cut_convex
+from origo.w_world.world import World
+from origo.w_world.runner import Runner
+from origo.o_optics.bus import E_BAD, E_CHECKED, RENDERED, WRITTEN
+from origo.m_matter.geometry import cut_convex
 
 
 def red_mask(img):

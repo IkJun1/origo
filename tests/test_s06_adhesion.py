@@ -7,8 +7,8 @@
   마르면(물 6%) 세기 = min(항복 응력, 2 MPa) × 넓이, 구우면 10 MPa × 넓이(1%).
 - 이음이 있는 세계의 저장 → 복원 → 계속이 비트 동일하다. 장부 닫힘."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.s_solids.clay import poly_area
+from origo.w_world.world import World
+from origo.s_solids.clay import poly_area
 
 TOP = 0.04
 

@@ -7,11 +7,11 @@
 - 저장 → 복원 → 계속이 비트 동일하다: 개체가 쪼그려 있는 상세 구간, 빨리감기 구간.
 - 속도(P08 ≥ 4배)는 test_p08_speed가 본다."""
 import numpy as np
-from wsim.experiments import exp06
-from wsim.experiments.exp01 import step
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet, run
-from wsim.m_matter import materials
+from origo.experiments import exp06
+from origo.experiments.exp01 import step
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet, run
+from origo.m_matter import materials
 
 
 def test_exp06_sow_water_grow_harvest():
@@ -54,7 +54,7 @@ def test_exp06_walk_away_and_back():
     - 개체가 떠나 있는 동안 빨리감기로 보관 청크의 식물이 싹 트고 자란다(보관 청크 흙에서 물을 먹는다). 장부·보관 배열이 닫힌다.
     - 개체가 청크 (−1, 0)에 다시 들어와 밭으로 걸어오면 보관 격자가 그대로 되살아나고(흙 물 배열이 떠날 때와 빨리감기 뒤 값으로 이어짐),
       얼었던 줄기가 되살아나 여물고(씨앗 실제 물체), 쪼그려 씨앗 하나를 딴다."""
-    from wsim.i_interface.puppet import Puppet
+    from origo.i_interface.puppet import Puppet
     sc = exp06.build(); w = sc['world']; rec = {}
     step(sc, exp06.sow(sc, rec)); step(sc, exp06.water_seed(sc, rec))
     assert rec['seed_on_ground'] and rec['poured'] > 0.5

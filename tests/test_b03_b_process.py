@@ -7,13 +7,13 @@
 - 죽음(BP6): 두 개체 중 0번이 죽어 사체가 되면 러너가 멈추지 않고, 그 칸 관측의 살아 있음이 0, 다른 칸은 1이다. 그 뒤 100틱을 더 돈다."""
 import threading, time
 import numpy as np
-from wsim.b_body import contract_c as CC
-from wsim.b_body.bbody import BBody
-from wsim.b_body.env import Env
-from wsim.b_body.ring import CRing, OBS_SEQ, ACT_SEQ, STOP
-from wsim.i_interface import contract
-from wsim.o_optics.bus import RING
-from wsim.w_world.world import World
+from origo.b_body import contract_c as CC
+from origo.b_body.bbody import BBody
+from origo.b_body.env import Env
+from origo.b_body.ring import CRing, OBS_SEQ, ACT_SEQ, STOP
+from origo.i_interface import contract
+from origo.o_optics.bus import RING
+from origo.w_world.world import World
 
 OBS_FIELDS = ('version', 'tick', 'rejected', 'vision', 'hearing', 'touch', 'proprio', 'body', 'chem', 'air', 'mouth')
 ACT_FIELDS = ('version', 'tick', 'torso', 'hand_x', 'hand_q', 'hand_v', 'stiff', 'ff', 'grip', 'l2', 'l2_hand', 'l2_args', 'voice', 'gaze', 'posture', 'eat', 'gaze_yaw')
@@ -70,8 +70,8 @@ def test_c_example_walks_100_ticks_and_is_deterministic():
 
 
 def test_dead_agent_slot_reports_dead_and_runner_continues():
-    from wsim.w_world.runner import Runner
-    from wsim.b_body import physiology as P
+    from origo.w_world.runner import Runner
+    from origo.b_body import physiology as P
     w = World(seed=0, threads=2)
     for k in range(2): w.add_agent(3.0 * k, 0.0, 0.0)
     ring = CRing(2); stop = threading.Event(); seen = {}

@@ -7,10 +7,10 @@
 - 구운 그릇은 물 0.1 L를 60초 동안 95% 넘게 담는다(F01). 작은 불(가는 막대만)에서 덜 구운 그릇(s < 0.1)은 50% 넘게 샌다.
 - 굽는 중 저장 → 복원 → 계속 실행이 비트 동일하다."""
 import numpy as np
-from wsim.experiments import exp05
-from wsim.experiments.exp01 import step
-from wsim.s_solids.clay import poly_area
-from wsim.w_world.world import World
+from origo.experiments import exp05
+from origo.experiments.exp01 import step
+from origo.s_solids.clay import poly_area
+from origo.w_world.world import World
 
 
 def test_exp05_shape_dry_fire_and_hold_water():
@@ -30,7 +30,7 @@ def test_exp05_shape_dry_fire_and_hold_water():
     assert rec['ignite_s'] is not None and R[2, 2] > 0.95                   # 똑바로 선 채 구웠다
     assert rec['clay_water'] < 0.01 * water0 and w.ledger[w.air.account('vapor')] - vap0 >= 0.99 * water0
     assert rec['s'] >= 0.9 and rec['material'] == 'fired_clay', rec
-    from wsim.m_matter import materials
+    from origo.m_matter import materials
     assert np.allclose(w.fire.colors[o], materials.get('fired_clay')['color'], atol=0.02)
     assert exp05.hold_test(w, o) > 0.95
     w.ledger.check_closed(); w.water.check(); w.air.check()

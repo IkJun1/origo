@@ -7,7 +7,7 @@
 - 1_800_000을 정수로 나누지 못하는 배율(7)은 거부한다."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
+from origo.w_world.world import World
 
 MONTH = 365.25 * 86400 / 12 / 0.002
 

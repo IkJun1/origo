@@ -11,9 +11,9 @@
   꺼진 뒤 숯과 재가 남는다. 같은 동작을 젖은 막대·판으로 하면 붙지 않는다."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
-from wsim.t_thermal import heat as H
-from wsim.experiments.common import prism
+from origo.w_world.world import World
+from origo.t_thermal import heat as H
+from origo.experiments.common import prism
 
 DT = 0.1
 
@@ -84,7 +84,7 @@ def test_t03_friction_path():
     v = w.core.poses64(np.array([bb], np.uint32))[0][7:10]; dKE = KE0 - 0.5 * m * v @ v
     got = w.heat.friction_in - f0
     assert abs(got - dKE) <= 0.1 * dKE, (got, dKE)                          # B: 받은 일 = 운동 에너지 감소
-    from wsim.m_matter import materials
+    from origo.m_matter import materials
     m_ = materials.get('wood'); U = 0.0                                     # 내부 에너지 증가(두 물체의 판 칸) = 받은 일 − 대류·복사 손실
     for o, b in w.heat.bodies.items():
         h, _ = H.grid(np.array([b.L])); U += (m_['density'] * m_['c'] * h[0] * (b.T - 293.15)).sum() * b.A
@@ -161,7 +161,7 @@ def test_f04_smoke_downwind():
 
 @pytest.fixture(scope='module')
 def exp03_runs():
-    from wsim.experiments import exp03
+    from origo.experiments import exp03
     out = {}
     for wet in (False, True):
         sc = exp03.build(wet=wet); rec = {}; exp03.step(sc, exp03.script(sc, rec)); out[wet] = (sc, rec)
@@ -192,8 +192,8 @@ def test_exp03_wet_fuel_does_not_catch(exp03_runs):
 
 def test_i02_touch_and_air_senses():
     """계약(I02 확장): 손이 닿은 칸의 온도는 닿은 물체의 겉 온도, 공기 온도·산소는 공기 격자에서(모의 고정값이 아니다)."""
-    from wsim.i_interface import contract
-    from wsim.i_interface.puppet import Puppet
+    from origo.i_interface import contract
+    from origo.i_interface.puppet import Puppet
     w = small_world(); k = w.add_agent(0, 0, 0); p = Puppet(w, k)
     x, q, _ = p.hand_pose(1)
     o = w.add_object('granite', 'box', [0.03, 0.03, 0.03], x + [0, 0, -0.08 - 0.03 - 0.001], sleep_allowed=False); w.core.grip(k, 1)

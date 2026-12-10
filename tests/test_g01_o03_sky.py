@@ -4,9 +4,9 @@
 - pvlib 확인: 위도 37.5°의 남중 고도가 춘분·추분 90 − φ, 하지 90 − φ + 23.44°, 동지 90 − φ − 23.44°에 ±0.5°. 해가 지면 일사 0, 맑은 한여름 낮 일사 700~1,100 W/m².
 - 같은 시각에 같은 조도: 렌더 조명(Sky.light)과 식물이 받는 일사(Sky.sun)가 같은 값에서 나온다(렌더는 눈 순응 노출만 곱한다). 개체 눈 영상이 낮(12시)에 밤(0시)보다 3배 넘게 밝다."""
 import numpy as np
-from wsim.w_world.sky import Sky, LAT, ADAPT, E_MIN, NIGHT, LOCAL0
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner
+from origo.w_world.sky import Sky, LAT, ADAPT, E_MIN, NIGHT, LOCAL0
+from origo.w_world.world import World
+from origo.w_world.runner import Runner
 
 YEAR = np.arange(0, 365 * 86400, 3600.0)
 

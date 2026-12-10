@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 from conftest import run
-from wsim.w_world.clock import Clock
-from wsim.w_world.world import World
+from origo.w_world.clock import Clock
+from origo.w_world.world import World
 
 
 @pytest.mark.parametrize('bad', [-1, 1.5, float('nan'), True, '3'])

@@ -8,11 +8,11 @@
 - 저장 → 복원 → 계속 실행이 비트 동일(A)."""
 import numpy as np
 import pytest
-from wsim.f_fluids.water import SurfaceWater, G, RHO
-from wsim.m_matter.ledger import Ledger
-from wsim.m_matter import materials
-from wsim.w_world.world import World
-from wsim.w_world import terrain
+from origo.f_fluids.water import SurfaceWater, G, RHO
+from origo.m_matter.ledger import Ledger
+from origo.m_matter import materials
+from origo.w_world.world import World
+from origo.w_world import terrain
 
 
 def ledger():
@@ -123,7 +123,7 @@ def test_water_snapshot_restore_bit_identical():
 
 def test_water_is_visible_to_agent_eyes():
     """보이는 것: 개체 눈에 웅덩이 수면이 보이고(물 색), 물이 빠지면 사라진다(O01)."""
-    from wsim.w_world.runner import Runner
+    from origo.w_world.runner import Runner
     w = basin_world(-0.2, depth=1.0, R=6.0); w.add_agent(-6.5, 0.0, 0.0)          # 웅덩이 가장자리에서 +x(웅덩이 쪽)를 본다
     run(w, 0.5)
     r = Runner(w, render=True, sound=False, b_procs=False, fake=None)

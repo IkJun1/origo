@@ -6,8 +6,8 @@
 - 같은 시드 같은 순서 → 비트 같다."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
-from wsim.w_world.chunks import HALF
+from origo.w_world.world import World
+from origo.w_world.chunks import HALF
 
 
 def totals(w):
@@ -34,7 +34,7 @@ def test_round_trip_closed_and_hourly_while_aggregate():
 
 
 def test_refuses_with_plants_and_is_deterministic():
-    from wsim.g_ecology.plants import seed_points
+    from origo.g_ecology.plants import seed_points
     a, b = World(seed=2, threads=2), World(seed=2, threads=2)
     for w in (a, b): w.chunks.to_aggregate(w); w.fast_forward(48); w.chunks.to_detail(w)
     assert a.water.soil.S.tobytes() == b.water.soil.S.tobytes() and a.state_hash() == b.state_hash()

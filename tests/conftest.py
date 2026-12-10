@@ -8,7 +8,7 @@ sys.path[:0] = [os.path.join(ROOT, 'src'), os.path.join(ROOT, 'bench')]
 @pytest.fixture
 def small_world():
     """지형 + 개체 2명(오른손에 돌) + 돌·상자 몇 개. 빠른 시험용."""
-    from wsim.w_world.world import World
+    from origo.w_world.world import World
     w = World(seed=0, threads=4)
     rng = np.random.default_rng(1)
     for k in range(2):
@@ -26,7 +26,7 @@ def small_world():
 
 
 def run(w, n, t0=0.0):
-    from wsim.i_interface import scripted
+    from origo.i_interface import scripted
     for c in range(n):
         cmd = np.stack([scripted.command(k, t0 + c * 0.01)[0] for k in range(len(w.agents))])
         w.control_tick(cmd)

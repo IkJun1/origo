@@ -7,9 +7,9 @@
 - I02(A04): 별도 프로세스 B의 발성 파형이 계약으로 들어가 다른 개체의 청각 묶음에 도착하고, 두 번 돌리면 같다(결정론)."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet
-from wsim.a_acoustics import acoustics as A
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet
+from origo.a_acoustics import acoustics as A
 
 FS = A.FS
 
@@ -97,7 +97,7 @@ def test_a01_material_spectrum_and_impulse_level():
 
 
 def test_i02_voice_through_contract_deterministic():
-    from wsim.w_world.runner import Runner
+    from origo.w_world.runner import Runner
     outs = []
     for _ in range(2):
         w = World(seed=0, threads=2, air=dict(half=8.0, height=6.0)); w.add_agent(0, 0, 0); w.add_agent(2.0, 0, np.pi)

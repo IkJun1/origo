@@ -4,9 +4,9 @@
 - 60초 뒤 1 m 개체의 체온은 벽 뒤 개체보다 (받은 복사 에너지 차 / 몸 열용량)의 절반 넘게 높다.
 - 장부가 닫힌다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.experiments import exp05
-from wsim.b_body import physiology
+from origo.w_world.world import World
+from origo.experiments import exp05
+from origo.b_body import physiology
 
 FLAT0 = dict(t_mean=0.0, t_amp=0.0, t_day=0.0, t_noise=0.0, rain_scale=0.0)
 

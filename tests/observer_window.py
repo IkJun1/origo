@@ -5,7 +5,7 @@ sys.path[:0] = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 if __name__ == '__main__':
     out = sys.argv[1]
     from conftest import small_world
-    from wsim.w_world.runner import Runner
+    from origo.w_world.runner import Runner
     for name, script in (('observer_free.png', []), ('observer_char.png', [(5, 'c')])):
         w = small_world.__wrapped__()
         r = Runner(w, render=False, sound=False, b_procs=False, fake=None, observer=dict(mode='window', script=script, shot=(25, os.path.join(out, name))))

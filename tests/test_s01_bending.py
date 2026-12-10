@@ -4,8 +4,8 @@
 - D: 1 m 막대를 30 cm 높이에서 떨어뜨리면 1초 안에 땅에서 멈추고(속도 < 1 cm/s), 마디가 부러지지 않고, NaN이 없다.
 - 저장 → 복원 → 계속 실행이 비트 동일."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.m_matter import materials
+from origo.w_world.world import World
+from origo.m_matter import materials
 
 S, W, L, N = 0.9, 0.01, 1.0, 5
 WOOD = materials.get('wood')

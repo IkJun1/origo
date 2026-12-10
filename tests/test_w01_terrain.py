@@ -1,8 +1,8 @@
 """W01: 같은 시드 → 비트 동일한 지형. 충돌(Jolt)·시각(렌더 삼각형)·높이 질의가 같은 양자화 표본을 읽는다(E 등급)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world import terrain
-from wsim.w_world.runner import package
+from origo.w_world.world import World
+from origo.w_world import terrain
+from origo.w_world.runner import package
 
 
 def test_same_seed_same_terrain_and_seed_changes_it():

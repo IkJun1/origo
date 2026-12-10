@@ -7,10 +7,10 @@
 - W03: 묶음(상한 있는 구속)이 낀 저장 → 복원 → 계속 실행이 비트 동일."""
 import numpy as np
 import pytest
-from wsim.experiments import exp04
-from wsim.experiments.exp01 import TOP
-from wsim.w_world.world import World
-from wsim.m_matter import materials
+from origo.experiments import exp04
+from origo.experiments.exp01 import TOP
+from origo.w_world.world import World
+from origo.m_matter import materials
 
 FLOOR = TOP + exp04.SUP_H
 

@@ -16,12 +16,12 @@
 - 세계는 사양과 무관하다(BD3): 같은 시드·같은 행동이면 사람과 기본의 몸 안 신호·고유 감각 원값이 같다."""
 import numpy as np
 import pytest
-from wsim.b_body import contract_c as CC
-from wsim.b_body.bbody import SPECS
-from wsim.b_body.env import Env
-from wsim.a_acoustics.acoustics import Renderer, BLOCK
-from wsim.i_interface import contract, body_spec as bs
-from wsim.w_world.world import World
+from origo.b_body import contract_c as CC
+from origo.b_body.bbody import SPECS
+from origo.b_body.env import Env
+from origo.a_acoustics.acoustics import Renderer, BLOCK
+from origo.i_interface import contract, body_spec as bs
+from origo.w_world.world import World
 
 
 def test_human_contract():

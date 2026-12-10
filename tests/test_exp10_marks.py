@@ -7,10 +7,10 @@
 - 지속된다: 10초 뒤에도 그대로이고, 저장 → 복원 → 계속 실행이 비트 동일하며 흔적이 같다(M02 확장 '저장 → 복원').
 - 물성·힘에서 나온다: 같은 황토로 약하게 누르면(1 N, F_MIN 아래) 흔적이 없고, 세게 누를수록 진하다."""
 import numpy as np
-from wsim.experiments import exp10
-from wsim.experiments.exp01 import step
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner
+from origo.experiments import exp10
+from origo.experiments.exp01 import step
+from origo.w_world.world import World
+from origo.w_world.runner import Runner
 
 
 def run_script():

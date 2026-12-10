@@ -6,10 +6,10 @@
 - 소화 비용(식이 열 생성, 32 °C 고요한 공기라 떨지 않는다): 같은 에너지 E를 먹어도 8시간 뒤 저장(위 + 글리코겐 + 지방)에 든 몫은 안 먹은 개체 대비
   E × (1 − sda) ± 1 J(날고기 sda 0.20, 익은 고기 0.17). 나머지는 몸 열이 되어 한 시간 뒤 먹은 개체의 체온이 더 높다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.m_matter import materials
-from wsim.b_body import physiology as P
-from wsim.c_chem.food import HEAT_STABLE
+from origo.w_world.world import World
+from origo.m_matter import materials
+from origo.b_body import physiology as P
+from origo.c_chem.food import HEAT_STABLE
 
 
 def test_cooking_drives_out_water_kills_microbes_and_makes_no_energy():

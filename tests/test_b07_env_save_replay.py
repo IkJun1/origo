@@ -2,8 +2,8 @@
 - 두 개체가 40스텝(걷기·손·발성을 바꾸며) 움직이는 중 25스텝에 저장하고 15스텝 더 간 관측과, 복원한 뒤 같은 15스텝을 준 관측이 비트 같다(시각 제외).
 - 기록 파일(시드 + 행동 열)로 다시 돌린 관측이 처음 관측과 스텝마다 비트 같다(시각 제외)."""
 import numpy as np
-from wsim.b_body.env import Env
-from wsim.b_body import contract_c as CC
+from origo.b_body.env import Env
+from origo.b_body import contract_c as CC
 
 FIELDS = [f for f in CC.OBS.names if f != 'vision']
 

@@ -7,9 +7,9 @@
 - 세계 안: 1 m/s로 20초 걸으면 선 개체보다 60 kg × 1.9 J/kg/m × 걸은 거리 ±20% 더 쓴다. 의식을 잃으면 걷기 명령에도 몸통이 10 cm 넘게 움직이지 않고,
   깨면 다시 걷는다. 물을 7% 넘게 잃으면 4 m/s 명령에도 1.4 m/s(±10%)로 걷는다. 장부 닫힘, 저장 → 복원 → 계속이 비트 동일하다(생리 상태 포함)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface import contract
-from wsim.b_body import physiology as P
+from origo.w_world.world import World
+from origo.i_interface import contract
+from origo.b_body import physiology as P
 
 DAY = 86400.0
 

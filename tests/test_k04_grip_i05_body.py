@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 from conftest import run
-from wsim.w_world.world import World
-from wsim.i_interface import scripted, body_spec as bs
+from origo.w_world.world import World
+from origo.i_interface import scripted, body_spec as bs
 
 
 def one_agent():
@@ -77,8 +77,8 @@ def test_scripted_swing_keeps_grip(small_world):
 def test_m9_squat_reaches_ground_and_restores():
     """M9 쪼그리기(A69): 자세 명령으로 몸통이 0.75 m 내려가 손바닥이 땅의 돌(높이 4 cm)에 닿아 쥐고, 일어서면 몸통 캡슐이 처음 꼴로 돌아온다.
     쪼그린 동안 몸통 맨 아래가 땅 밑으로 가지 않는다. 쪼그린 채 저장 → 복원 → 계속이 비트 동일하다. 계약: 자세 2는 거부한다."""
-    from wsim.i_interface.puppet import Puppet, run
-    from wsim.i_interface import contract as C
+    from origo.i_interface.puppet import Puppet, run
+    from origo.i_interface import contract as C
     w = World(seed=0, threads=2); k = w.add_agent(0, 0, 0); p = Puppet(w, k)
     stone = w.add_object('granite', 'box', [0.03, 0.03, 0.02], [0.30, -0.22, 0.0205])
     for _ in range(50): w.control_tick(np.stack([p.apply()]))
@@ -107,7 +107,7 @@ def test_m9_squat_reaches_ground_and_restores():
 def test_torso_follows_terrain_on_slopes():
     """지형 추종(A77, I05 '지형에 구속된 몸통'): 굴곡 있는 청크 (3, −2)에서 10 m 걷는 동안 몸통 높이가 발밑 땅 + 0.9 m에서 1 cm 안이다.
     그 사이 땅 높이가 5 cm 넘게 바뀐다. 쪼그리면 그 땅 + 0.9 − 0.75 m다. 비탈 중간 저장 → 복원 → 계속이 비트 동일하다."""
-    from wsim.i_interface.puppet import Puppet, run
+    from origo.i_interface.puppet import Puppet, run
     w = World(seed=0, threads=2, detail_chunk=(3, -2)); ox, oy = w.origin
     k = w.add_agent(ox - 5.0, oy, 0.0); p = Puppet(w, k); errs, hs = [], []
     def rec():
@@ -127,7 +127,7 @@ def test_torso_follows_terrain_on_slopes():
 def arm_frames(w, k=0):
     """몸통 기준 (위팔 L·R 회전행렬, 팔꿈치 L·R 위치, 어깨·손목 L·R 위치). 캡슐 축은 몸체 z."""
     a = w.agents[k]; X = w.core.poses64(np.array([a['torso'], *a['upper'], *a['fore']], np.uint32))
-    from wsim.o_optics.scene import quat_mat
+    from origo.o_optics.scene import quat_mat
     R = quat_mat(X[:, 3:7]); c = X[0, :3]; Rt = R[0]
     up = [Rt.T @ R[1 + h] for h in range(2)]
     p = lambda i, s: Rt.T @ (X[i, :3] + R[i][:, 2] * s - c)
@@ -164,7 +164,7 @@ def test_arm_twist_settles_and_elbow_hangs():
         if np.degrees(np.arccos(np.clip(e @ n, -1, 1))) > 45: bad.append((i, round(float(np.degrees(np.arccos(np.clip(e @ n, -1, 1)))))))
     assert not bad, bad
     hx = w.core.poses64(np.array([w.agents[0]['hand'][1]], np.uint32))[0, :3]
-    from wsim.o_optics.scene import quat_mat
+    from origo.o_optics.scene import quat_mat
     T = w.core.poses64(np.array([w.agents[0]['torso']], np.uint32))[0]
     assert np.linalg.norm(quat_mat(T[None, 3:7])[0].T @ (hx - T[:3]) - carry) < 0.03
 
@@ -177,7 +177,7 @@ def test_arm_tone_holds_without_command():
     - 강성 0 명령에서 손을 옆으로 10 N 0.3초 밀면 근긴장이 버텨 3 cm 안이고, 늘어짐(limp)이면 근긴장이 없어 3 cm 넘게 밀린다.
       강성 0에 앞먹임 힘 10 N을 명령하면 근긴장이 비켜 3 cm 넘게 움직인다(7.1절 '강성 0이면 앞먹임 힘만', 고치기 전에 적었다).
       (처음에는 늘어짐을 같은 걷기로 적었는데 늘어지면 몸통도 영 명령이라 걷지 않아 시험이 되지 않았다. 고친 코드를 돌려 보고 알아 밀기로 바꿨다)"""
-    from wsim.o_optics.scene import quat_mat
+    from origo.o_optics.scene import quat_mat
     def hand_t(w):
         X = w.core.poses64(np.array([w.agents[0]['torso'], w.agents[0]['hand'][1]], np.uint32)); R = quat_mat(X[:, 3:7])
         return R[0].T @ (X[1, :3] - X[0, :3]), R[0].T @ R[1]
@@ -192,7 +192,7 @@ def test_arm_tone_holds_without_command():
     cmd[0, 3:9] = 0; cmd[0, 23:25] = 0
     hand, rot, elbow = run_moves(w, cmd)
     assert hand < 3.0 and rot < 10.0 and elbow < 5.0, (hand, rot, elbow)
-    from wsim.i_interface.puppet import Puppet
+    from origo.i_interface.puppet import Puppet
     w = one_agent(); w.core.set_vmax(0, bs.WALK); cmd = Puppet(w, 0).apply()[None]
     for _ in range(20): w.control_tick(cmd)
     hand, rot, elbow = run_moves(w, cmd)

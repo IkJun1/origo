@@ -7,11 +7,11 @@
 - 익는 냄새(익음 시험 `test_m04_food`), 맛(먹기 시험 `test_m04_eating`)은 그 파일에 있다.
 - 모든 경우 장부가 닫힌다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface import contract
-from wsim.c_chem import odor
-from wsim.b_body import physiology
-from wsim.m_matter import materials
+from origo.w_world.world import World
+from origo.i_interface import contract
+from origo.c_chem import odor
+from origo.b_body import physiology
+from origo.m_matter import materials
 from test_g02_plants import sow, settle, A
 
 FLAT20 = dict(t_mean=20.0, t_amp=0.0, t_day=0.0, t_noise=0.0, rain_scale=0.0)

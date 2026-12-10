@@ -4,8 +4,8 @@ import time
 import numpy as np
 import pytest
 from conftest import run
-from wsim.m_matter.geometry import mesh_mass_props, box_props, cut_convex
-from wsim.m_matter import materials
+from origo.m_matter.geometry import mesh_mass_props, box_props, cut_convex
+from origo.m_matter import materials
 
 
 def jolt_vs_exact(w, obj):
@@ -14,7 +14,7 @@ def jolt_vs_exact(w, obj):
 
 
 def test_mesh_mass_props_box_exact():
-    from wsim.w_world.world import box_mesh
+    from origo.w_world.world import box_mesh
     V, F = box_mesh([0.1, 0.2, 0.3]); m, com, I = mesh_mass_props(V, F, 2650.0); m2, _, I2 = box_props([0.1, 0.2, 0.3], 2650.0)
     assert abs(m - m2) <= 1e-12 * m2 and np.allclose(I, I2, rtol=1e-12, atol=1e-12 * np.abs(I2).max()) and np.allclose(com, 0, atol=1e-15)
 

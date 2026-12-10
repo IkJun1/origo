@@ -1,8 +1,8 @@
 """W02·W04: 상세 ↔ 집계 전환은 장부 이체로만, 전후 질량 A 등급. 잠든 물체만 얼리고 같은 revision·자세로 되살린다. 순간이동 없음."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world.regions import Regions
-from wsim.w_world import terrain
+from origo.w_world.world import World
+from origo.w_world.regions import Regions
+from origo.w_world import terrain
 
 
 def test_freeze_thaw_bodies_and_ledger():

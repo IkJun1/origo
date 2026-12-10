@@ -3,7 +3,7 @@
   1분 뒤와 10분 뒤 자세 차이가 1 mm 안이다(기어가지 않는다). NaN 0, 장부·흙·물·공기·청크 배열이 닫힌다(1e-9).
 - (물길은 test_f01_spring_flows_out_with_closed_ledger의 5분, 연소는 EXP03·EXP05의 다 탈 때까지가 맡는다.)"""
 import numpy as np
-from wsim.w_world.world import World
+from origo.w_world.world import World
 
 
 def test_ten_minutes_stack_and_pile():

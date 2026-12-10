@@ -7,14 +7,14 @@
 - 큰 면의 가운데: 20 × 20 cm 면을 가진 고기 판(4 cm 두께)의 면 가운데를 입에 대면 11초 안에 한 입 문다(가장 가까운 꼭짓점은 14 cm 밖: 예전 꼭짓점 판정으로는 못 물었다).
   (처음 적은 13초는 계산 착오였다: 첫 입이 0초, 다음 입이 12초라 13초면 두 입이다. 한 입 기준은 그대로 두고 시간을 11초로 고쳤다.)"""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet
-from wsim.i_interface import body_spec as bs
-from wsim.i_interface import contract
-from wsim.experiments.exp01 import step
-from wsim.experiments.exp06 import body_point
-from wsim.c_chem.eating import account
-from wsim.f_fluids.wading import MOUTH
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet
+from origo.i_interface import body_spec as bs
+from origo.i_interface import contract
+from origo.experiments.exp01 import step
+from origo.experiments.exp06 import body_point
+from origo.c_chem.eating import account
+from origo.f_fluids.wading import MOUTH
 
 
 def hold_at_mouth(w, p, k, mat, half, ahead=-0.005, h=1):
@@ -49,7 +49,7 @@ def test_lips_feel_stone_and_cannot_bite_it():
     E, M = run_eat(w, p, k, 3.0)
     assert E == [] and w.ledger[('object', o)] == m0 and M and all(0 < m[2] < 1e-4 for m in M), (E, M)
     _, q, _ = p.hand_pose(1); x, _, _ = p.hand_pose(1); c, qt = p.torso()
-    from wsim.o_optics.scene import quat_mat
+    from origo.o_optics.scene import quat_mat
     step(dict(world=w, puppet=p, k=k), p.goto(1, x + quat_mat(np.asarray(qt)[None])[0] @ [0.05, 0, 0], q=q, T=0.5)); step(dict(world=w, puppet=p, k=k), p.wait(0.3))
     S = senses(w); assert S['mouth_touch'][0][0] == 0 and abs(S['mouth_touch'][0][1] - S['air_temp'][0]) < 1e-6 and S['mouth_touch'][0][2] == 0, S['mouth_touch']
     w.ledger.check_closed()
@@ -69,7 +69,7 @@ def test_chew_hide_no_nutrition():
 def test_bite_middle_of_big_face():
     w = World(seed=0, threads=2); k = w.add_agent(0.0, 0.0, 0.0); p = Puppet(w, k)
     o = hold_at_mouth(w, p, k, 'flesh', [0.02, 0.1, 0.1])
-    from wsim.o_optics.scene import quat_mat
+    from origo.o_optics.scene import quat_mat
     V = w.mesh_world(o)[0]; c, qt = p.torso(); mouth = c + quat_mat(np.asarray(qt)[None])[0] @ MOUTH
     assert np.linalg.norm(V - mouth, axis=1).min() > 0.10
     E, _ = run_eat(w, p, k, 11.0)

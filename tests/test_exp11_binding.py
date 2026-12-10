@@ -12,10 +12,10 @@
   (고치기 전: 끈(긴 축 관성 3e-9)이 Jolt 각속도 상한 47 rad/s로 돌았고, EXP11 자르기 끝에 놓친 도구가 14 m/s로 튀어 73 m 날아갔다)."""
 import numpy as np
 import pytest
-from wsim.experiments import exp11, exp01
-from wsim.experiments.exp01 import step
-from wsim.w_world.world import World
-from wsim.m_matter import materials
+from origo.experiments import exp11, exp01
+from origo.experiments.exp01 import step
+from origo.w_world.world import World
+from origo.m_matter import materials
 
 
 def lashed(**kw):

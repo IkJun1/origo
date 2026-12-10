@@ -5,8 +5,8 @@
 - 무딘 상자(넓은 바닥)로 같은 힘을 주면 압력이 1 MPa에 못 미쳐 파이지 않는다.
 - 판 뒤 저장 → 복원 → 계속이 비트 동일하다(고친 높이와 높이 범위가 몸체 표에 있다)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world import terrain
+from origo.w_world.world import World
+from origo.w_world import terrain
 
 
 def drag(tool='wedge', seconds=20.0, F=200.0):

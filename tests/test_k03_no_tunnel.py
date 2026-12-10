@@ -9,9 +9,9 @@ K03 끼임 가라앉음(A81, 2026-11-23). 기준은 돌리기 전에 적었다(D
 - 1.5 cm 돌(9 g)이 2 kg·9.5 kg 판 밑에 끼어 빠져나가지 못해도 정지 관통 ≤ 1 mm."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
-from wsim.g_ecology.plants import seed_points
-from wsim.experiments.common import box_bowl
+from origo.w_world.world import World
+from origo.g_ecology.plants import seed_points
+from origo.experiments.common import box_bowl
 
 
 def squeeze(F, kind='bowl', floor=False):

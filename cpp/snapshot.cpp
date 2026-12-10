@@ -5,7 +5,7 @@
 
 static const uint32 FORMAT = 14;   // 13: 촉각 온도·마찰 자리·걷는 힘(A130), 14: 몸체 번호 매기기(A135)
 std::string format_fingerprint() {
-	return "wsim-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
+	return "origo-core f" + std::to_string(FORMAT) + " jolt " + std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." + std::to_string(JPH_VERSION_PATCH) +
 		"+contact_impulses built " __DATE__ " " __TIME__;
 }
 

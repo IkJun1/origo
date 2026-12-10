@@ -1,6 +1,0 @@
-# Observed in 2026-11-08 continuation execution container, Python 3.13.5
-numpy==2.3.5
-scipy==1.17.0
-Pillow==12.3.0
-pytest==9.0.2
-trimesh==4.11.1

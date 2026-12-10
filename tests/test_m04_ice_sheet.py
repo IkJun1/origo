@@ -8,12 +8,12 @@
   몸통이 못 바닥 + 0.9 m로 내려간다.
 - 저장 → 복원 → 계속이 비트 동일하다(판·깨진 칸 포함)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world import terrain
-from wsim.experiments.common import box_bowl
-from wsim.i_interface.puppet import Puppet, run as prun
-from wsim.f_fluids.ice import A_GOLD
-from wsim.t_thermal.phase import L_F, K_ICE
+from origo.w_world.world import World
+from origo.w_world import terrain
+from origo.experiments.common import box_bowl
+from origo.i_interface.puppet import Puppet, run as prun
+from origo.f_fluids.ice import A_GOLD
+from origo.t_thermal.phase import L_F, K_ICE
 from test_f01_f02_water import run
 
 BED, LEVEL, R = -0.5, -0.2, 3.0
@@ -43,7 +43,7 @@ def closed(w):
 
 
 def test_bowl_water_freezes_and_ice_does_not_leak():
-    from wsim.t_thermal.heat import H_CONV, SIGMA
+    from origo.t_thermal.heat import H_CONV, SIGMA
     a = 0.28
     w = World(seed=0, threads=2); parts, cav = box_bowl(a, 0.14, 0.01)
     o = w.add_object('wood', 'compound', parts, [0, 0, 0.01], sleep_allowed=False); w.water.containers.add(o, cav, [(np.array([0, 0, 0.01]), 4e-4)])

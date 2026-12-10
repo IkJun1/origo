@@ -8,9 +8,9 @@
 - 다친 표범(damage ≥ HURT_LEAVE)은 사냥을 그만두고 떠난다(1초 안에 mode 'leave').
 - 사냥 중 저장 → 복원 → 계속이 비트 동일하다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface import contract
-from wsim.g_ecology import predators as PR
+from origo.w_world.world import World
+from origo.i_interface import contract
+from origo.g_ecology import predators as PR
 
 CT = 5
 

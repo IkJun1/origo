@@ -4,11 +4,11 @@
 ①b 오른손을 공중에서 몸 앞 x 0.22 ↔ 0.52 m로 0.6 s씩 10번 오가면 몸통 방향 변화 ≤ 0.2°, 위치 변화 ≤ 5 mm
    (고치기 전: ①은 0.22°로 통과, ①b는 9번에 1.1°로 실패. 몸통 흐름은 정적인 짐보다 팔 휘두르기에서 쌓였다)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet
-from wsim.i_interface import body_spec as bs
-from wsim.o_optics.scene import quat_mat
-from wsim.experiments.exp01 import step
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet
+from origo.i_interface import body_spec as bs
+from origo.o_optics.scene import quat_mat
+from origo.experiments.exp01 import step
 
 
 def drift(p, c0, q0):

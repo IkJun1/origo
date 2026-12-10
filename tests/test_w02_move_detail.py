@@ -6,7 +6,7 @@
 - 개체가 있거나 깨어 있는 물체가 있으면 옮기지 않는다."""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
+from origo.w_world.world import World
 
 
 def settle(w):

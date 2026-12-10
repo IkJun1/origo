@@ -4,9 +4,9 @@ import os, shutil, subprocess, sys, time
 import numpy as np
 import pytest
 from conftest import run, ROOT
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner
-from wsim.i_interface.observer import POKE_N_S
+from origo.w_world.world import World
+from origo.w_world.runner import Runner
+from origo.i_interface.observer import POKE_N_S
 
 
 def test_observer_pause_speed_poke_save():
@@ -56,18 +56,18 @@ def test_observer_window_character_view():
 
 def test_observer_runs_experiment_scene():
     """실험 장면(EXP09)을 관찰자(화면 밖)로 실시간 진행한다: 스크립트 제어기가 Runner의 driver로 B 명령을 낸다."""
-    r = subprocess.run([sys.executable, os.path.join(ROOT, 'bench', 'exp_view.py'), '09', '--offscreen', '--sim', '1.0', '--speed', '2'], capture_output=True, text=True, timeout=600)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'exp_view.py'), '09', '--offscreen', '--sim', '1.0', '--speed', '2'], capture_output=True, text=True, timeout=600)
     assert r.stdout.strip().splitlines()[-1].startswith('ok'), r.stdout[-1000:] + r.stderr[-2000:]
 
 
 def test_observer_browser_stream():
     """브라우저 보기(--web): 관찰자가 화면 밖으로 그린 프레임이 /stream에 JPEG로 나오고, /key 입력이 자유 시점을 옮긴다."""
     import socket, urllib.request
-    from wsim.i_interface.observer import fly, fly_quat
+    from origo.i_interface.observer import fly, fly_quat
     assert np.allclose(fly_quat(0.0, 0.35), [np.cos(0.175), 0, np.sin(0.175), 0])          # 처음 창 없는 카메라와 같은 자세
     s = fly([0, 0, 1, 0, 0], 'w'); assert np.allclose(s[:3], [0.25, 0, 1])
     with socket.socket() as so: so.bind(('127.0.0.1', 0)); port = so.getsockname()[1]
-    p = subprocess.Popen([sys.executable, os.path.join(ROOT, 'bench', 'exp_view.py'), '09', '--web', str(port), '--sim', '6.0'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'exp_view.py'), '09', '--web', str(port), '--sim', '6.0'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for _ in range(600):
             try: urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=1).read(); break

@@ -9,8 +9,8 @@
 - 아픈 동안 저장 → 복원 → 계속이 비트 동일하다. 장부가 닫힌다.
 - 먹기 경로: 썩은 고기를 물면 먹은 독성이 위의 독성(gut_tox)에 그대로 들어간다(`test_m04_eating`)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.b_body import physiology as P
+from origo.w_world.world import World
+from origo.b_body import physiology as P
 from test_b01_physiology import stores, DAY
 
 PAIN = 5

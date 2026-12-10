@@ -1,4 +1,4 @@
-# 엔진 실측 (README 2단계 결과)
+# 엔진 실측 (WORKING.md 2단계 결과)
 
 > **지위: 측정 완료(2026-11-13). 엔진은 사용자가 정했다(10절: Jolt + SAPIEN 렌더러). 결정 뒤 확인 K1·K2를 마쳤다(3.9절). 7절 2~6항은 2026-11-20에 위임 결정으로 정했다(10.1절).**
 > 측정 코드는 저장소 루트 `stage2/`(버리는 코드)에, 원자료는 `stage2/results/<후보>/<장면>.json`에 있다. 엔진 채택은 사용자가 정한다.
@@ -142,13 +142,13 @@
 | `ws-s2-mujoco` | Python 3.12, mujoco 4.0.1, numpy 2.5.4, manifold3d 3.5.5, trimesh 5.2.1, scipy 1.18.1 | MuJoCo 장면 |
 | `ws-s2-sapien` | Python 3.12, sapien 3.0.3(**PhysX 5.3.1**, `physx.version()` = `105.1-physx-5.3.1.patch0`), numpy 2.5.4, manifold3d 3.5.5, trimesh 5.2.1, scipy 1.18.1 | PhysX 장면 |
 | `ws-s2-parts` | Python 3.12, landlab 2.11.0, manifold3d 3.5.5, trimesh 5.2.1, coacd 1.0.14, vhacdx 0.1.1, pvlib 0.16.1, scipy 1.18.1, rtree 1.4.1 | 강체 밖 부품 |
-| `ws-s2-jolt` | Python 3.12, cmake 4.4.5, ninja 1.13.2, numpy 2.5.4, pybind11 2.13.6. 컴파일러는 시스템 g++ 13.3.0. **Jolt v5.6.0**(커밋 `e77f175595e6`, MIT) + 접촉 충격량을 읽는 패치(`stage2/jolt/patches/contact_impulses.patch`, 3개 파일 52줄). Release, 단정밀도, `CROSS_PLATFORM_DETERMINISTIC` 끔 | Jolt 장면(C++), Python 바인딩 |
+| `ws-s2-jolt` | Python 3.12, cmake 4.4.5, ninja 1.13.2, numpy 2.5.4, pybind11 2.13.6. 컴파일러는 시스템 g++ 13.3.0. **Jolt v5.6.0**(커밋 `e77f175595e6`, MIT) + 접촉 충격량을 읽는 패치(`cpp/patches/contact_impulses.patch`, 3개 파일 52줄). Release, 단정밀도, `CROSS_PLATFORM_DETERMINISTIC` 끔 | Jolt 장면(C++), Python 바인딩 |
 
 Jolt 빌드(소스는 저장소 밖 임시 폴더에 받았다):
 
 ```bash
 git clone --depth 1 --branch v5.6.0 https://github.com/jrouwe/JoltPhysics.git <jolt_src>
-cd <jolt_src> && git apply <repo>/stage2/jolt/patches/contact_impulses.patch
+cd <jolt_src> && git apply <repo>/cpp/patches/contact_impulses.patch
 ~/micromamba/envs/ws-s2-jolt/bin/cmake -S <repo>/stage2/jolt -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release -DJOLT_DIR=<jolt_src>
 ~/micromamba/envs/ws-s2-jolt/bin/cmake --build <build> -j 18
 ```
@@ -587,7 +587,7 @@ dt는 ms. '1T'는 1스레드. 표의 수치는 판정에 쓴 최악값이다.
    - **추천: (가) 발췌를 채택하고 고친다.** 진폭이 충격량의 함수가 되도록 첫 충돌 정규화를 바꾸고(몇 줄로 추정), 크기 등급 분기와 모드 짝을 바로잡는다. 고친 것은 우리 코드가 된다.
    - **(나) Clatter(Hippocratic License 3.0, 정책 밖)를 검토한다.**
    - **(다) A01의 판정을 '재료가 다르면 스펙트럼이 다르다'로 좁힌다.** 요구 변경이다.
-4. **핵심이 아닌 난제(README 작업 원칙 7)**
+4. **핵심이 아닌 난제(WORKING.md 작업 원칙 7)**
    - **(가) 3 mm~2 cm 조각 더미(질문 3).**
      - 잠들기를 끄면 세 엔진 모두 멈추지 못했다(MuJoCo는 dt 1 ms 예외).
      - 잠들기를 켜면 Jolt(dt ≤ 10 ms)와 MuJoCo(dt ≤ 2 ms)가 멈춘다. PhysX는 어떤 설정에서도 멈추지 않았다.
@@ -611,7 +611,7 @@ dt는 ms. '1T'는 1스레드. 표의 수치는 판정에 쓴 최악값이다.
 
 ## 8. 다른 문서에 대한 변경 제안
 
-반영함(2026-11-20, README 3단계): ENGINE_SURVEY 3.1·3.2·3.3·3.9.9·4·5·6·10·13절, LESSONS_LEARNED 3절, MANIPULATION_LEVELS 4절. REQUIREMENTS 7절은 이미 반영돼 있었다.
+반영함(2026-11-20, WORKING.md 3단계): ENGINE_SURVEY 3.1·3.2·3.3·3.9.9·4·5·6·10·13절, LESSONS_LEARNED 3절, MANIPULATION_LEVELS 4절. REQUIREMENTS 7절은 이미 반영돼 있었다.
 
 ## 9. 재지 못한 것
 
@@ -648,7 +648,7 @@ dt는 ms. '1T'는 1스레드. 표의 수치는 판정에 쓴 최악값이다.
 
 ### 10.1 위임 결정 (Claude, 2026-11-20)
 
-7절 2~6항을 README '큰 그림과 결정 위임'(연구 시작이 먼저, 숫자 목표는 지키고 모델을 낮춘다)에 따라 정했다.
+7절 2~6항을 WORKING.md '큰 그림과 결정 위임'(연구 시작이 먼저, 숫자 목표는 지키고 모델을 낮춘다)에 따라 정했다.
 
 | 7절 | 항목 | 결정 | 이유·잃는 것 |
 |---|---|---|---|

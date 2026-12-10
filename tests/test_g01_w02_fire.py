@@ -4,8 +4,8 @@
   불은 지나가는 앞머리라 끝에 타는 청크가 없다. 탄 청크의 식생이 줄고(그 시간 80%), 질소는 흙으로 돌아간다(장부 닫힘).
 - 불 중간 저장 → 복원 → 빨리감기가 비트 동일하다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world.sky import Sky
+from origo.w_world.world import World
+from origo.w_world.sky import Sky
 
 
 def test_lightning_needs_convection():

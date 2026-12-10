@@ -4,11 +4,11 @@
   (전에는 몸체 하나에 온도 하나라 손이 멀리 있는 마찰 자리 온도를 느껴 화상을 입었다: EXP01 톱질에서 조각 날이 데워지자 손 힘 상한이 0이 됐다)
 - 자리가 손바닥 가운데 바로 밑 윗면이면: 0.5초 안에 손 칸 하나의 촉각 온도가 400 K 이상(자리 온도를 느낀다)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet
-from wsim.i_interface import body_spec as bs
-from wsim.experiments.exp01 import step
-from wsim.o_optics.scene import quat_mat
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet
+from origo.i_interface import body_spec as bs
+from origo.experiments.exp01 import step
+from origo.o_optics.scene import quat_mat
 
 HALF = np.array([0.06, 0.02, 0.01])
 

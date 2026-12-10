@@ -1,5 +1,0 @@
-System A v0.65 — two independently running agents share one finite rigid object
-
-One CPU reference world contains two physically oriented actor bodies and a single occupied-voxel object. Both actor grippers raycast their own forward direction and attach to the same actual solid through distinct local anchor pairs. Two external sensory-only subprocess agents issue independent body-relative force commands; the second actor faces the opposite direction and compensates for it with a reversed local motor, causing both to carry the shared tool in world +Y. Neither agent receives the object name or global coordinates, and neither can teleport the shared object.
-
-The entire three-body state and both physical constraints are committed as one atomic candidate each step. The reference audit compares the total linear momentum change with precisely the applied external motor impulse. The test checks two independent tactile load scalars, two persistent links, actual shared-object displacement and snapshot/replay identity. The effect is joint physical manipulation, NOT collective cognition, cooperation learning, multiagent planning or detailed human hands.

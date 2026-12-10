@@ -7,8 +7,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path[:0] = [os.path.join(ROOT, 'src'), HERE]
 import p03_scene
-from wsim.w_world.runner import Runner
-from wsim.o_optics.bus import E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_GPU, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, OBS_GPU, OBS_FRAMES
+from origo.w_world.runner import Runner
+from origo.o_optics.bus import E_BAD, E_CHECKED, TILE_REBUILDS, RENDER_GPU, RENDER_US, RENDER_FRAMES, RENDER_MAX_US, OBS_GPU, OBS_FRAMES
 
 TARGET = 4.0
 BUDGET = dict(jolt=300, contact_read=34, step_hook=60, ctl=40, shape_events=50, water=28, heat_fire=40, air=75, sound=30, frame=13)
@@ -16,7 +16,7 @@ BUDGET = dict(jolt=300, contact_read=34, step_hook=60, ctl=40, shape_events=50, 
 
 def stormer(w, sleepers, n_tiles, rng, base):
     """깨우기 폭풍: 2초마다 서로 다른 16 m 타일 n개에서 잠든 물체 하나씩을 살짝 친다(12절 7·9.1절 8)."""
-    from wsim.o_optics.scene import TILE
+    from origo.o_optics.scene import TILE
     bodies = [w.objects[o]['body'] for o in sleepers]
     X = w.core.poses64(np.array(bodies, np.uint32)); tiles = {}
     for b, x in zip(bodies, X): tiles.setdefault((int(np.floor(x[0] / TILE)), int(np.floor(x[1] / TILE))), []).append(b)
@@ -66,7 +66,7 @@ def once(a):
 
 
 def p03_scene_fake():
-    from wsim.w_world.runner import FAKE
+    from origo.w_world.runner import FAKE
     return FAKE
 
 

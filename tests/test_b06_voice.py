@@ -5,10 +5,10 @@
 - 같은 매개변수 열이면 비트 같은 파형. 크기 0이면 0. 범위 밖(f0 1,000 Hz, 크기 > 0)은 거부하고 조용하다(BI3).
 - 세계 안: 2 m 떨어진 개체가 합성한 모음을 내면 다른 개체의 귀에 그 음높이(120 Hz ±3%)가 들린다."""
 import numpy as np
-from wsim.b_body.voice import Voice, FS
-from wsim.b_body.bbody import BBody
-from wsim.b_body import contract_c as CC
-from wsim.i_interface import contract
+from origo.b_body.voice import Voice, FS
+from origo.b_body.bbody import BBody
+from origo.b_body import contract_c as CC
+from origo.i_interface import contract
 
 VOWEL = [120.0, 70.0, 1.0, 700.0, 1200.0, 2600.0, 4000.0]
 
@@ -54,8 +54,8 @@ def test_deterministic_silent_and_rejects_out_of_range():
 
 
 def test_voice_heard_by_other_agent():
-    from wsim.w_world.world import World
-    from wsim.i_interface.puppet import Puppet
+    from origo.w_world.world import World
+    from origo.i_interface.puppet import Puppet
     w = World(seed=0, threads=2, air=dict(half=8.0, height=6.0)); w.add_agent(0, 0, 0); w.add_agent(2.0, 0, np.pi)
     pa, pb = Puppet(w, 0), Puppet(w, 1); x = run(VOWEL, 60)[0]; ears = []
     for i in range(80):

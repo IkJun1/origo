@@ -8,7 +8,7 @@ output/
 *.egg-info/
 verification_results/
 build/
-src/wsim/_core*.so
+src/origo/_core*.so
 bench/history.jsonl
 bench/out/
 .wsenv/

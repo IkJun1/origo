@@ -4,9 +4,9 @@
 - 창 (3, −2)에서 세계를 만들면: 개체 몸통이 그 땅 높이 + 0.9 m에 서고, 떨어뜨린 돌이 땅 위에 멈추며(관통 ≤ 1 mm),
   흙·물 격자와 집계 청크의 상세 칸이 그 창에 있다. 빨리감기·저장 → 복원이 비트 동일하다. 땅 밑 지킴이 그 창 좌표로 돈다."""
 import numpy as np
-from wsim.w_world import terrain
-from wsim.w_world.world import World
-from wsim.w_world.chunks import HALF
+from origo.w_world import terrain
+from origo.w_world.world import World
+from origo.w_world.chunks import HALF
 
 
 def test_origin_unchanged_and_borders_match():

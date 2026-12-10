@@ -6,9 +6,9 @@
 - 그림: 눈 덮인 칸의 삼각형이 둘레 지형 표본 + 눈 두께(물 환산 / 250 kg/m³) + 1 mm(땅과 겹쳐 깜박이지 않게) 높이에 있다(1e-4 m 안, float32).
 - 한 해(개체 없는 빨리감기, 틱 0 = 4월 1일): 1~2월 어느 날 청크 절반 넘게 눈(물 환산 1 mm 넘게)이 덮이고, 7월에는 눈이 없다. 장부 닫힘."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.f_fluids.soil import DDF, T_F
-from wsim.w_world.clock import PERIODS, DT
+from origo.w_world.world import World
+from origo.f_fluids.soil import DDF, T_F
+from origo.w_world.clock import PERIODS, DT
 
 HOUR = PERIODS['aggregate'] * DT
 

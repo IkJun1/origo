@@ -4,8 +4,8 @@
 - 곁 창에서 놓은 돌이 그 땅 위에 멈춘다(관통 ≤ 1 mm + 쌍선형 근사 2 mm). 장부·흙·물·공기·청크·보관 배열이 닫힌다.
 - 곁 창이 있는 세계의 저장 → 복원 → 계속이 비트 동일하다. 둘이 다시 원점으로 모이면 창이 하나로 돌아오고 얼었던 돌이 같은 자세로 되살아난다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface.puppet import Puppet, run
+from origo.w_world.world import World
+from origo.i_interface.puppet import Puppet, run
 
 
 def test_two_agents_scatter_and_regroup():

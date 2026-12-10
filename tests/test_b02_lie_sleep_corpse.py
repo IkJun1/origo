@@ -7,10 +7,10 @@
 - 사체: 두 개체 중 앞(0번)이 죽으면 2초 안에 살 물체 60 kg(±1e-9) 하나가 몸통 자리(30 cm 안)에 생기고 개체가 하나 준다. 남은 개체(이제 0번)의 몸 물 계정 잔액이
   죽기 전 1번 계정과 같다. 장부 닫힘, 저장 → 복원 → 계속이 비트 동일하다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.i_interface import contract
-from wsim.i_interface import body_spec as bs
-from wsim.b_body import physiology as P
+from origo.w_world.world import World
+from origo.i_interface import contract
+from origo.i_interface import body_spec as bs
+from origo.b_body import physiology as P
 
 
 def world(n=1):

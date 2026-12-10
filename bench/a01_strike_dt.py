@@ -4,10 +4,10 @@
 import json, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
-from wsim import _core
-from wsim.k_mech import agents as ka
-from wsim.m_matter.geometry import hull_mesh, mesh_mass_props
-from wsim.i_interface import body_spec as bs
+from origo import _core
+from origo.k_mech import agents as ka
+from origo.m_matter.geometry import hull_mesh, mesh_mass_props
+from origo.i_interface import body_spec as bs
 
 RHO = 2650.0
 

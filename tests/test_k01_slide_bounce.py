@@ -7,7 +7,7 @@
   닿는 속도 = √(2 g h), 튀는 속도 = √(2 g × 튄 꼭대기 높이). (Jolt의 기본 결합: 마찰 √(μ₁μ₂), 반발 max(e₁, e₂). 재료 표가 이 결합을 전제한다.)"""
 import numpy as np
 import pytest
-from wsim.w_world.world import World
+from origo.w_world.world import World
 
 G = 9.81
 

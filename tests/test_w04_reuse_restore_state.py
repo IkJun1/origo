@@ -5,8 +5,8 @@
 - 손바닥 밑 450 K 마찰 자리를 누른 채 열 주기(50 스텝) 가운데에서 저장 → 복원하면 6 제어 틱 동안 손 칸 최고 온도가 계속 돌린 쪽과 같다(고치기 전 293.2 K).
 - 달아나는 토끼를 저장 → 복원하면 1·5·20 제어 틱 뒤 상태 해시가 계속 돌린 쪽과 같다(고치기 전 첫 틱부터 다름: 걷는 힘이 저장에 없었다)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.experiments.exp01 import step
+from origo.w_world.world import World
+from origo.experiments.exp01 import step
 from test_b14_hot_spot_touch import setup, hand_T, HALF
 from test_exp07_hunting import hare_world, track
 

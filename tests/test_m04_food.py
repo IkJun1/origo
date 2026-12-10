@@ -6,9 +6,9 @@
 - 사체: 죽은 산토끼는 잠들고(빨리감기 가능) 10일 뒤 썩음 정도 ≥ 0.9, 산 산토끼(상세에서 같은 한 시간 과정을 거친다)는 썩지 않는다.
 - 장부가 닫히고, 부패 중 저장 → 복원 → 빨리감기가 비트 동일하다."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.experiments import exp05
-from wsim.c_chem import odor
+from origo.w_world.world import World
+from origo.experiments import exp05
+from origo.c_chem import odor
 
 FLAT20 = dict(t_mean=20.0, t_amp=0.0, t_day=0.0, t_noise=0.0, rain_scale=0.0)
 

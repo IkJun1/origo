@@ -9,8 +9,8 @@
 - G04(A80): 10년 동안 초식 동물 집계가 음수가 되지 않고 사라지지도 않으며(> 1e-4 kg/m²) 끝없이 늘지 않는다(< 0.05 kg/m²). 흙 질소가 음수가 되지 않는다."""
 import time
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world import chunks as C
+from origo.w_world.world import World
+from origo.w_world import chunks as C
 
 DAY = 24
 

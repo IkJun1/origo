@@ -7,8 +7,8 @@
   L_f (m/h + m²/(2 ρ_i A k_i)) = A ΔT t ±1%. 다시 +10 °C면 1분에 h A ΔT t / L_f ±1%가 녹아 물로 돌아간다. 얼음 + 물 = 처음 질량(1e-9).
 - 창 공기가 날씨 기온을 따른다: 날씨 −10 °C로 10초 뒤 바탕 공기 = 20 °C + (−30 K)(1 − e^(−10/900)) ±1e-6 K. 세계 공기 주기에서도 언다(바탕 −10 °C 5초 뒤 얼음 > 0, 장부·배열 맞음)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.t_thermal.phase import e_sat, R_V, L_V
+from origo.w_world.world import World
+from origo.t_thermal.phase import e_sat, R_V, L_V
 
 
 def test_ice_melts_on_a_plateau():
@@ -26,7 +26,7 @@ def test_ice_melts_on_a_plateau():
 
 
 def test_melt_rate_matches_surface_heat_flow():
-    from wsim.t_thermal.heat import H_CONV, SIGMA
+    from origo.t_thermal.heat import H_CONV, SIGMA
     w = World(seed=0, threads=2); o = w.add_object('ice', 'box', [0.015] * 3, [2.0, 2.0, 0.5], static=True); m0 = w.ledger[('object', o)]
     for _ in range(6000): w.control_tick()
     h = H_CONV + 4 * 0.97 * SIGMA * ((293.15 + 273.15) / 2) ** 3; expect = h * 0.0054 * 20.0 * 60.0 / 3.34e5
@@ -50,8 +50,8 @@ def _pond(w, kg=50.0):
 
 
 def test_pond_freezes_by_stefan_and_thaws():
-    from wsim.t_thermal.heat import H_CONV, SIGMA
-    from wsim.t_thermal.phase import L_F, K_ICE
+    from origo.t_thermal.heat import H_CONV, SIGMA
+    from origo.t_thermal.phase import L_F, K_ICE
     w = World(seed=0, threads=2); s = _pond(w); m0 = s.mass(); air = w.air
     air.T[:] += 263.15 - air.T_bg; air.T_bg = air.T_out = 263.15
     for _ in range(600): w.phase.freeze(0.5)

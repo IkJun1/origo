@@ -8,13 +8,13 @@
   윗옷 띠(가운데 아래)는 그대로다(평균 차 < 1). 렌더 자세 = 물리 자세 검사(E)는 어긋남 0.
 - 지운 몸체 번호를 다시 쓰는 새 몸체는 겉모습을 물려받지 않는다(A130과 같은 함정)."""
 import numpy as np
-from wsim.w_world.world import World
-from wsim.w_world.runner import Runner, package, slot
-from wsim.o_optics import skin
-from wsim.o_optics.bus import E_BAD, E_CHECKED
-from wsim.i_interface import body_spec as bs
-from wsim.m_matter.geometry import cut_convex
-from wsim.k_mech.agents import CAPSULE
+from origo.w_world.world import World
+from origo.w_world.runner import Runner, package, slot
+from origo.o_optics import skin
+from origo.o_optics.bus import E_BAD, E_CHECKED
+from origo.i_interface import body_spec as bs
+from origo.m_matter.geometry import cut_convex
+from origo.k_mech.agents import CAPSULE
 
 
 def world():
@@ -111,7 +111,7 @@ def test_face_turns_with_head_shirt_does_not():
 
 
 def test_reused_slot_does_not_inherit_skin():
-    from wsim.o_optics.scene import RenderScene
+    from origo.o_optics.scene import RenderScene
     w, h, _ = world(); pkg = package(w); s = int(slot(w.agents[0]['torso']))
     assert pkg['skins'][s] == 'torso/0' and pkg['skins'][int(slot(w.objects[h]['body']))] == 'hare'
     rs = RenderScene(pkg, max(pkg['meshes']) + 1)
@@ -124,7 +124,7 @@ def test_reused_slot_does_not_inherit_skin():
 def test_leopard_look():
     """표범(A141) 겉모습: 충돌 상자 그대로(위 모양 기준과 같음), 렌더 칸 종류가 'leopard'다. 앞면 눈 자리(앞, 좌우 ±4 cm, 위로 6 cm)는 눈 색,
     배 가운데는 배 색, 옆면은 바탕 털과 검은 무늬 둘 다 있고 무늬가 옆면의 15~45%다(점박이)."""
-    from wsim.w_world.runner import skin_kinds
+    from origo.w_world.runner import skin_kinds
     w = World(seed=0, threads=2); o = w.animals.add('leopard', [0.0, 0.0, 0.0]); b = w.objects[o]['body']
     assert skin_kinds(w)[int(slot(b))] == 'leopard'
     T = w.core.triangles(b); check_shape('leopard', T)
