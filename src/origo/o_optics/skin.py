@@ -1,6 +1,6 @@
 """몸 겉모습(A134, 그리기 전용): 충돌 형상과 같은 모양을 촘촘한 삼각형으로 다시 나눠 칸마다 색을 칠한다. 물리·감각 자리는 그대로다.
 몸통·팔은 같은 반지름·축의 해석 캡슐, 손·토끼·사슴·표범은 같은 상자(꼭짓점이 충돌 겉면 위, A2). 형상이 상자·캡슐이 아니면(잘린 사체) None.
-몸통 위 반구(목 위)는 고개 좌우를 따라 도는 따로 조각('head'): 축 대칭이라 돌려도 겉면 그대로다. 먹는 입은 몸통에 붙어 돌지 않는다('mouth', 0.5 mm 띄움).
+몸통 위 반구(목 위)는 고개 좌우를 따라 도는 따로 조각('head'): 축 대칭이라 돌려도 겉면 그대로다. 먹는 입도 고개와 함께 돌아 이 조각에 칠한다(A144).
 색은 한 장의 팔레트 무늬(칸마다 한 색)로 그려 몸체 조각마다 렌더 메시 하나다."""
 import numpy as np
 from ..i_interface import body_spec as bs
@@ -105,9 +105,12 @@ def _part(T, N, idx, M=None, c=None, look=0):
     return dict(tris=T.astype(np.float32), normals=N.astype(np.float32), color=PAL[idx], uv=np.stack([(idx + 0.5) / len(PALETTE), np.full(len(idx), 0.5)], 1).astype(np.float32))
 
 
+EAR_H = 1.505   # 귀 그림 가운데 높이(A144): 머리 옆 넓은 쪽. 소리 받는 점(1.55 m)보다 4.5 cm 낮다(그림만)
+
+
 def _head(C):
     x, y, ay, h = C[:, 0], C[:, 1], np.abs(C[:, 1]), C[:, 2]
-    e = np.hypot(x / 0.02, (h - 1.545) / 0.033); side = ay > 0.06
+    e = np.hypot(x / 0.02, (h - EAR_H) / 0.033); side = ay > 0.06
     return _pick([(x > 0) & (np.hypot(ay - 0.032, h - 1.55) < 0.011), (x > 0) & (h > 1.566) & (h < 1.574) & (np.abs(ay - 0.034) < 0.016),
                   side & (e < 0.45), side & (e < 0.8), side & (e < 1.0),
                   (h > 1.574) | ((x < 0.01) & (h > 1.44)) | ((x < 0.06) & side & (h > 1.50)), (x > 0) & (ay < 0.010) & (h > 1.495) & (h < 1.525)],
@@ -134,14 +137,13 @@ def _torso(r, hl, M, c, look=0):
     cached = M is None and key in _HEADS
     (Tl, Nl, Cl), top = _capsule(r, hl, 64, 0.01, 0.06, cuts, n_az_low=32, top_too=not cached)   # 칸 2배(A143: 사람 한 명 삼각형 32,854 → 9,860)
     H = lambda C: C + [0, 0, dz]; il = _torso_body(H(Cl), bottom)
-    if not cached: Tt, Nt, Ct = top; it = _head(H(Ct)); m = _mouth(H(Ct))
-    if M is None:                                                        # 고개 조각·입은 같은 자리면 같은 것을 돌려준다(렌더가 다시 쓴다)
-        if not cached: _HEADS[key] = (_part(Tt, Nt, it, None, c, look), _part(Tt[m] + 0.0005 * Nt[m], Nt[m], np.full(int(m.sum()), IDX[LIP]), None, c, look))
-        head, mouth = _HEADS[key]
-    if M is not None:                                                    # 누움: 한 조각, 입은 그대로 칠한다
-        it = np.where(m, IDX[LIP], it)
+    if not cached: Tt, Nt, Ct = top; it = np.where(_mouth(H(Ct)), IDX[LIP], _head(H(Ct)))   # 입은 고개 조각에(고개와 함께 돈다, A144)
+    if M is None:                                                        # 고개 조각은 같은 자리면 같은 것을 돌려준다(렌더가 다시 쓴다)
+        if not cached: _HEADS[key] = _part(Tt, Nt, it, None, c, look)
+        head = _HEADS[key]
+    if M is not None:                                                    # 누움: 한 조각
         return dict(body=_part(np.concatenate([Tl, Tt]), np.concatenate([Nl, Nt]), np.concatenate([il, it]), M, c, look), head=None, mouth=None)
-    return dict(body=_part(Tl, Nl, il, None, c, look), head=head, mouth=mouth)    # 입은 머리 겉면 0.5 mm 밖(A2의 1 mm 안)
+    return dict(body=_part(Tl, Nl, il, None, c, look), head=head, mouth=None)
 
 
 def _arm(kind, r, hl, c, look=0):

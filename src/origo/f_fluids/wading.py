@@ -16,6 +16,13 @@ G = 9.81
 EYE_ABOVE = 0.12                       # 뜬 몸: 눈이 수면 위 12 cm(입·코가 물 밖)
 FLOAT_D = bs.EYE_Z - EYE_ABOVE         # 1.43 m
 MOUTH = np.array([bs.TORSO['radius'], 0.0, bs.EYE_Z - bs.TORSO['z'] - 0.08])   # 몸통 기준 입(눈 8 cm 아래, 몸통 앞 겉)
+
+
+def mouth_at(w, k, x, R):
+    """개체 k의 입(세계): 몸통 기준 MOUTH를 고개 좌우만큼 몸통 z축 둘레로 돌린다(A144). 숙임은 따르지 않는다(얼굴 그림과 같다)."""
+    y = float(w.gaze_yaw[k]) if k < len(w.gaze_yaw) else 0.0
+    c, s = np.cos(y), np.sin(y)
+    return x + R @ np.array([c * MOUTH[0] - s * MOUTH[1], s * MOUTH[0] + c * MOUTH[1], MOUTH[2]])
 RATE = 0.01                            # 마시는 속도 kg/s(한 모금 약 22 mL를 2.1 s에, 문헌 어림)
 REACH = 0.10                           # 그릇 입구 테(가장 가까운 점)가 입에서 이 안이면 마신다(입술을 테에 댄다)
 LEAN, BANK = 0.5, 0.4                  # 쪼그려 엎드리면 입이 앞 0.5 m 땅 높이까지, 발밑 땅보다 0.4 m 낮은 수면까지 닿는다
@@ -88,10 +95,10 @@ class BodyWater:
             if self.eat[k]:
                 Rk = quat(X[k, 3:7]); self._drink(k, x, Rk, g, c, dt)
                 from ..c_chem.eating import bite
-                e, self.taste[k], self.next_bite[k], self.mouth_depth[k] = bite(w, k, x + Rk @ MOUTH, self.next_bite[k]); self.eaten[k] += e
+                e, self.taste[k], self.next_bite[k], self.mouth_depth[k] = bite(w, k, mouth_at(w, k, x, Rk), self.next_bite[k]); self.eaten[k] += e
         from ..c_chem.eating import lips
         for k in range(n):                                                    # 입 촉각: 먹기와 상관없이 입술에 닿은 쥔 물체
-            o = lips(w, k, X[k, :3] + quat(X[k, 3:7]) @ MOUTH); self.mouth_obj[k] = -1 if o is None else o
+            o = lips(w, k, mouth_at(w, k, X[k, :3], quat(X[k, 3:7]))); self.mouth_obj[k] = -1 if o is None else o
         self.cap = cap; was = getattr(self, 'capped', np.zeros(n, bool))
         self.capped = np.isfinite(cap) | (self.lift > 0)
         return bool(self.capped.any() or (len(was) == n and was.any()))        # 물에서 나온 틱에도 한 번 더(상한을 되돌린다)
@@ -99,7 +106,7 @@ class BodyWater:
     def _drink(self, k, x, R, g, c, dt):
         w = self.w; L = w.ledger; acc = self.account(k)
         if acc not in L.index: L.open(acc, 0.0)
-        mouth = x + R @ MOUTH; want = RATE * dt; got = 0.0
+        mouth = mouth_at(w, k, x, R); want = RATE * dt; got = 0.0
         cont = w.water.containers
         for h in range(2):                                                  # (1) 쥔 그릇
             b = w.core.gripped(k, h); o = w.body_obj.get(int(b)) if b >= 0 else None

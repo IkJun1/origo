@@ -326,7 +326,7 @@ class Runner:
             q, kk = self._resume or self.queue.pop(0); self._resume = None; self._wait_b(q, kk)
             C = self.bus.cmd[q % RING][self.slots].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
             w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
-            w.gaze_yaw[:] = np.where([y is None for y in why], contract.unpack_gaze_yaw(C), w.gaze_yaw)
+            w.gaze_yaw[:] = np.where([y is None for y in why], contract.unpack_gaze_yaw(C) * w.head_turn, w.gaze_yaw)   # 스위치가 꺼졌으면 0(A144)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
             bw = w.bodywater; bw.eat = np.resize(bw.eat, len(why)); bw.eat[:] = np.where([y is None for y in why], contract.unpack_eat(C), bw.eat)
             self.rejected += sum(y is not None for y in why)

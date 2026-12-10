@@ -2,7 +2,8 @@
 - 모양 그대로(A2): 겉모습의 모든 꼭짓점이 충돌 형상(몸통·팔 캡슐, 손·토끼·사슴 상자) 겉면에서 1 mm 안이고, 겉넓이가 해석 형상 겉넓이의 2% 안이다
   (구멍 없음), 삼각형은 바깥에서 반시계로 감긴다. 선 몸통, 쪼그린 몸통(0.4 m), 누운 몸통 모두.
 - 형상이 상자·캡슐이 아니면(잘린 사체) 겉모습을 만들지 않는다(예전처럼 한 색으로 그린다).
-- 감각 자리의 색: 눈 자리(몸통 앞, 좌우 ±3.2 cm, 땅 위 1.55 m)는 눈 색, 먹는 입(앞, 1.47 m)은 입술 색, 귀 자리(옆, 1.545 m)는 귀 색.
+- 감각 자리의 색: 눈 자리(몸통 앞, 좌우 ±3.2 cm, 땅 위 1.55 m)는 눈 색, 먹는 입(앞, 1.47 m)은 입술 색이고 고개 조각에 있다(고개와 함께 돈다, A144).
+  귀는 머리 옆 가장 넓은 쪽(옆, 1.505 m)에 귀 색으로 그린다(소리 받는 점 1.55 m와 달리 그림만, A144). 귀 자리 1.545 m 위 옆은 머리카락이다.
   옷: 윗옷(1.2 m)·띠(0.93 m)·바지(0.6 m)·신(0.25 m)이 가죽옷 색이다.
 - 고개 좌우: 마주 선 개체를 보는 눈 영상에서, 그 개체가 고개를 1 rad 돌리면 얼굴 띠(영상 가운데)는 바뀌고(평균 차 > 3)
   윗옷 띠(가운데 아래)는 그대로다(평균 차 < 1). 렌더 자세 = 물리 자세 검사(E)는 어긋남 0.
@@ -85,8 +86,8 @@ def test_sense_points_and_leather_clothes():
     def side(h, s):
         z = h - z0; rho = np.sqrt(bs.TORSO['radius'] ** 2 - (z - bs.TORSO['half_len']) ** 2); return np.array([0.0, s * rho, z])
     for y in (0.032, -0.032): assert color_at(P, front(bs.EYE_Z, y)) == skin.EYE
-    assert color_at(P, front(1.466)) == skin.LIP
-    for s in (1, -1): assert color_at(P, side(1.545, s)) in skin.EAR_COLORS
+    assert P['mouth'] is None and color_at(P, front(1.466), ('head',)) == skin.LIP
+    for s in (1, -1): assert color_at(P, side(1.505, s)) in skin.EAR_COLORS and color_at(P, side(1.56, s)) == skin.HAIR
     L = skin.HIDE
     assert color_at(P, front(1.2, 0.05)) == L['top'] and color_at(P, front(0.93, 0.05)) == L['belt']
     assert color_at(P, front(0.6, 0.05)) == L['bottom'] and color_at(P, front(0.25, 0.05)) == L['shoe']

@@ -72,7 +72,7 @@ class Puppet:
         for h in range(2):
             if self.wraps[h] is not None: self.last_wrap = self.w.wrap(self.k, h, *self.wraps[h]); self.wraps[h] = None
         self.w.gaze[self.k] = self.gaze_angle                     # 고개 숙임(B 명령 gaze)
-        self.w.gaze_yaw[self.k] = self.gaze_yaw                   # 고개 좌우(B 명령 gaze_yaw, A125)
+        self.w.gaze_yaw[self.k] = self.gaze_yaw * self.w.head_turn  # 고개 좌우(B 명령 gaze_yaw, A125). 스위치가 꺼졌으면 0(A144)
         self.w.posture[self.k] = self.posture                      # 자세(B 명령 posture)
         return self.row.copy()
 

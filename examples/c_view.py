@@ -14,7 +14,7 @@ def brain(obs, mem):
     mem['slow'] = np.where((turn > 0) | (vx >= 0.3), 0.0, mem.get('slow', np.zeros(n)) + 0.01)   # 걷기 명령 중 느린 시간
     mem['turn'] = turn = np.where(mem['slow'] > 1.0, 1.5, turn)                                  # 막히면 1.5초 동안 돈다
     a['torso'][:, 0] = np.where(mem['turn'] > 0, 0.0, 1.0); a['torso'][:, 2] = np.where(mem['turn'] > 0, 1.2, 0.0)
-    a['gaze_yaw'] = 0.9 * np.sin(0.8 * t + np.arange(n))
+    a['gaze_yaw'] = 0.9 * np.sin(0.8 * t + np.arange(n))                                       # 고개 좌우: Env(head_turn=True)일 때만 돈다(A144)
     return a
 
 

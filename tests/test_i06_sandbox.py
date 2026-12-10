@@ -6,7 +6,7 @@
 - 조종: +x를 보는 개체에 앞으로 걷기 3초 → +x로 2.5~4.5 m(걷기 1.4 m/s), 옆으로 0.3 m 안. 카메라 yaw를 +90°로 돌리고 2초 걸으면 몸통 yaw가 그 0.15 rad 안.
   Shift(달리기)로 2초 → 마지막 1초 평균 속력 > 2 m/s.
 - 집기: 개체 앞 1 m 돌에 e → 20초 안에 오른손이 그 돌을 쥐고, 돌 바닥이 땅보다 0.4 m 넘게 위다(들고 섰다). 2 m 걸어도 쥐고 있다. 다시 e → 놓고 3초 안에 땅에 닿는다(바닥이 땅 + 5 cm 안).
-- 고개(A125 키 [ ]): 조종 중 [ 한 번 → 고개 좌우 각 +0.43 rad(1.3/3) 0.01 안, 네 번 → +1.3(상한), ] 여섯 번 → −1.3. 서 있는 몸통 yaw는 0.01 rad 안 그대로.
+- 고개(A125 키 [ ], 고개 좌우 스위치를 켠 세계, A144): 조종 중 [ 한 번 → 고개 좌우 각 +0.43 rad(1.3/3) 0.01 안, 네 번 → +1.3(상한), ] 여섯 번 → −1.3. 서 있는 몸통 yaw는 0.01 rad 안 그대로.
 - 브라우저 길(tools/world_view.py --web): /cmd place(사람) → 상태의 개체 1, '놓았습니다' 알림. /cmd play → 상태 player 0, 시점 play."""
 import os, socket, subprocess, sys, time, json
 import urllib.request
@@ -93,7 +93,7 @@ def test_play_walk_turn_run_and_grab():
 
 
 def test_play_turn_head():
-    w = World(seed=0, threads=4, nature=True); sb = Sandbox(w, 2, [])
+    w = World(seed=0, threads=4, nature=True, head_turn=True); sb = Sandbox(w, 2, [])
     k = sb.place('person', 0.0, 3.0, 0.0); ticks(w, sb, 0.5); sb.command(('play', k)); y0 = yaw_of(w, k)
     sb.command(('head', 'left')); ticks(w, sb, 0.1); assert abs(w.gaze_yaw[k] - 1.3 / 3) < 0.01
     for _ in range(3): sb.command(('head', 'left'))

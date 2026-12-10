@@ -27,7 +27,7 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
     from ..w_world.world import World
     from ..w_world.runner import Runner
     if snap is None:
-        w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'], birth=cfg.get('birth', 0), predators=cfg.get('predators', 0))
+        w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'], birth=cfg.get('birth', 0), predators=cfg.get('predators', 0), head_turn=cfg.get('head_turn', False))
         for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
     else: w = World.restore(snap['world'], cfg['threads'])
     bb = dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args, resume=snap['b'] if snap else None)
@@ -61,11 +61,12 @@ def roster(w):
 
 
 class Env:
-    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=2.0, threads=4, timeout=300.0, view=None, birth=0, predators=0):
+    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=2.0, threads=4, timeout=300.0, view=None, birth=0, predators=0, head_turn=False):
         """view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다.
         birth: 태어나기(A135) 0 끔, 1 보충(죽은 사람이 사체가 되고 60초 뒤 그 사람의 처음 자리에서 어른 한 명이 들어와 같은 칸을 쓴다).
+        head_turn: 고개 좌우(gaze_yaw) 켜기(A144, 기본 꺼짐: 꺼지면 명령이 0으로 걸리고 입·눈·귀가 몸통 앞에 있다).
         칸의 살아 있음(obs['body'][:, 7])이 0 → 1로 바뀌면 그 칸에 새 사람이 들어온 것이다. 누가 누구인지는 env.people()."""
-        self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads, birth=birth, predators=predators)
+        self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads, birth=birth, predators=predators, head_turn=head_turn)
         if view is not None:
             host, _, port = str(view).rpartition(':'); view = (host or '127.0.0.1', int(port))
         self.view = view; self.timeout = None if view else timeout; self.n = n_agents; self.proc = None; self.actions = []
