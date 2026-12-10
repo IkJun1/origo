@@ -77,3 +77,9 @@ def test_kills_and_eats_a_hare():
     assert run(w, 5.0, lambda: any(r[1] == o and r[2] == 'fed' for r in w.animals.log))
     assert abs(w.ledger[('object', h)] - (m0 - min(PR.FEED, 0.5 * m0))) < 1e-9
     w.ledger.check_closed()
+
+
+def test_placed_leopard_runs():
+    """찾아옴 없이 animals.add로 바로 놓은 표범(놀이터·관찰자)도 사냥 상태로 돈다: 5초 돌려 오류 없이 사람을 노린다."""
+    w = World(seed=0, threads=2, predators=1); w.add_agent(0.0, 0.0, 0.0); o = w.animals.add('leopard', [20.0, 0.0, 0.0])
+    run(w, 5.0); assert w.animals.a[o]['target'] == ('agent', w.agents[0]['torso'])

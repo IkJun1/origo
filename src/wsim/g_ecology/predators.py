@@ -54,7 +54,7 @@ class Predators:
             if (not len(T) or np.min(np.linalg.norm(T - p, axis=1)) >= SPAWN_R[0]) and w.nature._open(p, T): spots.append(p); break
         if not spots: return None
         p = spots[0]; o = w.animals.add('leopard', [p[0], p[1], w.ground(*p)], yaw=float(rng.uniform(0, 2 * np.pi)), fund=('external', 'world'))
-        w.animals.a[o].update(energy=0.5 * w.animals.a[o]['energy'], mode='hunt', target=None, bite_t=0, charge_t=0, rest_t=0, sated=False, away=None)
+        w.animals.a[o]['energy'] *= 0.5                                     # 배고픈 채로 온다
         w.animals.log.append((w.clock.tick, o, 'arrive', 'leopard')); return o
 
     def alive(self): return [o for o, st in self.w.animals.a.items() if st['sp'] == 'leopard' and st['alive']]

@@ -119,3 +119,18 @@ def test_reused_slot_does_not_inherit_skin():
     box = w.core.triangles(w.objects[h]['body'])
     rs.apply(('remove', s)); rs.apply(('mesh', s, 99, box, (0.5, 0.5, 0.5)))
     assert s not in rs.skins and s not in rs.head
+
+
+def test_leopard_look():
+    """표범(A141) 겉모습: 충돌 상자 그대로(위 모양 기준과 같음), 렌더 칸 종류가 'leopard'다. 앞면 눈 자리(앞, 좌우 ±4 cm, 위로 6 cm)는 눈 색,
+    배 가운데는 배 색, 옆면은 바탕 털과 검은 무늬 둘 다 있고 무늬가 옆면의 15~45%다(점박이)."""
+    from wsim.w_world.runner import skin_kinds
+    w = World(seed=0, threads=2); o = w.animals.add('leopard', [0.0, 0.0, 0.0]); b = w.objects[o]['body']
+    assert skin_kinds(w)[int(slot(b))] == 'leopard'
+    T = w.core.triangles(b); check_shape('leopard', T)
+    P = skin.parts('leopard', T)['body']; c = (T.reshape(-1, 3).min(0) + T.reshape(-1, 3).max(0)) / 2; a, bb, cc = skin.SPECIES['leopard']['half']
+    for s in (1, -1): assert color_at({'body': P}, c + [a, s * 0.04, 0.06]) == skin.EYE
+    assert color_at({'body': P}, c + [0.0, 0.0, -cc]) == skin.LEOPARD['belly']
+    C = P['tris'].mean(1) - c; side = np.abs(np.abs(C[:, 1]) - bb) < 1e-4
+    cols = [tuple(x) for x in P['color'][side]]; f = np.mean([x == skin.LEOPARD['spot'] for x in cols])
+    assert skin.LEOPARD['fur'] in cols and 0.15 <= f <= 0.45, f

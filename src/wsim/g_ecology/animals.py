@@ -37,6 +37,7 @@ class Animals:
         w.core.set_upright(w.objects[o]['body'], True)
         self.a[o] = dict(sp=species, alive=True, damage=0.0, blood=0.0, bleed=0.0, energy=sp['store'], mode='rest', until=0, goal=None,
                          home=np.asarray(pos[:2], float), threat=None, cause=None)
+        if sp.get('pred'): self.a[o].update(mode='hunt', target=None, bite_t=0, charge_t=0, rest_t=0, sated=False, away=None)   # 포식자 상태(A141): 어디서 놓든 같다
         return o
 
     def _rng(self, o):

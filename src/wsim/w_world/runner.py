@@ -31,14 +31,14 @@ def terrain_pkg(w):
 
 
 def skin_kinds(w):
-    """칸 -> 겉모습 종류(A134): 개체 몸(몸통·위팔·아래팔·손)과 통째 동물(산 것·사체, 토끼·사슴)."""
+    """칸 -> 겉모습 종류(A134): 개체 몸(몸통·위팔·아래팔·손)과 통째 동물(산 것·사체, 토끼·사슴·표범)."""
     k = {}
     for a, p in zip(w.agents, w.person_of):
         for name in ('torso', 'upper', 'fore', 'hand'):
             for b in np.atleast_1d(a[name]): k[int(slot(b))] = f'{name}/{p}'   # 사람마다 겉모습 묶음(A135, skin.LOOKS)
     for o, st in w.animals.a.items():
         b = w.objects.get(o, {}).get('body')
-        if b is not None: k[int(slot(b))] = 'deer' if st['sp'].startswith('deer') else 'hare'
+        if b is not None: k[int(slot(b))] = 'deer' if st['sp'].startswith('deer') else 'leopard' if st['sp'] == 'leopard' else 'hare'
     return k
 
 

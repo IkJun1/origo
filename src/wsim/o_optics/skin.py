@@ -1,5 +1,5 @@
 """몸 겉모습(A134, 그리기 전용): 충돌 형상과 같은 모양을 촘촘한 삼각형으로 다시 나눠 칸마다 색을 칠한다. 물리·감각 자리는 그대로다.
-몸통·팔은 같은 반지름·축의 해석 캡슐, 손·토끼·사슴은 같은 상자(꼭짓점이 충돌 겉면 위, A2). 형상이 상자·캡슐이 아니면(잘린 사체) None.
+몸통·팔은 같은 반지름·축의 해석 캡슐, 손·토끼·사슴·표범은 같은 상자(꼭짓점이 충돌 겉면 위, A2). 형상이 상자·캡슐이 아니면(잘린 사체) None.
 몸통 위 반구(목 위)는 고개 좌우를 따라 도는 따로 조각('head'): 축 대칭이라 돌려도 겉면 그대로다. 먹는 입은 몸통에 붙어 돌지 않는다('mouth', 0.5 mm 띄움).
 색은 한 장의 팔레트 무늬(칸마다 한 색)로 그려 몸체 조각마다 렌더 메시 하나다."""
 import numpy as np
@@ -18,8 +18,9 @@ HARE = dict(fur=(0.52, 0.45, 0.36), belly=(0.84, 0.80, 0.72), ear=(0.60, 0.54, 0
             tail_top=(0.12, 0.10, 0.09), nose=(0.45, 0.30, 0.30), iris=(0.70, 0.52, 0.25))
 DEER = dict(fur=(0.56, 0.38, 0.24), belly=(0.86, 0.79, 0.66), leg=_mul((0.56, 0.38, 0.24), 0.72), back=_mul((0.56, 0.38, 0.24), 0.8),
             rump=(0.95, 0.93, 0.88), tail=(0.20, 0.14, 0.10), muzzle=(0.13, 0.10, 0.09), chin=(0.92, 0.90, 0.86))
+LEOPARD = dict(fur=(0.78, 0.60, 0.33), spot=(0.12, 0.10, 0.08), belly=(0.90, 0.86, 0.76), nose=(0.42, 0.28, 0.26), ear=(0.20, 0.16, 0.12))   # 황갈 바탕에 검은 점, 흰 배(A141)
 BASE = list(dict.fromkeys([SKIN, HAIR, EYE, LIP, *EAR_COLORS, NOSE, SKIN_GAP, SKIN_TIP, *[v for v in HIDE.values() if isinstance(v, tuple)],
-                           *HARE.values(), *DEER.values()]))
+                           *HARE.values(), *DEER.values(), *LEOPARD.values()]))
 # 사람마다 다른 겉모습(A135 4-나): 윗옷 4 × 아랫옷 3 × 머리카락 3 × 피부 톤 3. 자연 범위(가죽 무두질·황토 물들임, 검정·갈색 머리) 안에서 고른다.
 # 사람 번호 i의 묶음 = (윗옷 i % 4, 아랫옷 i % 3, 머리카락 i // 4 % 3, 톤 i // 12 % 3): 처음 12명은 윗옷·아랫옷 짝이 모두 다르고 0번은 기본 색
 TOPS = (HIDE['top'], (0.33, 0.22, 0.14), (0.74, 0.63, 0.47), (0.55, 0.27, 0.17))      # 황갈색, 짙은 갈색, 밝은 담황색, 붉은 황토
@@ -174,11 +175,29 @@ def _deer(C, h):
                  [S['tail'], S['rump'], S['muzzle'], S['chin'], EYE, S['leg'], S['back'], S['belly']], S['fur'])
 
 
-BOXES = dict(hand=(_hand, 0.005, bs.HAND['half']), hare=(_hare, 0.006, SPECIES['hare']['half']), deer=(_deer, 0.015, SPECIES['deer']['half']))   # 칠, 칸 크기, 반폭(다르면 잘린 몸)
+def _spots(C, g, r):
+    """둥근 점: 간격 g 격자마다 흔든 점 하나, 반지름 r 공 안의 칸(겉면을 자른 자리가 둥근 점, 넓이 몫 ≈ 4πr³/3g³). 칸 자리의 고정 함수라 그릴 때마다 같다."""
+    L0 = np.floor(C / g); d = np.full(len(C), np.inf)
+    for off in np.array(np.meshgrid([-1, 0, 1], [-1, 0, 1], [-1, 0, 1])).reshape(3, -1).T:
+        L = L0 + off; j = np.stack([np.modf(np.abs(np.sin(L @ k)) * 43758.5453)[0] for k in ([12.99, 78.23, 37.72], [39.35, 11.13, 83.15], [73.16, 52.24, 19.87])], 1)
+        d = np.minimum(d, np.linalg.norm(C - (L + 0.2 + 0.6 * j) * g, axis=1))
+    return d < r
+
+
+def _leopard(C, h):
+    x, y, ay, z = C[:, 0], C[:, 1], np.abs(C[:, 1]), C[:, 2]; a, b, c = h; e = 1e-6; S = LEOPARD
+    spot = _spots(C, 0.06, 0.024)
+    return _pick([(x > a - e) & (ay < 0.025) & (z > -0.02) & (z < 0.02), (x > a - e) & (ay > 0.025) & (ay < 0.055) & (z > 0.045) & (z < 0.075),
+                  (z > c - e) & (x > a - 0.07) & (ay > 0.05) & (ay < 0.09), (x < -a + e) & (z < -0.06), z < -c + 0.04, spot & (x < a - e)],
+                 [S['nose'], EYE, S['ear'], S['spot'], S['belly'], S['spot']], S['fur'])
+
+
+BOXES = dict(hand=(_hand, 0.005, bs.HAND['half']), hare=(_hare, 0.006, SPECIES['hare']['half']), deer=(_deer, 0.015, SPECIES['deer']['half']),
+             leopard=(_leopard, 0.01, SPECIES['leopard']['half']))   # 칠, 칸 크기, 반폭(다르면 잘린 몸)
 
 
 def parts(kind, tris):
-    """칸 종류 kind('torso' 'upper' 'fore' 'hand' 'hare' 'deer', 사람 몸은 '/묶음 번호'를 붙일 수 있다: 'torso/3')와 충돌 형상 삼각형(몸체 좌표, (n, 3, 3)) → {'body','head','mouth': 조각 또는 None}.
+    """칸 종류 kind('torso' 'upper' 'fore' 'hand' 'hare' 'deer' 'leopard', 사람 몸은 '/묶음 번호'를 붙일 수 있다: 'torso/3')와 충돌 형상 삼각형(몸체 좌표, (n, 3, 3)) → {'body','head','mouth': 조각 또는 None}.
     조각 = tris(몸체 좌표)·normals·color(칸마다 색)·uv(팔레트). 형상이 맞지 않으면 None(그때는 예전처럼 한 색으로 그린다)."""
     kind, _, lk = kind.partition('/'); look = int(lk) % len(LOOKS) if lk else 0
     P = np.asarray(tris, float).reshape(-1, 3)
