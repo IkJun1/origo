@@ -20,6 +20,8 @@ def quat_mat(q):
                      2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1).reshape(-1, 3, 3)
 
 
+SKIN_CACHE = 128     # 칸마다 다시 쓸 겉모습 엔티티 수(A150): 전환 한 번은 꼴 약 30개, 쉬지 않고 바꾸면 약 100개. 하나에 GPU 약 0.44 MiB
+
 class RenderScene:
     """칸(slot)마다 물체를 따로 그리거나(깨어 있음, 갓 잠듦), 16 m 타일의 정적 메시에 묶는다(4.2절). 칸 상태는 배열로 둔다."""
 
@@ -45,6 +47,7 @@ class RenderScene:
         self.batches = {}; self.batch_of = {}; self.next_batch = 0
         self.marks = dict(pkg.get('marks', {}))                        # 칸 -> [(흔적 삼각형(몸체 좌표), 색)] (M02 확장)
         self.skins = dict(pkg.get('skins', {})); self.head = {}; self.held = {}; self.pending = set(); self.skin_mat = None   # 칸 -> 겉모습 종류(A134), (고개 조각 엔티티, 조각)
+        self.skin_ents = {}                                             # 칸 -> {(종류, 삼각형 비트, 색): (엔티티, 고개 조각)} (A150)
         for s, (rev, t) in pkg['meshes'].items(): self.set_mesh(s, rev, t)
         self.flush()
         self.water = None; self.set_water(pkg.get('water')); self.ice = None; self.set_ice(pkg.get('ice')); self.snow = None; self.set_snow(pkg.get('snow'))
@@ -60,7 +63,7 @@ class RenderScene:
 
     def set_mesh(self, s, rev, tris, color=None, skin=None):
         """새 칸 또는 새 revision: 따로 그리는 칸으로 둔다(타일에 있었으면 뺀다). skin: 겉모습 종류(None이면 있던 것을 둔다)."""
-        keep = self.skins.get(s); held = self.head.pop(s, None); self.remove(s)
+        keep = self.skins.get(s); held = self.head.pop(s, None) or self.held.pop(s, None); self.remove(s)   # 한 프레임에 메시가 여럿 와도 고개 조각을 지킨다(A150: 전에는 둘째 메시가 지워 프레임마다 새로 만들었다)
         if skin or keep: self.skins[s] = skin or keep
         if held is not None: self.held[s] = held                         # 고개 조각은 모양이 같으면 다시 쓴다(쪼그리기는 몸통 아래만 바꾼다)
         if color is not None: self.color[s] = tuple(color)
@@ -70,7 +73,7 @@ class RenderScene:
     def apply(self, m):
         """물리 프로세스의 장면 메시지 하나: ('mesh', 칸, rev, 삼각형, 색) ('remove', 칸) ('color', 칸, 색) ('water', 삼각형) ('ice_sheet', 삼각형) ('snow', 삼각형) ('terrain', [(삼각형, 색)]). 모르는 것이면 False."""
         if m[0] == 'mesh': self.set_mesh(*m[1:])
-        elif m[0] == 'remove': self.remove(m[1])
+        elif m[0] == 'remove': self.remove(m[1]); self.skin_ents.pop(m[1], None)    # 지운 몸체의 겉모습 캐시도 버린다
         elif m[0] == 'color': self.set_color(m[1], m[2])
         elif m[0] == 'water': self.set_water(m[1])
         elif m[0] == 'terrain': self.set_terrain(m[1])
@@ -163,7 +166,6 @@ class RenderScene:
 
     def make_free(self, s):
         if s in self.skins: self.free_[s] = True; self.pending.add(s); return   # 겉모습은 프레임마다 한 번 만든다(flush): 쪼그리는 동안 몸통 메시가 틱마다 온다
-        # shortcut: 쪼그리기·눕기 전환(약 1초) 동안 몸통 겉모습을 프레임마다 새로 만들어 렌더가 프레임당 약 5 ms(몸통 하나) 더 든다(A134). 여럿이 함께 자세를 바꿔 렌더가 밀리면 바뀌지 않는 윗몸을 고개 조각처럼 남겨 둔다
         self._entity(s, tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
 
     def _entity(self, s, *shapes):
@@ -174,18 +176,27 @@ class RenderScene:
         self.ent[s] = e; self.free_[s] = True
 
     def flush(self):
-        """미룬 겉모습 칸을 만든다. 형상이 맞지 않으면(잘린 사체) 한 색으로 그린다."""
+        """미룬 겉모습 칸을 만든다. 형상이 맞지 않으면(잘린 사체) 한 색으로 그린다.
+        같은 칸·겉모습 종류·형상(삼각형 비트)·색이면 전에 만든 엔티티를 장면에 다시 넣는다(A150): 쪼그리기·눕기 전환은 같은 깊이 꼴을 되풀이하고,
+        새 렌더 메시는 처음 그릴 때 약 1 ms가 든다. 흔적 띠가 붙은 칸은 다시 쓰지 않는다."""
         from . import skin as SK
         for s in sorted(self.pending):
-            P = SK.parts(self.skins[s], self.tris[s]); held = self.held.pop(s, None)
-            if P is None: self._entity(s, tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
+            held = self.held.pop(s, None); key = (self.skins[s], self.tris[s].tobytes(), self.color.get(s))   # 색: 형상이 맞지 않는 칸(잘린 사체)은 한 색으로 그린다
+            cache = None if self.marks.get(s) else self.skin_ents.setdefault(s, {})
+            if cache is not None and key in cache:
+                e, head = cache[key]; self.scene.add_entity(e); self.ent[s] = e; self.free_[s] = True
             else:
-                self._entity(s, self.skin_mesh(SK.merge(P['body'], P['mouth'])))
-                if P['head'] is not None:                                 # 고개 조각: update가 몸통 자세 + 고개 좌우로 둔다
-                    if held is not None and held[1] is P['head']: self.head[s] = held; held = None
-                    else:
-                        hb = self.sapien.render.RenderBodyComponent(); hb.attach(self.skin_mesh(P['head']))
-                        he = self.sapien.Entity(); he.add_component(hb); self.scene.add_entity(he); self.head[s] = (he, P['head'])
+                P = SK.parts(self.skins[s], self.tris[s]); head = None if P is None else P['head']
+                if P is None: self._entity(s, tri_mesh(self.sapien, self.tris[s], self.material(self.color.get(s, (0.5, 0.47, 0.44)))))
+                else: self._entity(s, self.skin_mesh(SK.merge(P['body'], P['mouth'])))
+                if cache is not None:
+                    if len(cache) >= SKIN_CACHE: cache.clear()                    # 칸마다 상한(장면 밖 엔티티도 GPU 메시를 쥔다)
+                    cache[key] = (self.ent[s], head)
+            if head is not None:                                              # 고개 조각: update가 몸통 자세 + 고개 좌우로 둔다
+                if held is not None and held[1] is head: self.head[s] = held; held = None
+                else:
+                    hb = self.sapien.render.RenderBodyComponent(); hb.attach(self.skin_mesh(head))
+                    he = self.sapien.Entity(); he.add_component(hb); self.scene.add_entity(he); self.head[s] = (he, head)
             if held is not None: self.scene.remove_entity(held[0])
         self.pending.clear()
 
