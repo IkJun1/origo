@@ -34,6 +34,21 @@ def ground_hit(w, o, d, max_d=300.0, step=0.25):
     return None
 
 
+def put(w, kind, x, y, yaw=0.0):
+    """사람이 아닌 kind(KINDS)를 (x, y) 땅 위에 놓는다(놀이터와 Env 장면, A146). 만든 물체(동물·나무는 그 번호)."""
+    g = w.ground(x, y); rng = np.random.default_rng([w.seed, 121, w.clock.tick, len(w.objects)])
+    q = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+    if kind in ('hare', 'deer'): return w.animals.add('hare_wild' if kind == 'hare' else 'deer', [x, y, g], yaw)
+    if kind in STONES:                                         # 자연 채우기(nature.populate)와 같은 꼴의 돌
+        mat, s = STONES[kind]; pts = rng.normal(0, s, (16, 3)) * [1, rng.uniform(0.6, 1), rng.uniform(0.4, 0.8)]
+        return w.add_object(mat, 'hull', pts, [x, y, g - pts[:, 2].min() + 0.01], q=q)
+    if kind == 'stick': return w.add_object('wood', 'box', [0.3, 0.02, 0.02], [x, y, g + 0.03], q=q, grain=[1, 0, 0])
+    # shortcut: 놓은 나무는 이웃 수관을 피하지 않는다(trunks=[]), 겹치게 놓으면 수관이 서로 박힌다. 겹침이 문제 되면 nature의 줄기 목록을 넘긴다
+    t = w.nature.tree(x, y, rng, kind == 'sapling', [])
+    if kind == 'tree': w.nature.branches([t], rng)
+    return t['tr']
+
+
 class Sandbox:
     def __init__(self, w, max_agents, notes):
         """max_agents: 실행기 버스의 개체 칸 수. notes: 관찰자 알림으로 보낼 글 목록(실행기가 비운다)."""
@@ -51,20 +66,10 @@ class Sandbox:
         w = self.w
         if kind not in KINDS: raise ValueError(f'모르는 종류 {kind}')
         if not w.in_window((x, y)): raise ValueError('상세 창(128 m) 밖이라 놓을 수 없습니다')
-        g = w.ground(x, y); rng = np.random.default_rng([w.seed, 121, w.clock.tick, len(w.objects)])
-        q = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
         if kind == 'person':
             if len(w.agents) >= self.max_agents: raise ValueError(f'사람은 {self.max_agents}명까지 놓을 수 있습니다')
             k = w.add_agent(x, y, yaw); self.p.append(Puppet(w, k)); return k
-        if kind in ('hare', 'deer'): return w.animals.add('hare_wild' if kind == 'hare' else 'deer', [x, y, g], yaw)
-        if kind in STONES:                                         # 자연 채우기(nature.populate)와 같은 꼴의 돌
-            mat, s = STONES[kind]; pts = rng.normal(0, s, (16, 3)) * [1, rng.uniform(0.6, 1), rng.uniform(0.4, 0.8)]
-            return w.add_object(mat, 'hull', pts, [x, y, g - pts[:, 2].min() + 0.01], q=q)
-        if kind == 'stick': return w.add_object('wood', 'box', [0.3, 0.02, 0.02], [x, y, g + 0.03], q=q, grain=[1, 0, 0])
-        # shortcut: 놓은 나무는 이웃 수관을 피하지 않는다(trunks=[]), 겹치게 놓으면 수관이 서로 박힌다. 겹침이 문제 되면 nature의 줄기 목록을 넘긴다
-        t = w.nature.tree(x, y, rng, kind == 'sapling', [])
-        if kind == 'tree': w.nature.branches([t], rng)
-        return t['tr']
+        return put(w, kind, x, y, yaw)
 
     # ---- 조종 ----
     def command(self, m):

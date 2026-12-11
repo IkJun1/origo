@@ -10,7 +10,7 @@
 - 저장·복원(BI5): blob = env.save()는 그 시점의 스냅숏(세계 + 지연 안의 감각·명령 + B 상태 + 지금 관측)과 행동 열을 담는다.
   env.restore(blob)은 프로세스를 새로 띄워 스냅숏에서 이어 간다(돈 길이와 상관없이 몇 초). 행동 열만 있는 옛 blob(version 1)은 다시 돌린다.
 - 기록(BI6): 설정 + 행동 열이면 어느 시점이든 다시 만든다. env.record(path) / Env.replay(path). reset은 프로세스를 새로 띄운다.
-  장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계).
+  장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계). scene·body로 먹을 것·물과 시작 몸을 정한다(build_world).
 - 화면(view): Env(..., view=8000)이면 http://127.0.0.1:8000/ 에서 C가 조종하는 사람을 본다(자유 시점·따라가기·개체 눈). 화면을 켜면 세계가 벽시계를 따른다
   (기본 1배, 화면에서 정지·배속. C가 느리면 그만큼 느려진다). 관측은 화면이 없을 때와 같고, 화면에서는 세계를 바꾸지 못한다(저장·복원·찌르기 없음).
   env.show({이름: 값})은 화면 오른쪽 'C' 패널에 보인다(학습 횟수·하는 일 등, C가 정한다). 화면 정지 중에는 step·save가 기다린다(시간 제한 없음)."""
@@ -26,10 +26,7 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
     ('save', s)를 받으면 물리가 명령 s를 기다릴 때(잠금 걸음 쉼) 스냅숏을 돌려준다."""
     from ..w_world.world import World
     from ..w_world.runner import Runner
-    if snap is None:
-        w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'], birth=cfg.get('birth', 0), predators=cfg.get('predators', 0), head_turn=cfg.get('head_turn', False))
-        for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
-    else: w = World.restore(snap['world'], cfg['threads'])
+    w = build_world(cfg) if snap is None else World.restore(snap['world'], cfg['threads'])
     bb = dict(seed=cfg['seed'], spec=cfg['spec'], cring_args=cring_args, resume=snap['b'] if snap else None)
     obs = None if view is None else dict(mode='offscreen', stream=view, title=f'C 조종 · 시드 {cfg["seed"]}')
     r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb, observer=obs, agent_slots=cfg['n_agents'])   # 칸 수 = 사람 수(죽어도 칸은 남는다)
@@ -55,18 +52,131 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
         r.close(); ring.close()
 
 
+FOOD = dict(meat='flesh', cooked_meat='cooked_flesh')
+MEAT_HALF = (0.05, 0.03, 0.02)          # 고기 덩이 10 × 6 × 4 cm(약 250 g): 한 손에 쥔다
+BOWL = dict(a=0.18, H=0.09, t=0.008, water=1.0)   # 물그릇(EXP06 그릇 꼴), 물 kg
+POND_DEPTH, POND_LEVEL = 0.3, 0.05      # 웅덩이: 땅을 0.3 m 파고 둘레 땅보다 5 cm 낮게 채운다
+SCENE_KEYS = {'kind', 'n', 'around', 'at', 'r', 'ang', 'size'}
+BODY_KEYS = {'hunger', 'thirst', 'temp', 'sleepy'}
+
+
+def scene_kinds():
+    from ..i_interface.sandbox import KINDS
+    return (*FOOD, 'bowl', 'pond', *[k for k in KINDS if k != 'person'])
+
+
+def check_setup(scene, body, n):
+    """장면·시작 몸 설정을 프로세스를 띄우기 전에 본다(ValueError)."""
+    from . import physiology as P
+    for it in scene:
+        if not isinstance(it, dict) or it.get('kind') not in scene_kinds(): raise ValueError(f'scene: kind must be one of {scene_kinds()}: {it!r}')
+        if set(it) - SCENE_KEYS: raise ValueError(f'scene: unknown keys {sorted(set(it) - SCENE_KEYS)}')
+        if not 0 <= it.get('around', 0) < n: raise ValueError(f'scene: around must be a person 0..{n - 1}')
+        if int(it.get('n', 1)) < 0 or float(it.get('size', 1.0)) <= 0: raise ValueError('scene: n >= 0 and size > 0')
+    bodies = body if isinstance(body, (list, tuple)) else [body or {}] * n
+    if len(bodies) != n: raise ValueError(f'body: one dict per person ({n})')
+    h0 = 1 - P.GLY_MAX / (P.GUT_FULL + P.GLY_MAX)
+    for d in bodies:
+        d = d or {}
+        if set(d) - BODY_KEYS: raise ValueError(f'body: unknown keys {sorted(set(d) - BODY_KEYS)} (known {sorted(BODY_KEYS)})')
+        if not h0 - 1e-9 <= d.get('hunger', h0) <= 1: raise ValueError(f'body: hunger {h0:.2f}..1 (below {h0:.2f} needs food in the stomach)')
+        if not 0 <= d.get('thirst', 0) <= 1 or not 0 <= d.get('sleepy', 0) <= 1: raise ValueError('body: thirst and sleepy 0..1')
+        if not P.K0 + 30 <= d.get('temp', P.T_SET) <= P.K0 + 42: raise ValueError('body: temp in K, 30..42 °C')
+
+
+def pond_cells(x, y, R):
+    """웅덩이 칸(물 격자 1 m, 정수 좌표에 맞춘다): 가운데가 (x, y)에서 R 안인 칸들과 (x, y)가 든 칸. [(칸 x0, 칸 y0)]."""
+    i0, j0 = int(np.floor(x)), int(np.floor(y)); n = int(np.ceil(R)) + 1
+    cells = {(i0, j0)} | {(i, j) for i in range(i0 - n, i0 + n + 1) for j in range(j0 - n, j0 + n + 1) if np.hypot(i + 0.5 - x, j + 0.5 - y) <= R}
+    return sorted(cells)
+
+
+def _spots(cfg):
+    """장면 항목마다 놓을 자리 [(종류, x, y, yaw, size)]. 시드에서 정해진다. 사람 처음 자리에서 0.4 m(웅덩이는 칸 네모에서 0.3 m) 안이면 다시 뽑는다."""
+    rng = np.random.default_rng([cfg['seed'], 146]); homes = [(3.0 * k, 0.0, 0.0) for k in range(cfg['n_agents'])]; out = []
+    pick = lambda v: float(rng.uniform(*v)) if np.ndim(v) else float(v)
+    for it in cfg.get('scene') or ():
+        kind, size = it['kind'], float(it.get('size', 1.0))
+        for _ in range(int(it.get('n', 1))):
+            for _try in range(100):
+                cx, cy, yaw = (*it['at'], 0.0) if 'at' in it else homes[it.get('around', 0)]
+                r = pick(it.get('r', 0.0 if 'at' in it else (0.6, 1.5))); a = yaw + pick(it.get('ang', (-np.pi, np.pi)))
+                x, y = cx + r * np.cos(a), cy + r * np.sin(a)
+                if kind != 'pond':
+                    if min(np.hypot(x - hx, y - hy) for hx, hy, _ in homes) >= 0.4: break
+                    continue
+                cells = pond_cells(x, y, size)                       # 칸 네모까지의 거리
+                if min(np.hypot(max(c0 - hx, 0, hx - c0 - 1), max(c1 - hy, 0, hy - c1 - 1)) for c0, c1 in cells for hx, hy, _ in homes) >= 0.3: break
+            else: raise ValueError(f'scene: no room for {kind} away from every person')
+            out.append((kind, x, y, a, cells if kind == 'pond' else None))
+    return out
+
+
+def build_world(cfg):
+    """Env의 세계(A146): 사람을 x축 3 m 간격으로 세우고(yaw 0, +x를 본다), scene 항목을 놓고, 시작 몸(body)을 건다. 관측에는 아무것도 더하지 않는다.
+    scene 항목 dict: kind(scene_kinds()), n(개수, 1), around(사람 번호, 0) 또는 at((x, y) 세계 좌표), r(거리 m, 수 또는 (최소, 최대) 고르게,
+      around면 (0.6, 1.5), at이면 0), ang(사람이 보는 쪽에서 + 왼쪽 rad, 수 또는 범위, (−π, π)), size(웅덩이 반지름 m, 1).
+      meat·cooked_meat: 고기 덩이 약 250 g. bowl: 물 1 kg 든 나무 그릇. pond: 깊이 0.3 m로 판 웅덩이(물가에서 쪼그려 마신다). 물 격자(1 m 칸, 정수 좌표)를 따른다: 가운데가 size 안인 칸들(pond_cells), 사람 처음 자리에서 0.3 m 넘게 떨어진다.
+      그 밖(돌·부싯돌·막대·나무·토끼·사슴 등)은 놀이터 놓기와 같다.
+    body: dict 하나(모두) 또는 사람마다 dict 목록. hunger(0.32~1: 0.32 = 글리코겐 가득·위 빔, 기본), thirst(0~1, 1 = 몸무게 7 % 물 잃음),
+      temp(K), sleepy(0~1). 보충으로 들어오는 사람(birth)은 기본 몸이다."""
+    from ..w_world.world import World
+    from ..w_world import terrain
+    from ..i_interface.sandbox import put
+    from . import physiology as P
+    spots = _spots(cfg); ponds = [s for s in spots if s[0] == 'pond']; H = None
+    if ponds:                                                    # 웅덩이는 땅을 판다(세계를 만들 때 지형으로: 스냅숏에 들어간다)
+        from ..w_world.nature import stream_segments
+        xs, H = terrain.generate(cfg['seed'], streams=stream_segments(cfg['seed']) if cfg['nature'] else None, relief=bool(cfg['nature']))
+        X, Y = np.meshgrid(xs, xs); levels = []                 # 원점 청크(Env는 detail_chunk (0, 0)): 창 좌표 = 세계 좌표
+        for _, x, y, _, cells in ponds:
+            g = float(H[np.unravel_index(np.argmin(np.hypot(X - x, Y - y)), H.shape)])
+            for c0, c1 in cells:                                 # 칸 네모(테두리 포함)의 지형 점을 판다: 물 칸 바닥(칸 가운데 점)과 충돌 지형이 같다
+                m = (X >= c0 - 1e-6) & (X <= c0 + 1 + 1e-6) & (Y >= c1 - 1e-6) & (Y <= c1 + 1 + 1e-6); H = np.where(m, np.minimum(H, g - POND_DEPTH), H)
+            levels.append(g - POND_LEVEL)
+    w = World(seed=cfg['seed'], threads=cfg['threads'], nature=cfg['nature'], physio_rate=cfg['physio_rate'], birth=cfg.get('birth', 0),
+              predators=cfg.get('predators', 0), head_turn=cfg.get('head_turn', False), heights=H)
+    for k in range(cfg['n_agents']): w.add_agent(3.0 * k, 0.0, 0.0)
+    for kind, x, y, a, R in spots:
+        g = w.ground(x, y); q = [np.cos(a / 2), 0, 0, np.sin(a / 2)]
+        if kind in FOOD: w.add_object(FOOD[kind], 'box', MEAT_HALF, [x, y, g + MEAT_HALF[2] + 0.002], q=q)
+        elif kind == 'bowl':
+            from ..experiments.common import box_bowl
+            parts, inner = box_bowl(BOWL['a'], BOWL['H'], BOWL['t']); o = w.add_object('wood', 'compound', parts, [x, y, g + 0.0005], q=q)
+            w.water.containers.add(o, inner); w.water.containers.pour_in(o, BOWL['water'], ('external', 'world'))
+        elif kind != 'pond': put(w, kind, x, y, a)
+    if ponds:
+        s = w.water.surf; assert s.cell == 1.0 and np.all(s.o == np.round(s.o)), 'pond_cells assumes a 1 m water grid on integer coordinates'
+        for (_, _, _, _, cells), lv in zip(ponds, levels):
+            m = np.zeros_like(s.h, bool)
+            for c0, c1 in cells: m[int(c1 - s.o[1]), int(c0 - s.o[0])] = True
+            w.water.fill(lv, mask=m)
+    body = cfg.get('body'); ph = w.physio
+    for k, d in enumerate(body if isinstance(body, (list, tuple)) else [body or {}] * cfg['n_agents']):
+        d = d or {}
+        if 'hunger' in d: ph.gly[k] = (1 - d['hunger']) * (P.GUT_FULL + P.GLY_MAX)
+        if 'thirst' in d: w.ledger.transfer(P.water_acc(k), ('external', 'world'), d['thirst'] * P.WEAK * P.MASS)
+        if 'temp' in d: ph.T[k] = d['temp']
+        if 'sleepy' in d: ph.S[k] = d['sleepy']
+    ph.sig = ph.signals()
+    return w
+
+
 def roster(w):
     """사람 표(A135): 사람마다 번호·칸·들어온 틱·죽은 틱·부모(사람 번호). 자리 좌표·사체 물체는 정답이라 뺀다."""
     return [dict(person=i, seat=p['seat'], born=p['born'], died=p['died'], parents=p['parents']) for i, p in enumerate(w.people)]
 
 
 class Env:
-    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=2.0, threads=4, timeout=300.0, view=None, birth=0, predators=0, head_turn=False):
-        """view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다.
+    def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=2.0, threads=4, timeout=300.0, view=None, birth=0, predators=0, head_turn=False, scene=None, body=None):
+        """scene·body: 처음 장면과 시작 몸(A146, build_world). 세계를 만들 때만 쓰고 관측에는 아무것도 더하지 않는다. reset마다 같은 장면이다(다른 장면은 다른 seed).
+        view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다.
         birth: 태어나기(A135) 0 끔, 1 보충(죽은 사람이 사체가 되고 60초 뒤 그 사람의 처음 자리에서 어른 한 명이 들어와 같은 칸을 쓴다).
         head_turn: 고개 좌우(gaze_yaw) 켜기(A144, 기본 꺼짐: 꺼지면 명령이 0으로 걸리고 입·눈·귀가 몸통 앞에 있다).
         칸의 살아 있음(obs['body'][:, 7])이 0 → 1로 바뀌면 그 칸에 새 사람이 들어온 것이다. 누가 누구인지는 env.people()."""
-        self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads, birth=birth, predators=predators, head_turn=head_turn)
+        self.cfg = dict(seed=seed, n_agents=n_agents, spec=spec, render=render, sound=sound, nature=nature, physio_rate=physio_rate, threads=threads, birth=birth, predators=predators, head_turn=head_turn,
+                        scene=[dict(it) for it in scene or ()], body=body)
+        check_setup(self.cfg['scene'], body, n_agents)
         if view is not None:
             host, _, port = str(view).rpartition(':'); view = (host or '127.0.0.1', int(port))
         self.view = view; self.timeout = None if view else timeout; self.n = n_agents; self.proc = None; self.actions = []
@@ -115,7 +225,7 @@ class Env:
 
     def restore(self, blob):
         """저장한 시점으로. 반환: 그 시점의 관측. 스냅숏이 없는 옛 blob은 새로 띄워 행동 열을 다시 돌린다."""
-        if dict(blob['cfg'], birth=blob['cfg'].get('birth', 0), predators=blob['cfg'].get('predators', 0)) != self.cfg: raise ValueError('restore: different config')   # birth 없는 옛 blob은 끔
+        if dict(blob['cfg'], birth=blob['cfg'].get('birth', 0), predators=blob['cfg'].get('predators', 0), scene=blob['cfg'].get('scene', []), body=blob['cfg'].get('body')) != self.cfg: raise ValueError('restore: different config')   # birth 없는 옛 blob은 끔
         if blob.get('snap') is None:
             obs = self.reset()
             for a in blob['actions']: obs = self.step(a)

@@ -16,7 +16,7 @@ A 3D physics simulation of a natural world with people in it. The people have se
 - **Water, heat and fire:** surface water, buoyancy and drag, soil moisture, water in containers, freezing and melting, heat flow, ignition, spreading fire, charcoal and ash.
 - **Living things:** plants that grow, trees that can be felled, wild animals whose numbers recover, an optional predator, food that cooks and rots.
 - **People:** a capsule body with two arms and hands that grip, release and bind; walking, squatting and lying down; eyes (rendered cameras), ears, touch, proprioception, smell and taste; voice; hunger, thirst, body temperature, fatigue, injury, sleep and death. Three sense settings (low, basic, human). Head turning is optional and off by default.
-- **Control API:** `Env` steps the world, returns observations, takes actions, and saves, restores, records and replays runs.
+- **Control API:** `Env` steps the world, returns observations, takes actions, and saves, restores, records and replays runs. When it builds the world it can place food, water and other things around each person and set each person's starting hunger, thirst, body temperature and sleepiness (`scene`, `body`; see `build_world` in `src/origo/b_body/env.py`).
 - **Viewer:** a browser view with a free camera and the people's eyes, pause and speed controls, poking objects, and a sandbox for placing things.
 - **Experiments:** eleven scripted experiments pass: stone tools, wood splitting, fire, building, pottery, farming, hunting, sound, marking, binding and hafting.
 
