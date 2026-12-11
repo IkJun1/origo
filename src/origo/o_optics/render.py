@@ -58,7 +58,7 @@ def main(bus_args, conn, e_every=0):
             if rs.apply(m): pass
             else:
                 rs = RenderScene(m[1], bus.n_slots, shadows=True, shadow_map=EYE_SHADOW_MAP); torso = m[1]['torso_slots']; last = None
-                cams = add_cams(rs); eyes = Eyes(rs, cams)
+                cams = add_cams(rs); eyes = Eyes(rs, cams); bus.ctr[RENDER_READY] = 1   # 새 장면 준비(Env 되돌리기가 기다린다, A147)
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
         tick = int(bus.ctr[WRITTEN]); G = bus.gaze.copy(); Y = bus.gaze_yaw.copy(); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick

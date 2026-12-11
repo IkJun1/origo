@@ -1,3 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "origo"
+version = "0.1.0"
+description = "Physics world with simulated people, driven through the Env API"
+requires-python = ">=3.12"
+# 의존성은 environment.yml이 정한다(SAPIEN·Jolt 빌드와 버전이 묶여 있다). 여기 적으면 pip가 다른 버전을 깔 수 있다
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+origo = ["_core*.so"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
 testpaths = ["tests"]

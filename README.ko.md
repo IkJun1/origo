@@ -102,7 +102,7 @@
 ### 그 밖의 명령
 
 - 자연 세계를 돌아다니며 보기(지도는 `/map`): `.wsenv/ws-a/bin/python tools/world_view.py --web 8000`. `--seed N`은 다른 세계, `--cam X Y Z YAW PITCH`는 첫 시점, `--speed 8`은 빨리 돌리기다. 화면 왼쪽 위 '놓기'에서 종류를 고르고 땅을 누르면 사람·동물·돌·나무를 놓고, '내 캐릭터'(j)로 사람 하나를 조종한다(w s a d 걷기, Shift 달리기, 끌기 둘러보기, e 집기/놓기, z 쪼그리기, j 그만).
-- 직접 짠 코드로 `Env`를 거쳐 사람을 움직이기: [examples/c_example.py](examples/c_example.py)(화면 없음), [examples/c_view.py](examples/c_view.py)(브라우저 화면). 돌리기: `PYTHONPATH=src .wsenv/ws-a/bin/python examples/c_example.py`. 다른 저장소에서 쓸 때는 이 저장소의 `src`를 `PYTHONPATH`에 넣는다.
+- 직접 짠 코드로 `Env`를 거쳐 사람을 움직이기: [examples/c_example.py](examples/c_example.py)(화면 없음), [examples/c_view.py](examples/c_view.py)(브라우저 화면). 돌리기: `PYTHONPATH=src .wsenv/ws-a/bin/python examples/c_example.py`. 다른 저장소에서 `origo`를 쓰려면 C++ 코어를 먼저 빌드한 뒤, `environment.yml`의 패키지가 있는 Python 환경에 이 저장소를 편집 모드로 설치한다: `pip install -e /이/저장소/경로`.
 - 전체 시험(약 12분, GPU를 쓴다): `.wsenv/ws-a/bin/python -m pytest -q`
 - 속도 시험(P08)만: `.wsenv/ws-a/bin/python bench/p03.py`
 - 여러 잡음 시드에서 실험 성공률 보기: `PYTHONPATH=src .wsenv/ws-a/bin/python -m origo.experiments.seeds exp01 exp07 --seeds 0 1 2 3 4`

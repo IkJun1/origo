@@ -95,7 +95,7 @@ Everything installed goes into `.wsenv/` (Python environment, tools, download ca
 ### More commands
 
 - Walk around a seeded natural world (map at `/map`): `.wsenv/ws-a/bin/python tools/world_view.py --web 8000`. `--seed N` gives a different world and `--speed 8` runs faster. Use "Place" at the top left to put people, animals, stones or trees on the ground, and "My character" (`j`) to steer one person (`w s a d` walk, Shift run, drag to look, `e` pick up or drop, `z` crouch, `j` stop).
-- Drive people from your own code through `Env`: [examples/c_example.py](examples/c_example.py) (no screen) and [examples/c_view.py](examples/c_view.py) (browser view). Run them as `PYTHONPATH=src .wsenv/ws-a/bin/python examples/c_example.py`; from another repository, put this repository's `src` on `PYTHONPATH`.
+- Drive people from your own code through `Env`: [examples/c_example.py](examples/c_example.py) (no screen) and [examples/c_view.py](examples/c_view.py) (browser view). Run them as `PYTHONPATH=src .wsenv/ws-a/bin/python examples/c_example.py`. To use `origo` from another repository, build the C++ core first, then install this repository in editable mode into a Python environment that has the packages from `environment.yml`: `pip install -e /path/to/this/repository`.
 - Full test suite (about 12 minutes, uses the GPU): `.wsenv/ws-a/bin/python -m pytest -q`
 - Speed regression (P08): `.wsenv/ws-a/bin/python bench/p03.py`
 - Experiment success over several noise seeds: `PYTHONPATH=src .wsenv/ws-a/bin/python -m origo.experiments.seeds exp01 exp07 --seeds 0 1 2 3 4`

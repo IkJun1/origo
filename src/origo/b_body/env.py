@@ -8,8 +8,8 @@
 - 결정론(BI4): 같은 시드·같은 행동 열이면 관측이 비트 같다. 행동은 관측 O_s에 대한 답 A_s이고, A는 40 ms 뒤에 적용한다(7.1절).
 - 보상은 없다(BI5). 몸 안 신호(obs['body'])를 보상으로 쓸지는 C가 정한다.
 - 저장·복원(BI5): blob = env.save()는 그 시점의 스냅숏(세계 + 지연 안의 감각·명령 + B 상태 + 지금 관측)과 행동 열을 담는다.
-  env.restore(blob)은 프로세스를 새로 띄워 스냅숏에서 이어 간다(돈 길이와 상관없이 몇 초). 행동 열만 있는 옛 blob(version 1)은 다시 돌린다.
-- 기록(BI6): 설정 + 행동 열이면 어느 시점이든 다시 만든다. env.record(path) / Env.replay(path). reset은 프로세스를 새로 띄운다.
+  env.restore(blob)은 프로세스 안에서 스냅숏으로 되돌린다(A147, 수십 ms. 프로세스가 없으면 새로 띄운다). 행동 열만 있는 옛 blob(version 1)은 다시 돌린다.
+- 기록(BI6): 설정 + 행동 열이면 어느 시점이든 다시 만든다. env.record(path) / Env.replay(path). 처음 reset만 프로세스를 띄운다.
   장면은 평지에 개체를 x축으로 3 m 간격으로 세운다(nature=True면 자연 세계). scene·body로 먹을 것·물과 시작 몸을 정한다(build_world).
 - 화면(view): Env(..., view=8000)이면 http://127.0.0.1:8000/ 에서 C가 조종하는 사람을 본다(자유 시점·따라가기·개체 눈). 화면을 켜면 세계가 벽시계를 따른다
   (기본 1배, 화면에서 정지·배속. C가 느리면 그만큼 느려진다). 관측은 화면이 없을 때와 같고, 화면에서는 세계를 바꾸지 못한다(저장·복원·찌르기 없음).
@@ -19,6 +19,10 @@ import time
 import numpy as np
 from .ring import CRing, OBS_SEQ, ACT_SEQ, STOP
 from ..o_optics.bus import RING
+
+
+class Reload(Exception):
+    """A 프로세스 안 되돌리기가 끝났다: 옛 세계의 제어 틱을 버린다."""
 
 
 def a_main(cfg, cring_args, conn, snap=None, view=None):
@@ -41,11 +45,14 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
     def idle(q):
         poll()
         for m in [m for m in msgs if m[0] in ('save', 'people') and m[1] == q]: msgs.remove(m); conn.send(r.snapshot() if m[0] == 'save' else roster(r.w))
+        for m in [m for m in msgs if m[0] == 'load' and m[1] == q]: msgs.remove(m); r.reload(m[2]); raise Reload   # 지금 제어 틱은 옛 세계의 것
     r.idle = idle
     try:
         while not ring.ctr[STOP] and 'close' not in msgs:
             if view is not None and not r.pace(): poll(); continue   # 화면: 벽시계·정지·배속을 따른다
-            r.control_tick(); poll()
+            try: r.control_tick()
+            except Reload: pass
+            poll()
     except RuntimeError:
         if not ring.ctr[STOP]: raise
     finally:
@@ -169,7 +176,10 @@ def roster(w):
 
 class Env:
     def __init__(self, seed=0, n_agents=1, spec='basic', render=True, sound=True, nature=False, physio_rate=2.0, threads=4, timeout=300.0, view=None, birth=0, predators=0, head_turn=False, scene=None, body=None):
-        """scene·body: 처음 장면과 시작 몸(A146, build_world). 세계를 만들 때만 쓰고 관측에는 아무것도 더하지 않는다. reset마다 같은 장면이다(다른 장면은 다른 seed).
+        """physio_rate: 생활 시계 배율(A140). 몸·하늘·식물·부패·동물이 함께 따른다. 1~3을 쓴다: 행동(걷기·씹기·일)은 물리 시간을 써서 배율이 4를 넘으면
+        생활 하루에 하루치 일이 들어가지 않고, 열 내기·잃기는 물리 그대로라 체온 균형도 어긋난다. 신호마다 따로 정하는 배율은 두지 않는다(한 생활 시계가 깨진다).
+        드문 몸 신호 보상은 시작 몸(body: 배고픈 채로 음식 곁에서)으로 줄인다.
+        scene·body: 처음 장면과 시작 몸(A146, build_world). 세계를 만들 때만 쓰고 관측에는 아무것도 더하지 않는다. reset마다 같은 장면이다(다른 장면은 다른 seed).
         view: 화면 [HOST:]PORT(정수 PORT면 127.0.0.1). 설정(cfg)에 넣지 않는다: 화면은 관측을 바꾸지 않아 기록·복원에 상관없다.
         birth: 태어나기(A135) 0 끔, 1 보충(죽은 사람이 사체가 되고 60초 뒤 그 사람의 처음 자리에서 어른 한 명이 들어와 같은 칸을 쓴다).
         head_turn: 고개 좌우(gaze_yaw) 켜기(A144, 기본 꺼짐: 꺼지면 명령이 0으로 걸리고 입·눈·귀가 몸통 앞에 있다).
@@ -179,7 +189,7 @@ class Env:
         check_setup(self.cfg['scene'], body, n_agents)
         if view is not None:
             host, _, port = str(view).rpartition(':'); view = (host or '127.0.0.1', int(port))
-        self.view = view; self.timeout = None if view else timeout; self.n = n_agents; self.proc = None; self.actions = []
+        self.view = view; self.timeout = None if view else timeout; self.n = n_agents; self.proc = None; self.actions = []; self._blob0 = None
 
     def _start(self, snap=None):
         ctx = mp.get_context('spawn'); self.ring = CRing(self.n, spec=self.cfg['spec']); self.conn, child = ctx.Pipe()
@@ -194,8 +204,17 @@ class Env:
         return self.ring.obs[s % RING].copy()
 
     def reset(self):
+        """처음 관측. 처음에는 프로세스를 띄우고 묶음 0의 스냅숏을 둔다. 그 뒤 reset은 프로세스 안에서 그 스냅숏으로 되돌린다(A147, 새로 띄운 것과 관측이 비트 같다)."""
+        if self.proc is not None and self.proc.is_alive() and self._blob0 is not None: return self._load(self._blob0)
         if self.proc is not None: self.close()
-        self._start(); self.actions = []; return self._wait(0)
+        self._start(); self.actions = []; o = self._wait(0); self._blob0 = self.save(); return o
+
+    def _load(self, blob):
+        """A·B 프로세스 안에서 blob 시점으로(A147). B가 불러온 관측을 낼 때까지 기다린다."""
+        self.ring.ctr[ACT_SEQ] = -1; self.ring.ctr[OBS_SEQ] = -1          # B가 옛 묶음 행동을 읽지 않고, 옛 관측을 새 것으로 보지 않게
+        try: self.conn.send(('load', self.seq, blob['snap']))
+        except (BrokenPipeError, OSError): raise RuntimeError('A process died') from None
+        self.seq = blob['snap']['b']['seq']; self.actions = list(blob['actions']); return self._wait(self.seq)
 
     def step(self, actions):
         a = np.asarray(actions)
@@ -230,6 +249,7 @@ class Env:
             obs = self.reset()
             for a in blob['actions']: obs = self.step(a)
             return obs
+        if self.proc is not None and self.proc.is_alive(): return self._load(blob)
         if self.proc is not None: self.close()
         self._start(blob['snap']); self.actions = list(blob['actions']); return self._wait(self.seq)
 
@@ -261,4 +281,4 @@ class Env:
         except (BrokenPipeError, OSError): pass                # A가 이미 죽었다: 정리만 한다
         self.proc.join(30)
         if self.proc.is_alive(): self.proc.terminate()
-        self.ring.close(); self.proc = None
+        self.ring.close(); self.proc = None; self._blob0 = None

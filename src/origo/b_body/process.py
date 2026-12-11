@@ -27,9 +27,15 @@ def main(bus_args, seed=0, spec='basic', cring_args=None, policy=None, wait_imag
             O = b.sense(S, img)
         if cr is not None:
             cr.obs[seq % RING] = O; cr.ctr[OBS_SEQ] = seq
+            loaded = None
             while cr.ctr[ACT_SEQ] < seq and not stop():
-                if conn is not None and conn.poll(): conn.recv(); conn.send(dict(b=b.state(), seq=seq, S=S, O=O))
+                if conn is not None and conn.poll():
+                    m = conn.recv()
+                    if m == 'state': conn.send(dict(b=b.state(), seq=seq, S=S, O=O))
+                    else: loaded = m[1]; break                       # ('load', 상태): Env 되돌리기(A147)
                 time.sleep(1e-4)
+            if loaded is not None:
+                b.load(loaded['b']); seq = loaded['seq']; S = loaded['S']; O = loaded['O']; continue   # 불러온 관측을 내고 그 행동을 기다린다
             act = cr.act[seq % RING].copy()
         elif policy == 'scripted':
             from ..i_interface import scripted

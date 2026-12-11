@@ -299,6 +299,29 @@ class Runner:
         bus.gaze[:] = snap['gaze']; bus.gaze_yaw[:] = snap.get('gaze_yaw', 0.0); bus.ctr[SENSE_SEQ] = self.seq - 1
         if self.sound: self.sconn.send(('replay', self.w.acoustics.jobs)); self.sent = [j['tick'] for j in self.w.acoustics.jobs[-2:]]
 
+    def reload(self, snap):
+        """Env 되돌리기(A147): 프로세스를 다시 띄우지 않고 스냅숏 snap(snapshot())으로. 물리가 명령을 기다리는 동안(idle) 부른다.
+        렌더·소리를 비우고 카운터를 새 시간선으로 돌린 뒤 세계를 바꾸고(_swap), B에 상태를 넘긴다. 부른 쪽은 지금 제어 틱을 버린다(Reload)."""
+        from .world import World
+        bus = self.bus; alive = lambda: all(p.is_alive() for p in self.procs)
+        while self.render and bus.ctr[RENDERED] < bus.ctr[WRITTEN] and not bus.ctr[STOP]:
+            if not alive(): raise RuntimeError('a child process died')
+            time.sleep(0)
+        while self.sound and self.sent and bus.ctr[SOUND_DONE] < self.sent[-1] and not bus.ctr[STOP]:
+            if not alive(): raise RuntimeError('a child process died')
+            time.sleep(0)
+        w = World.restore(snap['world'], self.w.threads)
+        import gc; gc.collect()                              # 옛 세계는 순환 참조라 자동 수집이 늦다(파이썬 객체는 적고 코어 메모리가 크다): 되돌릴 때마다 쌓였다
+        self.queue.clear()                                   # _swap이 B 명령을 기다리지 않게(대기열은 load_snapshot이 스냅숏 것으로)
+        if self.render: bus.ctr[[WRITTEN, TAKEN, RENDERED]] = -1; bus.img_tick[:] = -1; bus.ctr[RENDER_READY] = 0
+        if self.sound: bus.ctr[SOUND_DONE] = -1
+        bus.cmd_seq[:] = snap['waiting'][0] - 1
+        self._swap(w); self.load_snapshot(snap)
+        while self.render and not bus.ctr[RENDER_READY] and not bus.ctr[STOP]:   # 렌더가 새 장면을 받기 전에 다음 프레임을 그리지 않게
+            if not alive(): raise RuntimeError('a child process died')
+            time.sleep(0)
+        self.bconn.send(('load', snap['b']))
+
     def control_tick(self):
         self.observer_commands()
         if self.oconn is not None:
