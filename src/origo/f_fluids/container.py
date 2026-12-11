@@ -11,6 +11,7 @@
 shortcut: 그릇 벽으로 나가는 열이 없다(수면만 언다). 언 그릇을 뒤집어도 얼음은 속에 남는다. 용기 속 물은 출렁이지 않고 질량 중심을 옮기지 않는다. 비가 용기에 들어가지 않고 용기 속 물은 증발하지 않는다.
 수면은 물 갱신마다 세계 좌표 다각형으로 그린다(들고 다니면 최대 40 ms 늦게 따라온다)."""
 import numpy as np
+from scipy.optimize import brentq
 from scipy.spatial import ConvexHull
 
 RHO = 1000.0
@@ -34,6 +35,7 @@ def vol_below(V, E, L):
 class Containers:
     def __init__(self, world, water):
         self.w = world; self.water = water; self.c = {}      # 물체 -> dict(cav, E, top, holes, V, L)
+        self._memo = {}                                       # 수위·vol_below 캐시(A149), 스냅숏 밖: 입력이 같으면 답이 같다
 
     def account(self, obj): return ('water', 'in', obj)
 
@@ -80,7 +82,7 @@ class Containers:
                     q = min(CD * A * np.sqrt(2 * G * (L - hp[2])) * dt, self.liquid(obj)); self._drop(obj, q * RHO, hp); vol -= q
             vol = self._fill_from_pond(obj, c, V, spill_z, spill_p, vol, others, dt)
             L = self._level(V, c['E'], vol, others) if vol > 0 else None
-            c['L'] = L; c['P'] = vol_below(V, c['E'], L)[1] if L is not None else np.zeros((0, 3))
+            c['L'] = L; c['P'] = self._vb(V, c['E'], L)[1] if L is not None else np.zeros((0, 3))
             self._mass(obj, c)
             if L is not None and len(others):
                 v = w.core.poses64(np.array([w.objects[obj]['body']], np.uint32))[0, 7:10]
@@ -110,17 +112,27 @@ class Containers:
         return float(self.w.core.submerged(others, np.array([0.0, 0.0, L]), np.array([0.0, 0.0, 1.0]))[:, 1].sum())
 
     def _held(self, V, E, L, others):
-        return vol_below(V, E, L)[0] - self._displaced(others, L)
+        return self._vb(V, E, L)[0] - self._displaced(others, L)
+
+    def _vb(self, V, E, L):
+        """vol_below 캐시(A149): 답은 (V, E, L)만의 함수라 가만있는 그릇의 넘침 한도·수면 다각형을 다시 세지 않는다."""
+        key = (V.tobytes(), E.tobytes(), float(L)); memo = self._memo
+        if key not in memo:
+            if len(memo) > 1024: memo.clear()
+            memo[key] = vol_below(V, E, L)
+        return memo[key]
 
     def _level(self, V, E, vol, others):
-        """속에서 물 부피 vol의 수위(이분법 40번). 입구 위로는 속 껍질이 없어 입구 높이에서 멈춘다."""
+        """속에서 물 부피 vol의 수위(Brent, xtol 1e-13 m, 껍질 약 10개. 이분법 40번과 8e-14 m 안에서 같다, A149). 입구 위로는 속 껍질이 없어 입구 높이에서 멈춘다."""
         lo, hi = V[:, 2].min(), V[:, 2].max()
         if vol <= 0: return lo
-        for _ in range(40):
-            mid = 0.5 * (lo + hi)
-            if self._held(V, E, mid, others) < vol: lo = mid
-            else: hi = mid
-        return 0.5 * (lo + hi)
+        # 속에 다른 몸체가 없으면 수위는 (V, E, vol)만의 함수: 가만있는 그릇은 풀이를 건너뛴다(A149)
+        key = ('L', V.tobytes(), E.tobytes(), float(vol)) if len(others) == 0 else None
+        if key in self._memo: return self._memo[key]
+        f = lambda L: vol_below(V, E, L)[0] - self._displaced(others, L) - vol     # f(lo) < 0
+        L = hi if f(hi) < 0 else brentq(f, lo, hi, xtol=1e-13)                       # 넘치게 찼으면 입구 높이
+        if key is not None: self._memo[key] = L
+        return L
 
     def _drop(self, obj, kg, p):
         """용기에서 나간 물 kg이 점 p에서 아래로 떨어진다: 그 아래 입구가 있는 다른 용기(가장 높은 것)로, 없으면 지표수 칸으로."""
