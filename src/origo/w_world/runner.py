@@ -84,8 +84,9 @@ class Runner:
         self.rejected = 0; self.frame_tick = -1; self.prev_frame = -1; self.kicks = None; self.driver = None; self.voices = np.zeros((n, 160), np.float32)
         if render:
             a, b = self.ctx.Pipe(); from ..o_optics import render as R
-            p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); self.procs.append(p); self.rconn = a
-            a.send(self.package())
+            p = self.ctx.Process(target=R.main, args=(self.bus.args(), b, e_every), daemon=True); p.start(); b.close(); self.procs.append(p); self.rconn = a
+            try: a.send(self.package())
+            except BrokenPipeError: self.close(); raise RuntimeError('a child process died at start (see its traceback above)') from None
         self.oconn = None; self.paused = False; self.speed = None; self.saved = None; self.cam_chunk = None; self.map_tick = -1
         self.step_n = 0; self.status_wall = 0.0                # 정지 중 한 걸음(제어 틱 수), 관찰자 상태 줄을 마지막으로 보낸 벽시계
         self.on_restart = None    # 관찰자 '처음부터': 새 World를 돌려준다(실험 보기가 장면을 다시 만든다)
@@ -98,22 +99,24 @@ class Runner:
         self.idle = None; self._resume = None; self._waiting = None; self.bconn = None   # Env 저장·복원(snapshot / load_snapshot)
         if observer:
             a, b = self.ctx.Pipe(); from ..i_interface import observer as O
-            p = self.ctx.Process(target=O.main, args=(self.bus.args(), b), kwargs=observer, daemon=True); p.start(); self.procs.append(p); self.oconn = a
-            a.send(self.package())
+            p = self.ctx.Process(target=O.main, args=(self.bus.args(), b), kwargs=observer, daemon=True); p.start(); b.close(); self.procs.append(p); self.oconn = a
+            try: a.send(self.package())
+            except BrokenPipeError: self.close(); raise RuntimeError('a child process died at start (see its traceback above)') from None
         if sound:
             a, b = self.ctx.Pipe(); from ..a_acoustics import sound as S
-            p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); self.procs.append(p); self.sconn = a; self.sproc = p
+            p = self.ctx.Process(target=S.main, args=(self.bus.args(), b), daemon=True); p.start(); b.close(); self.procs.append(p); self.sconn = a; self.sproc = p
         self.bprocs = []
         if b_procs and b_body is not None:
             from ..b_body import process as BP
             self.bconn, bc = self.ctx.Pipe()                    # B 상태 묻기(스냅숏)
-            p = self.ctx.Process(target=BP.main, args=(self.bus.args(),), kwargs=dict(b_body, wait_image=render, conn=bc), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
+            p = self.ctx.Process(target=BP.main, args=(self.bus.args(),), kwargs=dict(b_body, wait_image=render, conn=bc), daemon=True); p.start(); bc.close(); self.procs.append(p); self.bprocs.append(p)
         elif b_procs:
             from ..i_interface import b_mock
             for k in range(n):
                 p = self.ctx.Process(target=b_mock.main, args=(k, self.bus.args(), render, corrupt_every, k in b_voice), daemon=True); p.start(); self.procs.append(p); self.bprocs.append(p)
         t0 = time.perf_counter()
         while (render and not self.bus.ctr[RENDER_READY]) or (sound and not self.bus.ctr[SOUND_READY]) or (observer and not self.bus.ctr[OBS_READY]):
+            if not all(p.is_alive() for p in self.procs): self.close(); raise RuntimeError('a child process died at start (render/sound/observer/B: see its traceback above)')
             if time.perf_counter() - t0 > 300: raise RuntimeError('render/sound process did not start')
             time.sleep(0.01)
 
@@ -276,7 +279,8 @@ class Runner:
         self.bconn.send('state'); b = self.bconn.recv()
         if b['seq'] != q: raise RuntimeError(f'snapshot: B waits for {b["seq"]}, physics for {q}')
         seqs = [q] + [x for x, _ in self.queue]
-        fts = {int(bus.sense[x % RING]['frame_tick'][0]) for x in seqs} | {self.frame_tick, self.prev_frame}
+        # 영상은 B가 아직 읽지 않은 묶음(q 뒤)의 프레임만: q의 감각·관측은 B 상태에 있다. q의 프레임까지 넣으면 4프레임이 되어 고리(3)에서 이미 덮였을 수 있다
+        fts = {int(bus.sense[x % RING]['frame_tick'][0]) for x in seqs[1:]} | {self.frame_tick, self.prev_frame}
         img = {}
         for ft in sorted(f for f in fts if f >= 0):
             sl = _B.img_slot(ft)

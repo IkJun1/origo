@@ -73,7 +73,7 @@ class Env:
 
     def _start(self, snap=None):
         ctx = mp.get_context('spawn'); self.ring = CRing(self.n, spec=self.cfg['spec']); self.conn, child = ctx.Pipe()
-        self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child, snap, self.view)); self.proc.start(); self.seq = 0 if snap is None else snap['b']['seq']   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
+        self.proc = ctx.Process(target=a_main, args=(self.cfg, self.ring.args(), child, snap, self.view)); self.proc.start(); child.close(); self.seq = 0 if snap is None else snap['b']['seq']   # 데몬이 아니다: A가 렌더·소리·B 자식을 띄운다
 
     def _wait(self, s):
         t0 = time.perf_counter()
@@ -95,11 +95,13 @@ class Env:
 
     def _ask(self, kind):
         """A 프로세스에 묻는다: 물리가 다음 행동(지금 self.seq)을 기다리는 때의 답."""
-        self.conn.send((kind, self.seq)); t0 = time.perf_counter()
-        while not self.conn.poll(0.01):
-            if not self.proc.is_alive(): raise RuntimeError('A process died')
-            if self.timeout and time.perf_counter() - t0 > self.timeout: raise TimeoutError(f'no {kind} answer')
-        return self.conn.recv()
+        try:
+            self.conn.send((kind, self.seq)); t0 = time.perf_counter()
+            while not self.conn.poll(0.01):
+                if not self.proc.is_alive(): raise RuntimeError('A process died')
+                if self.timeout and time.perf_counter() - t0 > self.timeout: raise TimeoutError(f'no {kind} answer')
+            return self.conn.recv()
+        except (EOFError, BrokenPipeError): raise RuntimeError('A process died') from None
 
     def people(self):
         """사람 표(A135, C 학습용, 관측 밖): [dict(person 번호(다시 쓰지 않음), seat 칸, born·died 틱(산 사람 died None), parents 사람 번호 묶음)].
@@ -144,6 +146,9 @@ class Env:
 
     def close(self):
         if self.proc is None: return
-        self.ring.ctr[STOP] = 1; self.conn.send('close'); self.proc.join(30)
+        self.ring.ctr[STOP] = 1
+        try: self.conn.send('close')
+        except (BrokenPipeError, OSError): pass                # A가 이미 죽었다: 정리만 한다
+        self.proc.join(30)
         if self.proc.is_alive(): self.proc.terminate()
         self.ring.close(); self.proc = None
