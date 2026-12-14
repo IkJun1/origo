@@ -28,9 +28,9 @@ def expect(tn): return 5.0 * min(1.0, np.exp(-3.5 * abs(tn + 0.05)) / np.exp(-3.
 
 
 def test_flat_uphill_downhill():
-    for tn, x0, vx in ((0.0, -20.0, 8.0), (0.3, -20.0, 8.0), (-0.3, 20.0, -8.0)):
-        w = ramp_world(tn); k = w.add_agent(x0, 0.0, 0.0); p = Puppet(w, k)
-        v = speed(w, p, vx); e = expect(tn if vx > 0 else -tn)
+    for tn, x0, yaw in ((0.0, -20.0, 0.0), (0.3, -20.0, 0.0), (-0.3, 20.0, np.pi)):   # 셋째: 돌아서서 앞으로(−x) 오른다(뒷걸음은 A153 방향 상한이 따로 건다)
+        w = ramp_world(tn); k = w.add_agent(x0, 0.0, yaw); p = Puppet(w, k)
+        v = speed(w, p, 8.0); e = expect(abs(tn))
         assert abs(v / e - 1) <= 0.10, (tn, v, e)
 
 

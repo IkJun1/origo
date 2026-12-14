@@ -25,6 +25,7 @@ MASS = 60.0
 BMR = 77.0                          # W, Schofield 남자 18~30세 60 kg
 EFF = 0.24                          # 근육 효율(델타 효율)
 WALK_COST, RUN_COST, RUN_V = 1.9, 4.2, 2.0   # 순 대사 J/kg/m(걷기·달리기, 사전 지식 어림), 달리기로 보는 속도 m/s
+DIR_COST = dict(walk=(2.0, 3.0), run=(1.35, 1.35))   # 같은 거리 순 대사의 앞 대비 배(뒤, 옆), A153: 뒷걸음 평지 +100 %(Minetti·Ardigò), 옆걸음 3배 넘게(Handford·Srinivasan 2014), 뒤로 달리기 +35 %. 옆으로 달리기는 자료가 없어 뒤로 달리기와 같게 둔다
 GLY_MAX = 0.5 * 17e6                # J: 글리코겐 0.5 kg
 FAT0 = 9.0 * 37.7e6                 # J: 마른 어른 지방 9 kg
 GUT_FULL = 4e6                      # J: 배부른 한 끼(배고픔 신호의 규모)
@@ -76,6 +77,15 @@ DIARRHEA = 2.0 / 86400                                     # kg/s: 심한 설사
 
 def water_acc(k): return ('body', 'water', int(k))
 def food_acc(k): return ('body', 'food', int(k))
+
+
+def walk_power(dx, dy, q, dt):
+    """걷기 순 대사 W: 수평으로 간 (dx, dy) m(dt s 동안), 몸통 자세 q (w, x, y, z). 같은 거리라도 뒤·옆은 DIR_COST배(A153).
+    방향은 간 쪽과 지금 몸통 앞(서 있는 몸통이라 z축 둘레 각) 사이 각. shortcut: dt 안에 돌면 끝의 앞을 쓴다, 걸으며 자주 돌아 비용이 틀어지면 제어 틱마다 쌓는다."""
+    v = np.hypot(dx, dy) / dt; run = v > RUN_V
+    hd = np.arctan2(dy, dx) - 2 * np.arctan2(q[:, 3], q[:, 0]); c, s = np.cos(hd), np.sin(hd)
+    kb = np.where(run, DIR_COST['run'][0], DIR_COST['walk'][0]); ks = np.where(run, DIR_COST['run'][1], DIR_COST['walk'][1])
+    return MASS * np.where(run, RUN_COST, WALK_COST) * v * (v > 0.05) * (np.maximum(c, 0) ** 2 + kb * np.maximum(-c, 0) ** 2 + ks * s * s)
 
 
 class Physiology:
@@ -173,11 +183,11 @@ class Physiology:
     def step(self, dt):
         w = self.w; L = w.ledger; n = len(self.T); r = self.rate
         self.collect()
-        X = w.core.poses64(np.array([a['torso'] for a in w.agents], np.uint32))[:, :3]
+        Xq = w.core.poses64(np.array([a['torso'] for a in w.agents], np.uint32)); X = Xq[:, :3]
         live = ~self.dead
         # 걷기: 1초 동안 수평으로 간 거리
-        d = np.hypot(X[:, 0] - self.x, X[:, 1] - self.y); self.x, self.y = X[:, 0].copy(), X[:, 1].copy()
-        v = d / dt; walk = MASS * np.where(v > RUN_V, RUN_COST, WALK_COST) * v * (v > 0.05)
+        dx, dy = X[:, 0] - self.x, X[:, 1] - self.y; d = np.hypot(dx, dy); self.x, self.y = X[:, 0].copy(), X[:, 1].copy()
+        v = d / dt; walk = walk_power(dx, dy, Xq[:, 3:7], dt)
         P_arm = np.stack([self.wk0, self.wk1], 1) / dt; hand = P_arm.sum(1) / EFF; self.wk0[:] = 0.0; self.wk1[:] = 0.0
         # 피로(팔마다 W', 빠른 과정이라 physio_rate를 곱하지 않는다)와 손 화상, 부상 낫기·피
         t = w.last_touch

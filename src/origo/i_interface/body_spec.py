@@ -8,7 +8,7 @@ FORE = dict(radius=0.035, length=0.27, mass=1.5)
 HAND = dict(half=(0.05, 0.025, 0.08), mass=0.5)                    # 손가락 없는 상자. 로컬 z = 팔 방향, 손바닥 = −z 면
 EYE_Z, EAR_GAP = 1.55, 0.18
 DRIVE = dict(K=3000.0, D=2 * math.sqrt(3000.0 * 1.0), Fmax=300.0, Pmax=500.0, Kr=60.0, Tmax=30.0,
-             grip_F=300.0, grip_T=15.0, grip_reach=0.005, torso_force=800.0, grip_window=0.030, grip_mu=0.8, held_I=1e-4, palm_z=-0.08, hold_k=0.0, swivel_rate=2.0, swivel_T=10.0, grip_break=600.0, grip_fric=200.0, grip_long=0.35, grip_round=0.25, tone=0.3)
+             grip_F=300.0, grip_T=15.0, grip_reach=0.005, torso_force=800.0, grip_window=0.030, grip_mu=0.8, held_I=1e-4, palm_z=-0.08, hold_k=0.0, swivel_rate=2.0, swivel_T=10.0, grip_break=600.0, grip_fric=200.0, grip_long=0.35, grip_round=0.25, tone=0.3, back=0.6, side=0.7)   # back·side: 뒤·옆 속도 상한 / 앞 상한(A153, 어림)
 WALK, RUN, LOAD_LIMIT = 1.4, 5.0, 40.0
 SQUAT = dict(depth=0.75, rate=0.7, walk=0.3, gap=0.02)              # 쪼그리기(M9, 위임 결정 A69): 몸통을 0.75 m 낮춘다(어깨 0.60 m, 눈 0.80 m). 0.7 m/s로 내려가고, 쪼그려 걷기 0.3 m/s
 LIE = dict(depth=0.70, shape=[0.5, 0.18, 0.0, 1.0])                 # 눕기(BD7): 몸통을 0.70 m 낮춰(원점이 땅 위 0.20 m) 캡슐을 앞뒤(몸체 x)로 눕힌다. 걷지 못한다

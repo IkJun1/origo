@@ -93,7 +93,9 @@ void World::actuate() {   // 개체 몸체는 잠들지 않는다(allow_sleep �
 			if (std::fabs(ey) > HOLD_A) { ey = std::copysign(HOLD_A, ey); ag.hold_p[2] = yaw + ey; }
 			vc = prm.hold_k * e; wz = prm.hold_k * ey; sp = vc.Length();
 		} else ag.hold = 0;
-		float vm = std::min(ag.vmax, ag.vlim); if (sp > vm) vc *= vm / sp;
+		float vm = std::min(ag.vmax, ag.vlim);
+		if (!ag.hold && sp > 1e-6f) { float a = cm.v[0] / sp, b = cm.v[1] / sp; if (a < 0) a /= prm.back; b /= prm.side; vm /= std::sqrt(a * a + b * b); }   // 방향 상한(A153): 앞 1, 옆 side, 뒤 back의 타원
+		if (sp > vm) vc *= vm / sp;
 		base->SetTargetVelocityCS(vc); base->SetTargetAngularVelocityCS(Vec3(0, 0, wz));
 		for (int h = 0; h < 2; ++h) {
 			Body *hand = L.TryGetBody(BodyID(ag.hand[h])), *fore = L.TryGetBody(BodyID(ag.fore[h])), *upper = L.TryGetBody(BodyID(ag.upper[h]));

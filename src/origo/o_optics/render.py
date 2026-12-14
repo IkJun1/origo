@@ -52,13 +52,14 @@ def main(bus_args, conn, e_every=0):
     eyes = Eyes(rs, cams)
     bus.ctr[RENDER_READY] = 1
     frames = 0; last = None
+    def take(m):                                         # ('mesh', 칸, rev, 삼각형) 또는 ('reset', 전체 장면). 새 장면이면 True
+        nonlocal rs, torso, cams, eyes, last
+        if rs.apply(m): return False
+        rs = RenderScene(m[1], bus.n_slots, shadows=True, shadow_map=EYE_SHADOW_MAP); torso = m[1]['torso_slots']; last = None
+        cams = add_cams(rs); eyes = Eyes(rs, cams); bus.ctr[RENDER_READY] = 1   # 새 장면 준비(Env 되돌리기가 기다린다, A147)
+        return True
     while not bus.ctr[STOP]:
-        while conn.poll():                                   # ('mesh', 칸, rev, 삼각형) 또는 ('reset', 전체 장면)
-            m = conn.recv()
-            if rs.apply(m): pass
-            else:
-                rs = RenderScene(m[1], bus.n_slots, shadows=True, shadow_map=EYE_SHADOW_MAP); torso = m[1]['torso_slots']; last = None
-                cams = add_cams(rs); eyes = Eyes(rs, cams); bus.ctr[RENDER_READY] = 1   # 새 장면 준비(Env 되돌리기가 기다린다, A147)
+        while conn.poll(): take(conn.recv())
         if bus.ctr[WRITTEN] <= bus.ctr[TAKEN]: time.sleep(0); continue
         t0 = time.perf_counter()
         tick = int(bus.ctr[WRITTEN]); G = bus.gaze.copy(); Y = bus.gaze_yaw.copy(); P = bus.pose.copy(); R = bus.rev.copy(); A = bus.active.copy(); bus.ctr[TAKEN] = tick
@@ -69,8 +70,7 @@ def main(bus_args, conn, e_every=0):
             except RuntimeError:
                 while not conn.poll(0.01):
                     if bus.ctr[STOP]: bus.close(); return
-                m = conn.recv()
-                rs.apply(m)
+                if take(conn.recv()): R = np.zeros_like(R)          # 새 장면(사체·도착, A152)은 이 프레임보다 새 판이고 기다리던 메시를 담고 있다: 판을 따지지 않고 그린다
         last = tick
         if len(torso): aim_shadow(rs, P[torso, :3])
         for i, c in enumerate(cams):                         # 눈: 몸통 자세(yaw) + 눈 높이, 몸통 앞(x)을 본다. 두 눈은 몸통 y로 ±3.2 cm
