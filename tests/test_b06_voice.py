@@ -1,5 +1,5 @@
 """발성 합성(B_REQUIREMENTS BD5). 기준은 돌리기 전에 적었다:
-- 모음 /a/(f0 120 Hz, F1 700, F2 1200, F3 2600, 70 dB, 유성 1)을 0.5초 합성하면: 음높이(자기상관)가 120 Hz ±2%, LPC(10차)로 찾은 공명 가운데
+- 모음 /a/(f0 120 Hz, F1 700, F2 1200, F3 2600, 70 dB, 유성 1)을 0.5초 합성하면: 음높이(자기상관)가 120 Hz ±2%, LPC(18차, 16 kHz의 흔한 차수 FS/1000 + 2. 처음 10차였는데 A151로 공명이 8개가 되어 10차로는 F1·F2가 하나로 뭉친다)로 찾은 공명 가운데
   F1·F2에 가장 가까운 것이 ±10%, RMS 음압이 70 dB ±1 dB(20 µPa 기준).
 - 마찰음(유성 0, 마찰 대역 4 kHz): 스펙트럼 중심이 4 kHz ±20%, 주기가 없다(자기상관 둘째 봉우리 < 0.3).
 - 같은 매개변수 열이면 비트 같은 파형. 크기 0이면 0. 범위 밖(f0 1,000 Hz, 크기 > 0)은 거부하고 조용하다(BI3).
@@ -22,7 +22,7 @@ def pitch(x):
     i = lo + int(np.argmax(r[lo:hi])); return FS / i, r[i] / r[0]
 
 
-def lpc_formants(x, order=10):
+def lpc_formants(x, order=18):
     x = np.append(x[0], x[1:] - 0.63 * x[:-1]) * np.hamming(len(x)); r = np.correlate(x, x, 'full')[len(x) - 1:len(x) + order]
     from scipy.linalg import solve_toeplitz
     a = np.concatenate([[1], -solve_toeplitz(r[:order], r[1:order + 1])]); roots = [z for z in np.roots(a) if z.imag > 0]

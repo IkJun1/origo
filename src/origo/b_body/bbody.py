@@ -1,6 +1,6 @@
 """B 변환(B_REQUIREMENTS 3·4절 기본 사양, ARCHITECTURE 15.1절): A 감각 묶음 → C 관측, C 행동 → A 명령. 개체 n명을 배열로 묶는다.
 - 잡음은 계수기 난수(Philox, 열쇠 = (시드, 감각 종류), 계수 = 틱 또는 영상 프레임 틱)라 상태가 없다. 같은 틱이면 언제 다시 만들어도 같다.
-- 시각: 정수 잡음 ±3(프레임마다 한 번), 자거나 죽으면 0(눈 감음). 청각: 지난 25 ms(400 샘플) 창의 40대역 세기(100 Hz~7 kHz 로그 간격, FFT).
+- 시각: 정수 잡음 ±3(프레임마다 한 번), 자거나 죽으면 0(눈 감음). 청각: 지난 25 ms(400 샘플) 창의 40대역 세기(100 Hz~7 kHz 로그 간격, FFT. FFT 칸보다 좁은 대역은 가장자리에서 칸을 나눠 받는다, A151).
   촉각: 압력·미끄러짐 상대 잡음 7%(힘 구별 문턱), 온도 잡음 0.5 K. 고유 감각: 위치 2 mm, 속도 1 cm/s, 자세 0.005.
 - 행동: 범위·유한·버전 검사를 A 계약(I02)과 같은 규칙으로 하고, 거부한 개체는 가만히 + 다음 관측 rejected = 1.
 상태: 청각 창(앞 묶음 240 샘플)과 rejected뿐(state/load).
@@ -17,8 +17,14 @@ SPECS = dict(basic=dict(img=3, touch_rel=0.07, temp=0.5, pos=0.002, vel=0.01, qu
 SPECS['low'] = {k: 2 * v for k, v in SPECS['basic'].items()}          # 낮음: 잡음 2배(B_REQUIREMENTS 3절)
 SPECS['human'] = SPECS['basic']                                          # 사람: 잡음은 기본과 같다
 FS, WIN = 16000, 400
-_fr = np.fft.rfftfreq(WIN, 1 / FS); EDGES = np.searchsorted(_fr, np.geomspace(100, 7000, CC.BANDS + 1)); HANN = np.hanning(WIN).astype(np.float32)
-EAR = dict(basic=(WIN, EDGES, HANN), human=(2 * WIN, np.searchsorted(np.fft.rfftfreq(2 * WIN, 1 / 32000), CC.EDGES_HUMAN), np.hanning(2 * WIN).astype(np.float32)))   # 창 25 ms
+def band_edges(f, df):
+    """대역 가장자리 f Hz → 누적 스펙트럼의 (칸, 무게). FFT 칸 k가 [(k − ½)df, (k + ½)df]를 덮는다고 보고 가장자리에서 칸을 나눈다(A151).
+    500 Hz 밑 대역은 칸 간격(40 Hz)보다 좁아 칸을 통째로 고르면 6개가 늘 비었다. 사람 달팽이관도 이 아래는 약 35~60 Hz(ERB)보다 가늘게 가르지 못한다."""
+    j = np.asarray(f, float) / df + 0.5; i = np.floor(j).astype(int); return i, (j - i).astype(np.float32)
+
+
+EDGES = band_edges(np.geomspace(100, 7000, CC.BANDS + 1), FS / WIN); HANN = np.hanning(WIN).astype(np.float32)
+EAR = dict(basic=(WIN, EDGES, HANN), human=(2 * WIN, band_edges(CC.EDGES_HUMAN, 32000 / (2 * WIN)), np.hanning(2 * WIN).astype(np.float32)))   # 창 25 ms
 AREAS_FINE = A.AREAS[bs.FINE_TO_COARSE] / np.where(np.arange(bs.TOUCH_FINE) < 288, 6, 2)
 SEED_KEY = dict(vision=1, touch=2, proprio=3, mouth=4)
 SMELL_THR = np.array([1e-9, 1e-9, 3e-10, 1e-7], np.float32)    # 냄새 탐지 문턱 kg/m³(썩는·익는·몸·풀: 아민 약 1 µg/m³, 피라진 ppb, 이소발레르산 0.1 ppb, 헥센알 약 30 ppb. 어림, A117)
@@ -55,8 +61,9 @@ class BBody:
                 O['vision'][~awake] = 0
                 if self.human: O['fovea'][~awake] = 0
         b = S['audio'].shape[2]; self.buf[:, :, :-b] = self.buf[:, :, b:]; self.buf[:, :, -b:] = S['audio']
-        P = np.abs(np.fft.rfft(self.buf * self.hann, axis=2)) ** 2 * (2.0 / (self.win * self.win)); cs = np.cumsum(P, axis=2)
-        O['hearing'] = cs[:, :, self.edges[1:]] - cs[:, :, self.edges[:-1]]
+        P = np.abs(np.fft.rfft(self.buf * self.hann, axis=2)) ** 2 * (2.0 / (self.win * self.win))
+        cs = np.concatenate([np.zeros(P.shape[:2] + (1,), P.dtype), np.cumsum(P, axis=2)], 2); i, w = self.edges   # cs[j] = 칸 0..j−1의 합
+        C = cs[:, :, i] * (1 - w) + cs[:, :, i + 1] * w; O['hearing'] = C[:, :, 1:] - C[:, :, :-1]
         g = self.rng('touch', tick)
         if self.human:                                                        # 가는 칸: 힘 → 압력, 진동도 상대 잡음
             T = S['touch_fine'].astype(np.float32).copy(); T[..., 0] /= AREAS_FINE

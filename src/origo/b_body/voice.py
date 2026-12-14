@@ -1,16 +1,20 @@
 """발성 합성(B_REQUIREMENTS BD5): 조음 매개변수 7개 → 입 1 m 앞 음압 파형(16 kHz, 제어 틱마다 160 표본). 원천-필터 모형(Klatt 꼴, 직렬 공명).
   매개변수: [음높이 f0 Hz, 크기 dB SPL(입 1 m 앞, 0이면 소리 없음), 유성 몫 0~1, F1, F2, F3 Hz, 마찰 대역 가운데 Hz]
-- 유성: 성대 펄스열(f0) → 두 번의 1극 저역(100 Hz, 성대 원천의 −12 dB/옥타브) → 공명 F1·F2·F3(대역폭 60·90·150 Hz, 직류 이득 1) → 입술 방사(1차 차분, +6 dB/옥타브).
+- 유성: 성대 펄스열(f0) → 두 번의 1극 저역(100 Hz, 성대 원천의 −12 dB/옥타브) → 공명 F1·F2·F3(대역폭 60·90·150 Hz, 직류 이득 1)
+  → 고정 높은 공명 F4~F8(A151: 17.5 cm 고른 관의 3.5·4.5·5.5·6.5·7.5 kHz, F3이 3 kHz를 넘으면 그만큼 올린다, 대역폭 0.07 F, 직류 이득 1) → 입술 방사(1차 차분, +6 dB/옥타브).
+  높은 공명이 없으면 F3 위가 공명마다 −12 dB/옥타브로 꺾여 고른 관보다 2.5 kHz에서 18 dB, 5 kHz에서 62 dB 작았다.
 - 무성: 잡음(계수기 난수: 시드, 개체, 틱) → 마찰 대역 통과(가운데 주파수, Q 3).
 - 섞음 = 유성 몫 × 유성 + (1 − 유성 몫) × 무성. 크기: 섞은 신호의 평균 제곱을 시상수 30 ms로 따라가며 목표 RMS(20 µPa × 10^(dB/20))가 되게 이득을 곱한다.
 - 같은 매개변수 열 → 같은 파형(결정론). 필터 상태·위상·평균 제곱은 틱을 넘어 이어진다(state/load).
-shortcut: 매개변수는 틱(10 ms) 안에서 일정하다(틱 경계에서 계수가 바뀐다). 콧소리·떨림·성대 펄스 모양은 없다. 비음 공명이 없다."""
+shortcut: 매개변수는 틱(10 ms) 안에서 일정하다(틱 경계에서 계수가 바뀐다). 콧소리·떨림·성대 펄스 모양은 없다. 비음 공명이 없다.
+  기식 잡음(유성음에 섞이는 숨소리)이 없다: 섞을 양을 정할 매개변수가 없어서다. 사람 녹음 판별에 모자라면 매개변수를 하나 더해 넣는다(A151)."""
 import numpy as np
 from scipy.signal import lfilter
 
 FS, N = 16000, 160
 RANGES = np.array([[50, 500], [0, 100], [0, 1], [150, 1200], [500, 3500], [1200, 4500], [500, 7900]], float)
 BW = (60.0, 90.0, 150.0)
+HIGH = np.array([3500.0, 4500.0, 5500.0, 6500.0, 7500.0])   # 고른 관(17.5 cm)의 넷째~여덟째 공명, A151
 TAU_MS = 0.03
 P0 = 20e-6
 
@@ -31,7 +35,7 @@ class Voice:
         self.n, self.seed = n, int(seed); self.reset()
 
     def reset(self):
-        n = self.n; self.phase = np.zeros(n); self.z = np.zeros((n, 6, 2)); self.prev = np.zeros(n); self.ms = np.zeros(n)
+        n = self.n; self.phase = np.zeros(n); self.z = np.zeros((n, 6 + len(HIGH), 2)); self.prev = np.zeros(n); self.ms = np.zeros(n)
 
     def synth(self, params, tick):
         """params (n, 7) → 파형 (n, 160) float32. 크기 0이면 0(상태를 비운다)."""
@@ -46,6 +50,8 @@ class Voice:
             for i in range(2): x, zk[i, :1] = lfilter([1 - a_lp], [1, -a_lp], x, zi=zk[i, :1])
             for i, (F, B) in enumerate(zip((F1, F2, F3), BW)):
                 b, a = resonator(F, B); x, zk[2 + i] = lfilter(b, a, x, zi=zk[2 + i])
+            for i, F in enumerate(HIGH + max(0.0, F3 - 3000.0)):              # F3이 높은(짧은 성도) 목소리는 높은 공명도 올린다
+                if F < FS / 2 - 100: b, a = resonator(F, 0.07 * F); x, zk[6 + i] = lfilter(b, a, x, zi=zk[6 + i])
             voiced = np.diff(np.concatenate([[self.prev[k]], x])); self.prev[k] = x[-1]
             g = np.random.Generator(np.random.Philox(key=[self.seed, 200 + k], counter=[0, int(tick), 0, 0]))
             w0 = 2 * np.pi * Ff / FS; r = np.exp(-w0 / 6.0)                     # Q 3: 대역폭 = Ff / 3
