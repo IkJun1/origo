@@ -557,12 +557,15 @@ class World:
         self._thaw_inside(org); self.plants.thawed(); self.nature.reattach(); self.nature.populate(chunk, B0, Hb0); self.scene_reset = True
 
     def _drop_side(self, chunk):
-        """곁 창을 거둔다: 안의 물체가 모두 잠들었고 개체가 없을 때만. 물체는 얼리고, 흙·물 격자는 보관(식물·용기·샘) 또는 집계로."""
-        sd = self.side[chunk]; org = sd['origin']
-        for a in self.agents:
-            if self.in_window(self.core.poses64(np.array([a['torso']], np.uint32))[0], org): return False
-        inside = [o for o, r in self.objects.items() if r['body'] is not None and self.in_window(self.core.poses64(np.array([r['body']], np.uint32))[0], org)]
-        if any(self.core.is_active(self.objects[o]['body']) for o in inside): return False
+        """곁 창을 거둔다: 개체가 없고 안의 물체가 모두 잠들었을 때만(산 동물은 늘 깨어 있어 함께 얼린다, move_detail과 같다, A163).
+        물체는 얼리고, 흙·물 격자는 보관(식물·용기·샘) 또는 집계로."""
+        sd = self.side[chunk]; org = sd['origin']; hf = terrain.HALF
+        if self.agents and (np.abs(self.core.poses64(np.array([a['torso'] for a in self.agents], np.uint32))[:, :2] - org).max(1) < hf).any(): return False
+        objs = [o for o, r in self.objects.items() if r['body'] is not None]   # 위치는 한 번에 읽는다(A163: 제어 틱마다 물체 하나씩 읽었다)
+        X = self.core.poses64(np.array([self.objects[o]['body'] for o in objs], np.uint32)) if objs else np.zeros((0, 7))
+        inside = [objs[i] for i in np.flatnonzero(np.abs(X[:, :2] - org).max(1) < hf)]
+        beasts = self.animal_bodies()
+        if any(self.objects[o]['body'] not in beasts and self.core.is_active(self.objects[o]['body']) for o in inside): return False
         for o in sorted(inside): self.freeze_object(o)
         self.core.remove_body(sd['body']); del self.side[chunk]
         d = self.dormant[sd['home']]; wat = d['water']
