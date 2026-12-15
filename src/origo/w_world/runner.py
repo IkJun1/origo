@@ -48,7 +48,7 @@ def package(w):
     meshes = {int(slot(b)): (c.spec(b)['rev'], c.triangles(b)) for b in ids if b != w.terrain_body}
     torso = [int(slot(a['torso'])) for a in w.agents]
     from ..m_matter import materials
-    colors = {int(slot(o['body'])): materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] is not None}
+    colors = {int(slot(v['body'])): w.fire.colors.get(o, materials.get(v['material'])['color']) for o, v in w.objects.items() if v['body'] is not None}   # 물체별 색(익음·썩음·털빛)이 먼저(A162)
     for a in w.agents:
         for b in [a['torso'], *a['upper'], *a['fore'], *a['hand']]: colors[int(slot(b))] = materials.SKIN
     marks = {int(slot(w.objects[o]['body'])): w.marks.mesh(o) for o in w.marks.segs if w.objects[o]['body'] is not None}
@@ -144,7 +144,7 @@ class Runner:
         msgs = []
         if conns:
             from ..m_matter import materials
-            col = {o['body']: materials.get(o['material'])['color'] for o in w.objects.values() if o['body'] in w.changed}
+            col = {v['body']: w.fire.colors.get(o, materials.get(v['material'])['color']) for o, v in w.objects.items() if v['body'] in w.changed}
             msgs += [('remove', s) for s in sorted(w.removed)]
             sk = skin_kinds(w) if w.changed else {}
             msgs += [('mesh', int(slot(b)), w.core.spec(b)['rev'], w.core.triangles(b), col.get(b), sk.get(int(slot(b)))) for b in sorted(w.changed)]
@@ -352,8 +352,8 @@ class Runner:
         if self.b_procs and (self._resume is not None or len(self.queue) > self.delay_ctl):
             q, kk = self._resume or self.queue.pop(0); self._resume = None; self._wait_b(q, kk)
             C = self.bus.cmd[q % RING][self.slots].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
-            w.gaze[:] = np.where([y is None for y in why], contract.unpack_gaze(C), w.gaze)
-            w.gaze_yaw[:] = np.where([y is None for y in why], contract.unpack_gaze_yaw(C) * w.head_turn, w.gaze_yaw)   # 스위치가 꺼졌으면 0(A144)
+            ok = [y is None for y in why]
+            w.turn_head(np.where(ok, contract.unpack_gaze(C), w.gaze), np.where(ok, contract.unpack_gaze_yaw(C) * w.head_turn, w.gaze_yaw))   # 목 속도 상한(A159). 좌우 스위치가 꺼졌으면 0으로(A144)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
             bw = w.bodywater; bw.eat = np.resize(bw.eat, len(why)); bw.eat[:] = np.where([y is None for y in why], contract.unpack_eat(C), bw.eat)
             self.rejected += sum(y is not None for y in why)

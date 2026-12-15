@@ -707,6 +707,12 @@ class World:
             if c not in occ and self._drop_side(c): changed = True
         return changed
 
+    def turn_head(self, pitch, yaw, k=slice(None)):
+        """고개 숙임·좌우를 명령 각도 쪽으로 한 제어 틱만큼 돌린다(목 각속도 상한 NECK_W, A159). 관측 gaze·gaze_yaw는 이 실제 각도다."""
+        from ..i_interface.contract import NECK_W
+        s = NECK_W * PERIODS['control'] * DT
+        self.gaze[k] = self.gaze[k] + np.clip(pitch - self.gaze[k], -s, s); self.gaze_yaw[k] = self.gaze_yaw[k] + np.clip(yaw - self.gaze_yaw[k], -s, s)
+
     def remove_agent(self, k=None):
         """개체 k(기본 마지막)가 세계를 떠난다(B 연결이 끝남. P06 빨리감기는 개체가 없을 때만). 몸체를 지우고 쥔 것은 놓는다.
         뒤 개체의 번호가 하나씩 당겨진다(코어·몸 계정·생리·몸과 물 배열이 함께)."""
@@ -842,6 +848,7 @@ class World:
         fine = touch / max(steps, 1); fine[..., 3] = np.sqrt(fine[..., 3])    # 진동: 2차 차분 법선 힘의 실효값(N)
         self.last_touch_fine = fine; self.last_tension = tens / max(steps, 1)
         self.last_touch = np.add.reduceat(fine[..., :3], bs.FINE_STARTS, axis=1) if len(fine) else np.zeros((0, bs.TOUCH_CELLS, 3), np.float32)
+        self.physio.turn(steps * DT)                                         # 어지러움: 이 제어 틱의 머리 회전(A160)
         # 사건 소비(2절 4): 깨짐·절단 → 형상 변경 → 조각 등록
         import time
         t0 = time.perf_counter(); imp = self.events['impact']; prs = self.events['pairs']

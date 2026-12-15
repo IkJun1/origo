@@ -22,6 +22,7 @@ SPECIES['leopard'] = dict(half=(0.45, 0.10, 0.13), vmax=16.7, walk=1.0, flee_r=0
 TAU, A_MAX = 0.15, 15.0
 MU_SLIDE = 0.55                 # 몸 상자와 땅의 미끄럼 마찰(Jolt 기하 평균 어림)
 SKIN = 2e-3                     # 이보다 얕은 끝은 가죽을 뚫지 못한다(둔기로 본다)
+FUR = materials.get('hide')['color']   # 동물 몸·사체 겉(털가죽) 색(A162)
 BLEED = 0.03                    # 급소 깊이만큼 찔린 상처의 출혈(부상 단위/초)
 
 
@@ -34,7 +35,7 @@ class Animals:
         sp = SPECIES[species]; w = self.w
         q = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
         o = w.add_object('flesh', 'box', list(sp['half']), [pos[0], pos[1], pos[2] + sp['half'][2] + 0.002], q=q, sleep_allowed=False, fund_from=fund)
-        w.core.set_upright(w.objects[o]['body'], True)
+        w.core.set_upright(w.objects[o]['body'], True); w.fire.colors[o] = FUR; w.recolor.add(o)   # 겉은 털빛(A162): 살 색은 잘라 낸 조각만
         self.a[o] = dict(sp=species, alive=True, damage=0.0, blood=0.0, bleed=0.0, energy=sp['store'], mode='rest', until=0, goal=None,
                          home=np.asarray(pos[:2], float), threat=None, cause=None)
         if sp.get('pred'): self.a[o].update(mode='hunt', target=None, bite_t=0, charge_t=0, rest_t=0, sated=False, away=None)   # 포식자 상태(A141): 어디서 놓든 같다

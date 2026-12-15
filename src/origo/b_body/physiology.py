@@ -75,6 +75,10 @@ ACUTE = 60.0                       # 도: 이보다 무딘 날각은 찌르지 �
 BRUISE = 0.1                       # 팔 부상이 이보다 작으면(멍) 힘이 줄지 않는다(아픔은 있다): 돌을 쥐다 손에 2.5 J 부딪친 것으로 힘이 5% 줄어 EXP07 사냥이 빗나갔다
 BURN_A, BURN_EaR, BURN_T = 3.1e98, 6.28e5 / 8.314, K0 + 44.0      # Henriques: Ω̇ = A exp(−Ea/RT), 44 °C 밑은 0
 BOOL = ('dead', 'out', 'asleep')
+# 어지러움(A160): 느끼는 회전 = 머리 회전의 고역 통과(반고리관 + 속도 저장, 시상수 TAU_SPIN). 어지러움 = 느낌과 실제의 어긋남 = 머리 각속도(세계 기준 벡터)의
+#   TAU_SPIN 저역 통과. 한 번 휙 돌리면(90°) 0.1 rad/s 남짓, 제자리에서 계속 돌면 쌓이고 멈춘 뒤 TAU_SPIN으로 가라앉는다(돈 뒤 어지럼). 앞뒤로 흔들기는 서로 지운다.
+TAU_SPIN = 16.0                     # s: 회전 지각이 사라지는 시상수 15.8 s(말초 7.3 + 중추 7.7), 속도 저장 15~20 s
+SPIN_FULL = 2.0                     # rad/s: 어지러움 1. Bárány 의자 20초 10바퀴(π rad/s)면 π(1 − e^(−20/16)) ≈ 2.2
 # 식중독(A120): 먹은 독성(먹은 질량 kg × 썩음 정도 r, A103)이 위(gut_tox) → 잠복(inc) → 몸의 독성 부하(tox)로 시상수 TOX_STAGE씩 두 단계를 거치고
 #   (평균 잠복 2 × 5 = 10시간, 처음 몇 시간은 거의 아프지 않다: 고기 식중독 웰치균 6~24시간, 살모넬라 6~72시간. 한 단계만 두니 먹자마자 아프기 시작했다),
 #   TOX_CLEAR로 빠진다(1~3일 앓는다: 어림). 아픔 = tox / TOX_SEVERE(1에서 자름, 부상과 큰 쪽).
@@ -99,11 +103,18 @@ def walk_power(dx, dy, q, dt):
     return MASS * np.where(run, RUN_COST, WALK_COST) * v * (v > 0.05) * (np.maximum(c, 0) ** 2 + kb * np.maximum(-c, 0) ** 2 + ks * s * s)
 
 
+def _qmul(a, b):
+    """쿼터니언 곱 (n, 4)(w, x, y, z)."""
+    aw, ax, ay, az = a.T; bw, bx, by, bz = b.T
+    return np.stack([aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw], 1)
+
+
 class Physiology:
     def __init__(self, world, rate=1.0):
         self.w = world; self.rate = float(rate)
         for f in FIELDS: setattr(self, f, np.zeros(0, bool if f in BOOL else float))
-        self.sig = np.zeros((0, 10), np.float32); self.vcap = np.zeros(0); self.q_rad = np.zeros(0)      # vcap: 코어에 건 생리 속도 상한(바뀔 때만 건다)
+        self.sig = np.zeros((0, 11), np.float32); self.vcap = np.zeros(0); self.q_rad = np.zeros(0)      # vcap: 코어에 건 생리 속도 상한(바뀔 때만 건다)
+        self.spin = np.zeros((0, 3)); self.hq = np.zeros((0, 4))           # 어지러움(A160): 머리 각속도 저역 통과 rad/s, 직전 제어 틱 머리 자세(0이면 아직 없음)
         self.log = []                                                          # 부상 기록: (틱, 개체, 부위(−1 몸통, 0·1 팔), 둔기·날, E, 부상)
 
     # ---- 개체 늘고 줄기 ----
@@ -117,6 +128,7 @@ class Physiology:
         if food_acc(k) not in L.index: L.open(food_acc(k), 0.0)
         init = dict(gly=GLY_MAX, fat=FAT0, T=T_SET, x=x, y=y, Wp0=WP_MAX, Wp1=WP_MAX, Wl=WL_MAX)
         for f in FIELDS: setattr(self, f, np.append(getattr(self, f), init.get(f, 0)).astype(bool if f in BOOL else float))
+        self.spin = np.vstack([self.spin, np.zeros(3)]); self.hq = np.vstack([self.hq, np.zeros(4)])
         self.sig = self.signals(); self.vcap = np.append(self.vcap, self.cap()[-1])   # 처음 상한(쉰 다리 = 달리기): 바뀔 때만 코어에 건다
 
     def pop(self): self.remove(len(self.T) - 1)
@@ -124,7 +136,7 @@ class Physiology:
     def remove(self, k):
         """개체 k가 빠졌다(뒤 번호가 당겨진다)."""
         for f in FIELDS: setattr(self, f, np.delete(getattr(self, f), k))
-        self.sig = np.delete(self.sig, k, axis=0); self.vcap = np.delete(self.vcap, k)
+        self.sig = np.delete(self.sig, k, axis=0); self.vcap = np.delete(self.vcap, k); self.spin = np.delete(self.spin, k, axis=0); self.hq = np.delete(self.hq, k, axis=0)
 
     def ingest(self, k, water, energy, tox=0.0, sda=0.0):
         """먹기(A103)가 한 입마다 부른다: 위에 든 물(kg)·에너지(J)·독성(kg·r, A120). 질량은 이미 ('body', 'food', k) 계정에 있다.
@@ -138,14 +150,14 @@ class Physiology:
         return WATER0 - np.array([L[water_acc(k)] for k in range(len(self.T))]) + self.bladder
 
     def signals(self):
-        """몸 안 신호 (n, 10): 배고픔, 목마름, 체온 K, 졸림, 피로, 아픔, 깨어 있음(의식), 살아 있음, 숨참, 잃은 피(A155)."""
-        n = len(self.T); s = np.zeros((n, 10), np.float32)
+        """몸 안 신호 (n, 11): 배고픔, 목마름, 체온 K, 졸림, 피로, 아픔, 깨어 있음(의식), 살아 있음, 숨참, 잃은 피(A155), 어지러움(A160)."""
+        n = len(self.T); s = np.zeros((n, 11), np.float32)
         if not n: return s
         s[:, 0] = np.clip(1 - (self.gut_E + self.gly) / (GUT_FULL + GLY_MAX), 0, 1)
         s[:, 1] = np.clip(self.deficit() / (WEAK * MASS), 0, 1); s[:, 2] = self.T; s[:, 3] = self.S
         s[:, 4] = 1 - np.minimum(np.minimum(self.Wp0, self.Wp1) / WP_MAX, self.Wl / WL_MAX); s[:, 5] = np.clip(np.maximum.reduce([self.inj_t + self.bruise_t, self.inj0, self.inj1, self.tox / TOX_SEVERE]), 0, 1)   # 피로(팔·다리 W'), 아픔(부상·식중독)
         s[:, 6] = ~(self.out | self.asleep); s[:, 7] = ~self.dead          # 깨어 있음: 의식이 있고 자지 않는다
-        s[:, 8] = np.clip(self.ex, 0, 1); s[:, 9] = np.clip(self.blood, 0, 1)
+        s[:, 8] = np.clip(self.ex, 0, 1); s[:, 9] = np.clip(self.blood, 0, 1); s[:, 10] = np.clip(np.linalg.norm(self.spin, axis=1) / SPIN_FULL, 0, 1)
         return s
 
     # ---- 진행 ----
@@ -190,6 +202,20 @@ class Physiology:
         if 'E' not in g: g['E'] = edges(g['F'])
         Wd = tool_contact(w.mesh_world(o)[0], g['E'], np.asarray(n_in, float), depth=3e-3)[3]
         return 2 * np.degrees(np.arctan(Wd / 6e-3)) < ACUTE
+
+    def turn(self, dt):
+        """제어 틱마다: 머리 자세(몸통 × 고개 좌우 × 숙임)의 변화로 세계 기준 머리 각속도를 재어 어지러움 저역 통과에 넣는다(A160)."""
+        w = self.w; n = len(w.agents)
+        if not n: return
+        if not hasattr(w, '_torso_ids') or len(w._torso_ids) != n: w._torso_ids = np.array([a['torso'] for a in w.agents], np.uint32)
+        q = w.core.poses64(w._torso_ids)[:, 3:7]
+        for ang, ax in ((w.gaze_yaw, 3), (w.gaze, 2)):                     # 몸통 z축 둘레 좌우, 돈 고개의 y축 둘레 숙임(eye_pose와 같은 순서)
+            r = np.zeros((n, 4)); r[:, 0] = np.cos(ang / 2); r[:, ax] = np.sin(ang / 2); q = _qmul(q, r)
+        ok = np.abs(self.hq).sum(1) > 0
+        d = _qmul(q, self.hq * [1, -1, -1, -1]); d *= np.where(d[:, :1] < 0, -1, 1)   # 세계 기준 회전 q·hq⁻¹, 짧은 쪽
+        v = np.linalg.norm(d[:, 1:], axis=1); ang = 2 * np.arctan2(v, d[:, 0])
+        om = np.where(ok[:, None], d[:, 1:] * (ang / np.maximum(v, 1e-12) / dt)[:, None], 0.0)
+        a = np.exp(-dt / TAU_SPIN); self.spin = self.spin * a + (1 - a) * om; self.hq = q
 
     def tick(self, cut):
         if len(self.T): self.step(PERIOD * 0.002)
@@ -314,9 +340,10 @@ class Physiology:
     # ---- 저장 ----
     def state(self):
         self.collect()
-        return dict(rate=self.rate, vcap=self.vcap.copy(), **{f: getattr(self, f).copy() for f in FIELDS})
+        return dict(rate=self.rate, vcap=self.vcap.copy(), spin=self.spin.copy(), hq=self.hq.copy(), sig=self.sig.copy(), **{f: getattr(self, f).copy() for f in FIELDS})   # sig: 1초마다 만든 신호(어지러움 상태는 틱마다 바뀌어 복원 때 다시 만들면 달라진다)
 
     def load(self, st):
         self.rate = float(st.get('rate', 1.0))
         for f in FIELDS: setattr(self, f, np.asarray(st.get(f, np.full(len(st['T']), WL_MAX if f == 'Wl' else 0.0)), bool if f in BOOL else float).copy())   # A155 전 스냅숏: 다리는 쉰 상태
-        self.sig = self.signals(); self.vcap = np.asarray(st['vcap'], float).copy()
+        n = len(st['T']); self.spin = np.asarray(st.get('spin', np.zeros((n, 3))), float).reshape(n, 3).copy(); self.hq = np.asarray(st.get('hq', np.zeros((n, 4))), float).reshape(n, 4).copy()   # A160 전 스냅숏: 어지럽지 않음
+        self.sig = np.asarray(st['sig'], np.float32).copy() if 'sig' in st and np.shape(st['sig'])[1:] == (11,) else self.signals(); self.vcap = np.asarray(st['vcap'], float).copy()

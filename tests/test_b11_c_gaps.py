@@ -1,6 +1,6 @@
 """C를 붙이기 전 빈틈(2026-12-03). 기준은 돌리기 전에 적었다:
 ① 고개 숙임 0.5 rad를 명령하면 지연(40 ms) 뒤 고유감각 gaze가 0.5 ± 0.02 rad다(잡음 0.005의 4배). 고개 좌우(gaze_yaw, A125)는 기본으로 꺼져 있어(A144)
-  −0.8 rad를 명령해도 0 ± 0.02 rad이고, `Env(head_turn=True)`면 −0.8 ± 0.02 rad다.
+  −0.8 rad를 명령해도 0 ± 0.02 rad이고, `Env(head_turn=True)`면 −0.8 ± 0.02 rad다(목 속도 상한 13.6 rad/s(A159)로 0.8 rad에 6틱이 더 걸려 8 → 12스텝).
 ② 휘두르기(L2) 중 멈추기(l2 = 5)를 보내면 2스텝 안에 l2_active가 0이 된다.
 ③ 렌더를 켜고 휘두르기·발성 도중 저장 → 15스텝 더 간 관측과, 스냅숏으로 복원한 뒤 같은 15스텝의 관측이 시각까지 비트 같다."""
 import time
@@ -41,7 +41,7 @@ def test_head_turn_switch_on():
     env = Env(seed=1, n_agents=1, render=False, sound=False, head_turn=True)
     try:
         env.reset()
-        for _ in range(8): a = CC.still(1); a['gaze_yaw'] = -0.8; o = env.step(a)                  # 켜면 고개 좌우(A125)가 걸린다
+        for _ in range(12): a = CC.still(1); a['gaze_yaw'] = -0.8; o = env.step(a)                 # 켜면 고개 좌우(A125)가 걸린다(지연 4틱 + 목 속도 6틱, A159)
         assert abs(o['proprio'][0, YAW_I] + 0.8) < 0.02, o['proprio'][0, YAW_I]
     finally:
         env.close()

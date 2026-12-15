@@ -62,8 +62,8 @@ class BBody:
                 if self.human: O['fovea'][~awake] = 0
         b = S['audio'].shape[2]; self.buf[:, :, :-b] = self.buf[:, :, b:]; self.buf[:, :, -b:] = S['audio']
         P = np.abs(np.fft.rfft(self.buf * self.hann, axis=2)) ** 2 * (2.0 / (self.win * self.win))
-        cs = np.concatenate([np.zeros(P.shape[:2] + (1,), P.dtype), np.cumsum(P, axis=2)], 2); i, w = self.edges   # cs[j] = 칸 0..j−1의 합
-        C = cs[:, :, i] * (1 - w) + cs[:, :, i + 1] * w; O['hearing'] = C[:, :, 1:] - C[:, :, :-1]
+        cs = np.concatenate([np.zeros(P.shape[:2] + (1,)), np.cumsum(P, axis=2, dtype=np.float64)], 2); i, w = self.edges   # cs[j] = 칸 0..j−1의 합. float64: float32 누적합의 빼기는 조용한 대역을 음수로 만들었다(A161)
+        C = cs[:, :, i] * (1 - w) + cs[:, :, i + 1] * w; O['hearing'] = np.maximum(C[:, :, 1:] - C[:, :, :-1], 0.0)
         g = self.rng('touch', tick)
         if self.human:                                                        # 가는 칸: 힘 → 압력, 진동도 상대 잡음
             T = S['touch_fine'].astype(np.float32).copy(); T[..., 0] /= AREAS_FINE

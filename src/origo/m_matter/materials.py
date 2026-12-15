@@ -4,7 +4,7 @@
 # youngs Pa, poisson: 충돌 에너지를 두 물체의 탄성 유연도 (1−ν²)/Y 비로 나눈다(S02)
 # fracture_energy J/m2: 취성 재료의 균열 표면 에너지 G_c = K_Ic²(1−ν²)/Y (S02)
 # cut_strength Pa: 날 접촉 압력이 이를 넘으면 잘린다. cut_energy J/m3: 잘라 낸 부피당 일(S04)
-# color: 렌더 반사색 RGB(시각 물성, 사전 지식). B에는 영상으로만 닿는다
+# color: 렌더 반사색 sRGB(시각 물성, 사전 지식). 렌더러는 선형 반사율로 바꿔 쓴다(A162). B에는 영상으로만 닿는다
 # impact_modes: 충돌음 모드 표 이름(PyImpact 측정 자료: stone, wood_hard). 없으면 그 물체는 울리지 않는다(흙)
 MATERIALS = {
     'granite': dict(density=2650.0, friction=0.5, restitution=0.1, rolling=0.02, color=(0.50, 0.47, 0.44),
@@ -53,7 +53,7 @@ MATERIALS = {
     'fired_clay': dict(density=1800.0, friction=0.6, restitution=0.1, rolling=0.05, color=(0.70, 0.38, 0.25),
                        youngs=2e10, poisson=0.25, fracture_energy=20.0, k=0.8, c=900.0, emissivity=0.9, impact_modes='stone', joint_tau=1e7,
                        source='구운 점토(토기). Y 10~30 GPa, 깨지는 재료(어림·미검증). 젖어서 이어 붙인 뒤 구운 이음의 전단 강도 10 MPa(A95, 어림·미검증)'),
-    'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.52, 0.42, 0.32),
+    'flesh': dict(density=1050.0, friction=0.5, restitution=0.05, rolling=0.05, color=(0.58, 0.31, 0.23),   # 날고기 살(A162): 소 등심 L* 41 a* 26.5 b* 23.5(진열 중 실측) → sRGB. 동물 몸 겉은 털빛(animals.FUR)
                   youngs=1e6, poisson=0.45, cut_strength=2e6, cut_energy=5e5, k=0.45, c=3500.0, emissivity=0.95,
                   blunt_lethal=4.0, vital_frac=0.35,
                   cook=dict(T=330.0, A=2.8e12, Ea=1.0e5, cooked='cooked_flesh'), rot=dict(k20=5.8e-6, Q10=3.0, loss=0.6), food=dict(E=5.0e6, water=0.74, sda=0.20),

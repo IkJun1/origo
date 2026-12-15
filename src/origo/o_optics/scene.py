@@ -54,7 +54,7 @@ class RenderScene:
 
     def material(self, rgb):
         rgb = tuple(float(c) for c in rgb)
-        if rgb not in self.mats: self.mats[rgb] = self.sapien.render.RenderMaterial(base_color=[*rgb, 1.0])
+        if rgb not in self.mats: self.mats[rgb] = self.sapien.render.RenderMaterial(base_color=[*(float(c) for c in np.where(np.array(rgb) <= 0.04045, np.array(rgb) / 12.92, ((np.array(rgb) + 0.055) / 1.055) ** 2.4)), 1.0])   # 재료 색은 sRGB, 렌더러는 선형 반사율
         return self.mats[rgb]
 
     def add_static(self, tris, mat=None):
@@ -160,7 +160,7 @@ class RenderScene:
         if self.skin_mat is None:
             P = np.clip(np.round(SK.PAL * 255), 0, 255).astype(np.uint8); P = np.concatenate([P, np.full((len(P), 1), 255, np.uint8)], 1)[None]
             self.skin_mat = self.sapien.render.RenderMaterial(base_color=[1.0, 1.0, 1.0, 1.0])
-            self.skin_mat.base_color_texture = self.sapien.render.RenderTexture2D(np.ascontiguousarray(P), 'R8G8B8A8Unorm', filter_mode='nearest', address_mode='edge')
+            self.skin_mat.base_color_texture = self.sapien.render.RenderTexture2D(np.ascontiguousarray(P), 'R8G8B8A8Unorm', filter_mode='nearest', address_mode='edge', srgb=True)
         V = np.ascontiguousarray(part['tris'].reshape(-1, 3)); F = np.arange(len(V), dtype=np.uint32).reshape(-1, 3)
         return self.sapien.render.RenderShapeTriangleMesh(V, F, np.ascontiguousarray(part['normals'].reshape(-1, 3)), np.ascontiguousarray(np.repeat(part['uv'], 3, 0)), self.skin_mat)
 

@@ -3,7 +3,7 @@ import numpy as np
 from . import body_spec as bs
 from ..c_chem.odor import SMELLS
 
-VERSION = 6                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125), 5: 입 촉각 mouth_touch(A127), 6: body 8 → 10(숨참·잃은 피, A155)
+VERSION = 7                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125), 5: 입 촉각 mouth_touch(A127), 6: body 8 → 10(숨참·잃은 피, A155), 7: body 11(어지러움, A160)
 def sense_dtype(spec='basic'):
     """감각 묶음 꼴. 사람 사양(B BD2)은 두 귀 32 kHz(320샘플), 촉각 가는 칸 384 × (법선 힘 N, 접선 힘 N, 온도 K, 진동 m/s), 손마다 근육 긴장(구동 힘 N, 손목 토크 N·m)을 더한다."""
     human = spec == 'human'
@@ -13,7 +13,7 @@ def sense_dtype(spec='basic'):
 
 _SENSE = ([
     ('version', '<u2'), ('tick', '<i8'), ('frame_tick', '<i8'),         # 시각 프레임 영상은 공유 메모리 고리(프레임 번호 % 3, 개체 번호)에 있고 여기에는 그 시각만(−1 = 아직 없음)
-    ('torso_vel', '<f4', 3), ('posture', '<u1'), ('gaze', '<f4'), ('gaze_yaw', '<f4'),   # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기. 고개 숙임·좌우 rad(명령이 지연 뒤 걸린 값)
+    ('torso_vel', '<f4', 3), ('posture', '<u1'), ('gaze', '<f4'), ('gaze_yaw', '<f4'),   # 몸 기준 vx vy, 회전 속도. 자세 0 = 서기. 고개 숙임·좌우 rad(지연 뒤 명령을 목 속도 상한으로 따라간 실제 각도, A159)
     ('shoulder_q', '<f4', (2, 4)), ('elbow', '<f4', 2), ('wrist_q', '<f4', (2, 4)),
     ('hand_pos', '<f4', (2, 3)), ('hand_q', '<f4', (2, 4)), ('hand_vel', '<f4', (2, 3)),   # 몸통 기준
     ('grip', '<u1', 2), ('saturated', '<u1', 2), ('grip_force', '<f4', (2, 3)), ('grip_torque', '<f4', (2, 3)),   # 쥐기 반력: 손 기준
@@ -21,7 +21,7 @@ _SENSE = ([
     ('smell', '<f4', 4), ('smoke', '<f4'), ('oxygen', '<f4'), ('eaten', '<f4', 4), ('taste', '<f4', 4), ('air_temp', '<f4'),
     ('mouth_touch', '<f4', 3),                                            # 입 촉각(A127): 입술에 쥔 물체가 닿음(0·1), 닿은 것의 표면 온도 K(안 닿으면 공기), 이 틱에 문 이가 들어간 깊이 m
     ('water', '<f4', 2),                                                  # 발밑 수심(m), 수면 높이 − 눈 높이(m, 양수 = 눈이 물속. 마른 땅이면 땅 − 눈)
-    ('body', '<f4', 10),                                                  # 몸 안: 배고픔, 목마름(0~1), 체온 K, 졸림(0~1), 피로, 아픔, 의식, 살아 있음, 숨참, 잃은 피(B 생리, 1초마다 바뀐다)
+    ('body', '<f4', 11),                                                  # 몸 안: 배고픔, 목마름(0~1), 체온 K, 졸림(0~1), 피로, 아픔, 의식, 살아 있음, 숨참, 잃은 피, 어지러움(B 생리, 1초마다 바뀐다)
 ])                                                                        # touch 다음에 audio: 두 귀 10 ms(기본 16 kHz 160샘플)
 SENSE = sense_dtype()
 CMD = np.dtype([
@@ -32,6 +32,7 @@ CMD = np.dtype([
     ('gaze_yaw', '<f4'),                                                 # 고개 좌우(rad, + 왼쪽, ±1.3). 몸통은 그대로 두고 눈·귀가 몸통 z축 둘레로 돈 뒤 숙는다(A125)
 ])
 GAZE = (-0.6, 1.2)
+NECK_W = 13.6                                                        # 고개(숙임·좌우) 각속도 상한 rad/s = 780°/s: 힘껏 고개를 돌린 최대 속도의 중앙값(20명, 서치 코일, A159). 명령 각도를 이 속도로 따라간다
 GAZE_YAW = (-1.3, 1.3)                                               # 사람 목 돌리기 좌우 합 155~162°(젊은 성인)보다 조금 좁게(A125)
 FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 검사가 보는 이름 조각
 AMBIENT_K = 293.15

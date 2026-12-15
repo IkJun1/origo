@@ -80,7 +80,7 @@ class Food:
         """색 = 날 색 → 익은 색(익음 정도) → 어두운 색(썩음 정도)."""
         w = self.w; s = self.st.get(o)
         if s is None: return
-        mat = materials.get(s.get('raw', w.objects[o]['material'])); raw = np.array(mat['color'])
+        mat = materials.get(s.get('raw', w.objects[o]['material'])); raw = np.array(materials.get('hide')['color'] if o in w.animals.a else mat['color'])   # 동물 몸·사체는 털빛에서(A162)
         ck = mat.get('cook') or {}
         col = raw + (np.array(materials.get(ck['cooked'])['color']) - raw) * min(1.0, s['c']) if 'cooked' in ck else np.array(mat['color'])
         col = tuple(np.round(col * (1.0 - 0.6 * s['r']), 3))

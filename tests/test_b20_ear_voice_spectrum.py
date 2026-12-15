@@ -3,7 +3,9 @@
   고치기 전에는 500 Hz 밑 대역 6개가 늘 0이었다.
 - 귀: 150·250·350 Hz 순음의 밀도가 가장 큰 대역이 그 주파수를 담은 대역에서 2대역 안이다(칸을 나눌 때 주파수가 밀리지 않는다).
 - 발성: 가운데 모음(f0 110 Hz, F1·F2·F3 500·1,500·2,500 Hz)의 옥타브 대역 세기(500 Hz 대역 기준)가 손실 있는 고른 관(공명 무한 개,
-  같은 원천·방사·대역폭)과 250 Hz~4 kHz 옥타브와 4.8~7 kHz에서 ±3 dB 안이다. 고치기 전에는 4 kHz 옥타브가 수십 dB 작았다."""
+  같은 원천·방사·대역폭)과 250 Hz~4 kHz 옥타브와 4.8~7 kHz에서 ±3 dB 안이다. 고치기 전에는 4 kHz 옥타브가 수십 dB 작았다.
+- 귀(human-mind 후속 11-3, A161): 150 Hz 순음(진폭 0.02·1·20 Pa)을 0.6초 들어도 모든 틱·대역의 세기가 0 이상이다.
+  고치기 전에는 float32 누적합의 빼기에서 대역의 2.5~12 %가 음수였다(가장 작은 값 −1.5e−5 Pa²)."""
 import numpy as np
 import pytest
 from scipy.signal import freqz
@@ -38,6 +40,14 @@ def test_ear_tone_lands_in_its_band(f):
     t = np.arange(16000 // 100 * 10) / 16000; H = hear('basic', (np.sin(2 * np.pi * f * t)).astype(np.float32))[5:].mean(0)
     e = edges_hz('basic'); want = np.searchsorted(e, f) - 1
     assert abs(int(np.argmax(H / np.diff(e))) - want) <= 2, (np.argmax(H / np.diff(e)), want)
+
+
+@pytest.mark.parametrize('spec', ['basic', 'human'])
+def test_ear_bands_never_negative(spec):
+    fs = 16000 if spec == 'basic' else 32000; t = np.arange(fs // 100 * 60) / fs
+    for A in (0.02, 1.0, 20.0):
+        H = hear(spec, (A * np.sin(2 * np.pi * 150 * t)).astype(np.float32))
+        assert H.min() >= 0, (A, H.min())
 
 
 def tube(f, poles):
