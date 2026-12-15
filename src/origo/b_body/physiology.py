@@ -55,7 +55,7 @@ FIELDS = ('gut_E', 'gut_w', 'gly', 'fat', 'T', 'S', 'bladder', 'hot', 'wk0', 'wk
 # 피로(BM5, 임계 일률 모형): 팔마다 임계 일률 CP를 넘게 쓰면 무산소 저장 W'가 줄고, 밑이면 반감 30초로 돌아온다. 손 힘·일률 상한 = 0.5 + 0.5 × W'/W'최대
 #   (최대 일률 500 W로 30초면 상한 50%: 윈게이트 피로 지수 40~60%, 3분이면 거의 다 돌아온다. 값은 어림·미검증).
 # 부상(BP5·BM6): 몸에 온 충돌(동물 부상 모형과 같은 꼴: 둔기 E / (치사 4 J/kg × 몸통 60 kg) 또는 E / 50 J(팔), 날·끝은 관통 깊이 / 급소 깊이, 둘 중 큰 쪽)과
-#   손 칸 화상(Henriques 1947 Arrhenius 적분 Ω, Ω = 1이면 손 부상 1). 다친 팔은 상한 × (1 − (부상 − 0.1) / 0.9)(멍 0.1까지는 그대로). 찔린 몸통은 피를 흘리고(시상수 5분에 멎는다)
+#   손 칸 화상(Henriques 1947 Arrhenius 적분 Ω, Ω = 1이면 손 부상 1). 다친 팔은 상한 × (1 − (부상 − 0.1) / 0.9)(멍 0.1까지는 그대로). 찔린 몸통은 피를 흘리고(출혈률 BLEED × 부상², A156, 시상수 5분에 멎는다)
 #   몸통 부상 + 잃은 피 ≥ 1이면 죽는다. 부상은 시상수 3일로 낫는다(physio_rate 배). 아픔 신호 = 가장 큰 부상(몸통은 부상 + 멍). 몸통 둔기 한 번이 BRUISE_T 밑이면 멍이다(아프지만 죽음에 더하지 않는다, A154). 잃은 피는 아픔이 아니라 따로 느낀다(A155).
 CP, WP_MAX, WP_TAU = 100.0, 12e3, 30.0 / np.log(2)
 ARM_J, VITAL_T, VITAL_ARM, BLEED, CLOT_TAU, HEAL_TAU = 50.0, 0.35 * 0.36, 0.35 * 0.08, 0.03, 300.0, 3 * 86400.0
@@ -176,7 +176,7 @@ class Physiology:
                 if h < 0:
                     if kind == 'blunt' and hurt < BRUISE_T: self.bruise_t[k] += hurt
                     else: self.inj_t[k] += hurt
-                    if sharp >= 1e-3: self.bleed[k] += BLEED * sharp
+                    if sharp >= 1e-3: self.bleed[k] += BLEED * sharp ** 2   # A156: 출혈률은 깊이의 제곱(얕은 찔림 0.1은 잃은 피 0.09, 0.33이면 죽는 양)
                 else: getattr(self, f'inj{h}')[k] += hurt
                 self.log.append((w.clock.tick, k, h, kind, float(E), float(hurt)))
 

@@ -21,11 +21,11 @@ void World::advance(int n) {
 		actuate(); apply_fluid();
 		for (auto &pf : push_force) bi().AddForce(BodyID(pf.first), Vec3(pf.second[0], pf.second[1], pf.second[2]), RVec3(pf.second[3], pf.second[4], pf.second[5]), EActivation::Activate);
 		ps->GetActiveBodies(EBodyType::RigidBody, act);
-		for (BodyID b : act) { const Body *x = ps->GetBodyLockInterfaceNoLock().TryGetBody(b); v_pre[b.GetIndex()] = x->GetLinearVelocity(); w_pre[b.GetIndex()] = x->GetAngularVelocity(); }
+		for (BodyID b : act) { const Body *x = ps->GetBodyLockInterfaceNoLock().TryGetBody(b); v_pre[b.GetIndex()] = x->GetLinearVelocity(); w_pre[b.GetIndex()] = x->GetAngularVelocity(); x_pre[b.GetIndex()] = x->GetPosition(); q_pre[b.GetIndex()] = x->GetRotation(); }
 		double t1 = now();
 		ps->Update(dt, 1, temp.get(), jobs.get());
 		double t2 = now();
-		++tick; if (tick % 5 == 0) ground_guard(act); hook(); squeeze_boost();   // 제어 틱(5 스텝)마다: 땅 밑 몸체는 10 ms에 1 mm도 못 간다
+		nan_guard(act); ++tick; if (tick % 5 == 0) ground_guard(act); hook(); squeeze_boost();   // 제어 틱(5 스텝)마다: 땅 밑 몸체는 10 ms에 1 mm도 못 간다
 		t_jolt += t2 - t1; t_hook += (t1 - t0) + (now() - t2);
 	}
 	for (auto &kv : pairs) if (kv.second.adv_steps) emit_pair(kv.second);
@@ -389,12 +389,26 @@ void World::hook() {
 float World::hf_height(double x, double y) const {   // (x, y)를 덮는 높이장(창 여럿이면 그중 하나, 경계는 같은 높이, A75)
 	for (auto &kv : hfs) {
 		const HF &f = kv.second; float o = -0.5f * f.cell * (f.n - 1); double u = (x - f.ox - o) / f.cell, v = (y - f.oy - o) / f.cell;
-		if (u < 0 || v < 0 || u > f.n - 1 || v > f.n - 1) continue;
+		if (!(u >= 0 && v >= 0 && u <= f.n - 1 && v <= f.n - 1)) continue;   // NaN도 건너뛴다(A157: NaN이 int로 바뀌어 배열 밖을 읽었다)
 		int i = std::min(int(u), f.n - 2), j = std::min(int(v), f.n - 2); float a = float(u - i), b = float(v - j);
 		auto H = [&](int jj, int ii) { return f.h[size_t(jj) * f.n + ii]; };
 		return (1 - a) * (1 - b) * H(j, i) + a * (1 - b) * H(j, i + 1) + (1 - a) * b * H(j + 1, i) + a * b * H(j + 1, i + 1);
 	}
 	return -FLT_MAX;
+}
+
+// NaN 지킴(A157): 스텝 뒤 자세·속도가 유한하지 않은 동적 몸체는 스텝 전 자세로 되돌리고 멈춘다(그대로 두면 접촉으로 번지고 땅 밑 지킴이 배열 밖을 읽었다).
+// shortcut: 원인(손을 아무렇게나 움직인 긴 실행에서 묶인 몸체 섬 하나가 한 스텝에 터진다)은 아직 못 찾았다. 셈은 nan_rescues, 0이 아니면 원인을 찾는다
+void World::nan_guard(const BodyIDVector &act) {
+	const BodyLockInterfaceNoLock &L = ps->GetBodyLockInterfaceNoLock();
+	auto fin = [](Vec3 v) { return std::isfinite(v.GetX()) && std::isfinite(v.GetY()) && std::isfinite(v.GetZ()); };
+	for (BodyID id : act) {
+		Body *b = L.TryGetBody(id); if (!b || !b->IsDynamic()) continue;
+		RVec3 p = b->GetPosition(); Quat q = b->GetRotation();
+		if (fin(Vec3(p)) && fin(b->GetLinearVelocity()) && fin(b->GetAngularVelocity()) && std::isfinite(q.GetW()) && fin(q.GetXYZ())) continue;
+		bi().SetPositionAndRotation(id, x_pre[id.GetIndex()], q_pre[id.GetIndex()], EActivation::DontActivate);
+		b->SetLinearVelocity(Vec3::sZero()); b->SetAngularVelocity(Vec3::sZero()); b->ResetForce(); b->ResetTorque(); b->ResetSleepTimer(); bi().InvalidateContactCache(id); bi().DeactivateBody(id); ++nan_rescues;
+	}
 }
 
 void World::ground_guard(const BodyIDVector &act) {

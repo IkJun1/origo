@@ -6,7 +6,7 @@
   (외따로운 쪽: 사람 공격은 밤·해 질 녘, 혼자인 사람에게 몰리고 동행이 있으면 덜 죽는다). 걸어서 다가가다(STALK_V) CHARGE_D 안이면 덮친다:
   먹잇감 속도에 다가가는 몫 √(2 · SLOW · (거리 − REACH))를 더해(최고 속도까지) 무는 거리에서 닫히는 속도가 0이 되게 한다(제동 SLOW m/s²): 덮친 충돌로 죽이지 않고 물어서 죽인다(표범은 몰래 다가가 짧게 덮친다).
   CHARGE_T 안에 못 닿으면 그만두고 REST_T 쉰다. 덮칠 때 그 먹잇감이 동물이면 달아난다.
-- 물기: 몸 중심(수평)이 REACH 안이면 BITE_GAP마다 문다. 사람은 몸통 부상 BITE_HURT와 출혈(physiology BLEED × BITE_HURT), 동물은 damage ANIMAL_BITE와 출혈.
+- 물기: 몸 중심(수평)이 REACH 안이면 BITE_GAP마다 문다. 사람은 몸통 부상 BITE_HURT와 출혈(physiology BLEED × BITE_HURT², A156), 동물은 damage ANIMAL_BITE와 출혈.
 - 먹고 떠남: 먹잇감이 죽으면 배가 부르고(동물이면 그 사체에서 FEED kg을 먹는다: 사체 → 바깥 계정) 떠난다. 다쳐(damage ≥ HURT_LEAVE) 달아난 뒤, 해가 뜨면 떠난다.
   떠날 때는 가장 가까운 산 사람(없으면 마지막 먹잇감 자리)에서 먼 쪽으로 걷고, LEAVE_D 밖이거나 창 밖이면 없어진다(질량은 바깥으로).
 shortcut: 불을 피한다는 규칙이 없다(표범이 불을 피한다는 연구를 찾지 못했다: 불빛으로 맹수를 보는 것은 시각이 그대로 준다). 사람 사체는 먹지 않는다(산 몸 질량이
@@ -146,7 +146,7 @@ class Predators:
         w = self.w; t = st['target']; st['bite_t'] = tick
         if t[0] == 'agent':
             from ..b_body.physiology import BLEED
-            k = self._agent(t[1]); p = w.physio; p.inj_t[k] += BITE_HURT; p.bleed[k] += BLEED * BITE_HURT
+            k = self._agent(t[1]); p = w.physio; p.inj_t[k] += BITE_HURT; p.bleed[k] += BLEED * BITE_HURT ** 2   # 사람 찔림과 같은 꼴(A156)
             p.log.append((tick, k, -1, 'bite', 0.0, BITE_HURT))
         else:
             from .animals import BLEED as A_BLEED

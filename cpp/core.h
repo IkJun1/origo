@@ -140,6 +140,7 @@ struct World {
 	std::vector<std::pair<uint32, std::array<float, 6>>> push_force;   // clear_push까지 스텝마다 거는 힘(힘 3, 점 3): 시험 하중. World.control_tick이 제어 틱 끝에 비운다(한 제어 틱에 advance가 여러 번일 수 있다)
 	std::vector<std::pair<uint32, Vec3>> pending_torque;    // 구름 저항: 이 스텝 충격량으로 계산해 다음 스텝에 건다
 	std::vector<Vec3> v_pre, w_pre;                          // 스텝 직전 속도(접근 속도용, 인덱스별)
+	std::vector<RVec3> x_pre; std::vector<Quat> q_pre;      // 스텝 직전 자세(NaN 지킴, A157)
 	std::vector<float> touch;                                // 개체마다 384칸 × (법선 힘, 접선 힘, 법선 힘 × 상대 표면 온도, 진동 (2차 차분 법선 힘)²) 합(B BD6: 칸 수가 아니라 접촉점 수에 비례)
 	std::vector<float> vib_cur, vib_v, vib_p1, vib_p2; std::vector<int> vib_n, vib_cell;   // vib_cur: 칸마다 이번 스텝 법선 힘. 나머지는 부위(개체 × 7)마다: 이번 스텝 닿은 상대 속도 합(3)·수, 앞·앞앞 스텝 상대 속도(3), 진동을 둘 칸
 	void touch_reset() { size_t m = agents.size() * TOUCH_FINE, q = agents.size() * 7; touch.assign(m * 4, 0.0f); vib_cur.assign(m, 0.0f); vib_v.assign(q * 3, 0.0f); vib_p1.assign(q * 3, 0.0f); vib_p2.assign(q * 3, 0.0f); vib_n.assign(q, 0); vib_cell.assign(q, -1); }
@@ -151,11 +152,12 @@ struct World {
 	struct HF { int n = 0; float cell = 0; double ox = 0, oy = 0; std::vector<float> h; };
 	std::map<uint32, HF> hfs;                                // 지형 높이장(창마다 하나, A84): 몸체 번호 → 표본
 	int hf_n = 0;                                            // 높이장 수(0이면 땅 밑 지킴·지형 추종을 하지 않는다)
-	int64_t ground_rescues = 0;
+	int64_t ground_rescues = 0, nan_rescues = 0;
 	std::vector<uint32> squeezed;                            // 끼임 반복(A81): 지금 반복을 늘린 가벼운 몸체(저장한다)
 	void squeeze_boost();                              // 땅 밑으로 간 몸체를 밀어 올린 횟수(진단)
 	float hf_height(double x, double y) const;
 	void ground_guard(const BodyIDVector &act);
+	void nan_guard(const BodyIDVector &act);
 	int steps_in_advance = 0; double t_jolt = 0, t_hook = 0, t_read = 0;
 	Array<ContactConstraintManager::LastContactImpulse> li;
 

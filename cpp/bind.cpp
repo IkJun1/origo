@@ -233,6 +233,7 @@ PYBIND11_MODULE(_core, m) {
 		.def_property_readonly("tick", [](PyWorld &s) { return s.w->tick; })
 		.def("solver_steps", [](PyWorld &s, int v, int p) { PhysicsSettings ps = s.w->ps->GetPhysicsSettings(); ps.mNumVelocitySteps = v; ps.mNumPositionSteps = p; s.w->ps->SetPhysicsSettings(ps); })   // 실험용
 		.def_property_readonly("ground_rescues", [](PyWorld &s) { return s.w->ground_rescues; })
+		.def_property_readonly("nan_rescues", [](PyWorld &s) { return s.w->nan_rescues; })
 		.def("set_allow_sleep", [](PyWorld &s, uint32 id, bool on) { s.w->bodies.at(id).allow_sleep = on; Body *b = s.w->ps->GetBodyLockInterfaceNoLock().TryGetBody(BodyID(id)); if (b) b->SetAllowSleeping(on); })   // 몸체 잠들 수 있음(죽은 동물, A85)
 		.def("set_terrain", [](PyWorld &s, uint32 id, int j0, int i0, py::array_t<float, py::array::c_style | py::array::forcecast> v) { if (v.ndim() != 2) throw std::invalid_argument("set_terrain: 2D"); s.w->set_terrain(id, j0, i0, int(v.shape(0)), int(v.shape(1)), v.data()); })   // 파기(A89)
 		.def("skip_ticks", [](PyWorld &s, int64_t n) { if (n < 0) throw std::invalid_argument("skip_ticks: n >= 0"); s.w->tick += n; })   // 빨리감기(P06): 물리 없이 시계만

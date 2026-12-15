@@ -338,8 +338,15 @@ class Nature:
                 if p['obj'] == o and p['con'] is not None: w.core.remove_constraint(p['con']); p['con'] = None; rec['loose'] = True
 
     def reattach(self):
-        """되살린 나무(얼렸던 것)를 다시 묶는다."""
+        """되살린 나무(얼렸던 것)를 다시 묶는다. 묶인 상대 몸체가 지워져 죽은 이음(창을 옮기며 지운 지형, A157)도 지금 몸체로 다시 묶는다."""
         w = self.w
+        for tr, rec in self.roots.items():
+            if rec.get('loose') or w.objects[tr]['body'] is None: continue
+            dead = [k for k in ('con', 'ccon') if rec[k] is not None and not w.core.constraint_alive(rec[k])]
+            for k in dead: rec[k] = None
+            for p in rec.get('parts', []):
+                if p['con'] is not None and not w.core.constraint_alive(p['con']): p['con'] = None; dead.append(p)
+            if dead: self._bind(tr)
         for tr, rec in self.roots.items():
             if rec.get('loose') and w.objects[tr]['body'] is not None and (rec['crown'] is None or w.objects[rec['crown']]['body'] is not None):
                 rec['loose'] = False

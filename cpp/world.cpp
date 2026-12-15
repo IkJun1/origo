@@ -24,7 +24,7 @@ World::World(float dt_, int threads_, uint max_bodies_) : dt(dt_), threads(threa
 	s.mPenetrationSlop = 0.0005f; s.mMinVelocityForRestitution = 0.01f;
 	s.mBodyPairCacheMaxDeltaPositionSq = 0.0f; s.mBodyPairCacheCosMaxDeltaRotationDiv2 = 1.0f;
 	ps->SetPhysicsSettings(s);
-	v_pre.resize(max_bodies); w_pre.resize(max_bodies); fwork.assign(max_bodies, 0.0);
+	v_pre.resize(max_bodies); w_pre.resize(max_bodies); x_pre.resize(max_bodies); q_pre.resize(max_bodies); fwork.assign(max_bodies, 0.0);
 	supported_ix.assign(max_bodies, 0); squeeze_listener.supported = &supported_ix; squeeze_listener.mode = &prm.squeeze_mode; ps->SetContactListener(&squeeze_listener);
 	motion_ix.assign(max_bodies, 0); rolling_ix.assign(max_bodies, 0.0f); agent_ix.assign(max_bodies, -1); part_ix.assign(max_bodies, -1); temp_ix.assign(max_bodies, 293.15f);
 }
@@ -104,6 +104,7 @@ uint32 World::add_body(BodySpec s, EActivation act, bool with_id) {
 void World::remove_body(uint32 id) {
 	auto it = bodies.find(id); if (it == bodies.end()) throw std::invalid_argument("no such body");
 	for (size_t a = 0; a < agents.size(); ++a) for (int h = 0; h < 2; ++h) if (agents[a].grip[h] >= 0 && cons[agents[a].grip[h]].b == id) release(int(a), h, 2);
+	for (size_t j = 0; j < cons.size(); ++j) if (cons[j].alive && (cons[j].a == id || cons[j].b == id)) remove_constraint(int(j));   // A157: 남기면 Jolt 구속이 지운 몸체 메모리를 읽는다(창을 옮기며 지운 지형에 묶인 나무: NaN·세그폴트)
 	BodyID b(id); AABox box = bi().GetTransformedShape(b).GetWorldSpaceBounds(); box.ExpandBy(Vec3::sReplicate(0.01f));
 	hfs.erase(id); hf_n = int(hfs.size());
 	bi().RemoveBody(b); bi().DestroyBody(b); free_ix.push_back(b.GetIndex()); bodies.erase(it); motion_ix[b.GetIndex()] = 0; rolling_ix[b.GetIndex()] = 0; agent_ix[b.GetIndex()] = part_ix[b.GetIndex()] = -1; spot_ix.erase(b.GetIndex());
