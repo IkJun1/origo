@@ -35,12 +35,13 @@ def a_main(cfg, cring_args, conn, snap=None, view=None):
     obs = None if view is None else dict(mode='offscreen', stream=view, title=f'C 조종 · 시드 {cfg["seed"]}')
     r = Runner(w, render=cfg['render'], sound=cfg['sound'], fake={}, b_body=bb, observer=obs, agent_slots=cfg['n_agents'])   # 칸 수 = 사람 수(죽어도 칸은 남는다)
     if snap is not None: r.load_snapshot(snap)
-    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]); msgs = []; shown = {}
-    r.view_only = True; r.status_extra = lambda: dict(rec=shown, rec_title='C')
+    ring = CRing(cring_args[0], name=cring_args[1], spec=cring_args[2]); msgs = []; shown = {}; per = {}
+    r.view_only = True; r.status_extra = lambda: dict(rec=shown, rec_title='C', agent_rec=per)
     def poll():
         while conn.poll():
             m = conn.recv()
-            if m[0] == 'show': shown.clear(); shown.update(m[1])
+            if m[0] == 'show' and len(m) > 2 and m[2] is not None: per[str(m[2])] = m[1]   # 개체별 C 값(개체 카드)
+            elif m[0] == 'show': shown.clear(); shown.update(m[1])
             else: msgs.append(m)
     def idle(q):
         poll()
@@ -254,15 +255,16 @@ class Env:
         if self.proc is not None: self.close()
         self._start(blob['snap']); self.actions = list(blob['actions']); return self._wait(self.seq)
 
-    def show(self, d):
-        """화면 'C' 패널에 보일 값(dict). 수는 소수 넷째 자리, 글은 40자까지. 화면이 없으면 아무것도 하지 않는다."""
+    def show(self, d, k=None):
+        """화면 'C' 패널에 보일 값(dict). k(개체 번호)를 주면 그 개체 카드에 보인다(그 개체의 앞 값을 바꾼다). 수는 소수 넷째 자리, 글은 40자까지.
+        화면이 없으면 아무것도 하지 않는다."""
         if self.view is None or self.proc is None: return
         def f(v):
             if isinstance(v, (bool, np.bool_)): return bool(v)
             if isinstance(v, (int, np.integer)): return int(v)
             if isinstance(v, (float, np.floating)): return round(float(v), 4)
             return str(v)[:40]
-        self.conn.send(('show', {str(k): f(v) for k, v in d.items()}))
+        self.conn.send(('show', {str(a): f(v) for a, v in d.items()}, None if k is None else int(k)))
 
     def record(self, path):
         b = self.save(); np.savez(path, actions=b['actions'], cfg=np.array(repr(b['cfg'])))

@@ -38,6 +38,14 @@ aside h2:first-child{margin-top:0}
 .agent .row{display:flex;justify-content:space-between;gap:6px}
 .agent .k{color:var(--dim)}
 .agent .btns{display:flex;gap:6px;margin-top:6px}
+.agent.dead{opacity:.55}
+.agent.talk{box-shadow:0 0 0 2px var(--warn) inset}
+.bar{display:grid;grid-template-columns:52px 1fr 34px;gap:6px;align-items:center;font-size:12px;margin-top:2px}
+.bar i{display:block;height:6px;border-radius:3px;background:#2a3036;overflow:hidden}
+.bar i b{display:block;height:100%;background:var(--acc)}
+.bar.hi i b{background:var(--warn)} .bar.max i b{background:var(--bad)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+.agent table.rec{margin-top:6px;font-size:12px}
 table.rec{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 table.rec td{padding:3px 0;border-bottom:1px solid #23272c;vertical-align:top}
 table.rec td:first-child{color:var(--dim);padding-right:8px}
@@ -203,17 +211,44 @@ function render(){
   if(st.script){$('cScript').style.display='';$('cScript').innerHTML='실험 스크립트 <b>'+({running:'진행 중',done:'끝남',stopped:'멈춤(되돌린 뒤)'}[st.script]||st.script)+'</b>'}
   const A=st.agents||[]; const box=$('agents');
   if(!A.length){box.innerHTML='<p class="muted">개체가 없는 장면입니다.</p>'}
-  else{box.innerHTML=A.map((a,i)=>{const h=a.held||[];const on=S.view!=='free'&&S.agent===i;
-    return '<div class="agent'+(on?' on':'')+'"><div class="row"><b>개체 '+(i+1)+'</b><span class="muted">'+(on?VIEW[S.view]:'')+'</span></div>'+
+  else{const CR=st.agent_rec||{};box.innerHTML=A.map((a,i)=>{const h=a.held||[];const on=S.view!=='free'&&S.agent===i;const b=a.body;const dead=b&&b[7]<0.5;
+    const cls='agent'+(on?' on':'')+(dead?' dead':'')+(a.voice_db!=null&&!dead?' talk':'');
+    const state=!b?'':dead?'죽음':(b[6]<0.5?'의식 없음·잠':'깨어 있음')+' · '+(b[2]-273.15).toFixed(1)+' °C';
+    const C=CR[String(i)]||{};const ck=Object.keys(C);
+    return '<div class="'+cls+'"><div class="row"><b>개체 '+(i+1)+'</b><span class="muted">'+(on?VIEW[S.view]:state)+'</span></div>'+
+    (on&&state?'<div class="row"><span class="k">상태</span><span>'+state+'</span></div>':'')+
     '<div class="row"><span class="k">왼손</span><span>'+(h[0]?(MAT[h[0]]||h[0]):'—')+'</span></div>'+
     '<div class="row"><span class="k">오른손</span><span>'+(h[1]?(MAT[h[1]]||h[1]):'—')+'</span></div>'+
+    (b?BODY.map(([j,n])=>{const v=Math.max(0,Math.min(1,b[j]));return '<div class="bar'+(v>=0.9?' max':v>=0.6?' hi':'')+'"><span class="k">'+n+'</span><i><b style="width:'+(100*v).toFixed(0)+'%"></b></i><span>'+v.toFixed(2)+'</span></div>'}).join(''):'')+
+    '<div class="row"><span class="k">소리</span><span>'+(a.voice_db!=null?'🗣 발성 '+a.voice_db+' dB · ':'')+'귀 '+(a.ear_db!=null?a.ear_db+' dB':'—')+'</span></div>'+
+    (ck.length?'<table class="rec">'+ck.map(k=>'<tr><td>'+k+'</td><td>'+fmtV(C[k])+'</td></tr>').join('')+'</table>':'')+
     '<div class="btns"><button class="sm" onclick="cmd(\'follow\','+i+')">따라가기</button><button class="sm" onclick="cmd(\'eye\','+i+')">눈</button>'+
+    (st.sound?'<button class="sm'+(listening===i?' on':'')+'" onclick="listen('+i+')" title="이 개체 두 귀에 들리는 소리(모의 시간 그대로)">'+(listening===i?'🔊 듣는 중':'🔈 듣기')+'</button>':'')+
     ((S.tools||[]).length?'<button class="sm" onclick="cmd(\'play\','+i+')">조종</button>':'')+'</div></div>'}).join('')}
   const R=st.rec||{}; const keys=Object.keys(R);
   $('recH').style.display=keys.length?'':'none'; $('recH').textContent=st.rec_title||'실험 기록';
   $('rec').innerHTML=keys.map(k=>'<tr><td>'+(REC[k]||k)+'</td><td>'+fmtV(R[k])+'</td></tr>').join('');
   for(const [n,t] of S.events||[]) if(n>lastSeq){ if(lastSeq) toast(t); lastSeq=n }
   if(!lastSeq&&S.events&&S.events.length)lastSeq=S.events[S.events.length-1][0];
+}
+const BODY=[[0,'배고픔'],[1,'목마름'],[3,'졸림'],[4,'피로'],[5,'아픔'],[8,'숨참'],[9,'잃은 피'],[10,'어지러움']];   // 몸 신호 열(계약 body)
+// 듣기(후속 14): 고른 개체 두 귀 소리를 0.1초 조각으로 당겨 이어 튼다. 배속이면 소리가 쌓여 0.6초 넘게 밀리면 버리고 따라잡는다
+let listening=-1,actx=null,aSeq=0,aNext=0,aTimer=null;
+function listen(i){
+  if(listening===i){listening=-1;cmd('listen',-1);clearTimeout(aTimer);render();return}
+  if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)(); actx.resume();
+  listening=i;aSeq=0;aNext=0;cmd('listen',i);clearTimeout(aTimer);pullAudio();render();
+}
+async function pullAudio(){
+  if(listening<0)return;
+  try{const r=await fetch('/audio?s='+aSeq,{cache:'no-store'});
+    if(r.status===200){aSeq=+r.headers.get('X-Seq');const rate=+r.headers.get('X-Rate');const pcm=new Int16Array(await r.arrayBuffer());const n=pcm.length>>1;
+      if(n&&!S.paused){const buf=actx.createBuffer(2,n,rate);const L=buf.getChannelData(0),R=buf.getChannelData(1);
+        for(let j=0;j<n;j++){L[j]=pcm[2*j]/32768;R[j]=pcm[2*j+1]/32768}
+        const now=actx.currentTime;if(aNext<now+0.03||aNext>now+0.6)aNext=now+0.08;
+        const src=actx.createBufferSource();src.buffer=buf;src.connect(actx.destination);src.start(aNext);aNext+=buf.duration}}}
+  catch(e){}
+  aTimer=setTimeout(pullAudio,80);
 }
 async function poll(){
   try{const r=await fetch('/state',{cache:'no-store'});S=await r.json();fails=0;$('lost').style.display='none';render()}

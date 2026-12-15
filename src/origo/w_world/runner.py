@@ -94,6 +94,7 @@ class Runner:
         self.status_extra = None  # 관찰자 상태 줄에 더할 dict를 돌려준다(실험 기록 등)
         self.on_command = None    # 실행기가 모르는 관찰자 명령(놓기·조종, A121): 알림 글을 돌려준다. 개체가 늘면 빈 버스 칸을 준다
         self.notes = []           # 관찰자 알림으로 보낼 글(놀이터 동작 결과 등)
+        self.listen = None; self._abuf = []; self._lv = np.zeros((0, 2))   # 관찰자 듣기(후속 14): 고른 개체 두 귀 소리, 개체별 발성·귀 크기(상태 줄 사이 최대 Pa)
         self.view_only = False    # 관찰자는 보기만(Env: 세계는 C 행동 열로만 바뀌어야 기록·재생이 맞는다). 저장·복원·찌르기·놓기를 받지 않는다
         self._pace = None
         self.idle = None; self._resume = None; self._waiting = None; self.bconn = None   # Env 저장·복원(snapshot / load_snapshot)
@@ -192,6 +193,7 @@ class Runner:
         from .world import World
         while self.oconn is not None and self.oconn.poll():
             m = self.oconn.recv()
+            if m[0] == 'listen': self.listen = None if int(m[1]) < 0 else int(m[1]); self._abuf = []; continue   # 보기만이어도 된다(세계를 바꾸지 않는다)
             if self.view_only and m[0] not in ('pause', 'speed', 'step', 'cam'): self.notes.append('보기만 합니다(C가 조종하는 세계는 C 행동으로만 바뀐다)'); continue
             if m[0] == 'pause': self.paused = m[1]; self.step_n = 0
             elif m[0] == 'speed': self.speed = float(m[1])
@@ -218,6 +220,21 @@ class Runner:
                 if self._seats(): self._rescene()
                 if ev: self.notes.append(ev)
 
+    def hear(self):
+        """관찰자 소리(후속 14): 개체별 발성·귀 소리 크기의 최대(Pa, 상태 줄마다 비운다)를 모으고, 고른 개체(listen)의 두 귀 소리를 0.1초마다 보낸다
+        (16비트 두 채널, 1 Pa = 전체 눈금의 0.1: 94 dB가 −20 dBFS). 모의 시간 그대로라 배속이면 빨라진다."""
+        if self.oconn is None: return
+        w = self.w; n = len(w.agents); out = w.acoustics.out
+        if len(self._lv) != n: self._lv = np.zeros((n, 2))
+        if len(self.voices) == n: self._lv[:, 0] = np.maximum(self._lv[:, 0], np.sqrt(np.mean(np.square(self.voices, dtype=float), 1)))
+        if out is None or len(out) != n: return
+        self._lv[:, 1] = np.maximum(self._lv[:, 1], np.sqrt(np.mean(np.square(out, dtype=float), (1, 2))))
+        if self.listen is None or self.listen >= n: return
+        self._abuf.append(out[self.listen])
+        if len(self._abuf) >= 10:
+            a = np.concatenate(self._abuf, 1); self._abuf = []
+            self.oconn.send(('audio', out.shape[-1] * 100, (np.clip(a.T * 0.1, -1, 1) * 32767).astype('<i2').tobytes()))
+
     def send_status(self, event=None):
         """관찰자 상태 줄: 모의 시간, 저장 여부, 개체마다 손에 쥔 것(재료), 실행기가 더하는 것. event: 방금 한 일(알림)."""
         if self.oconn is None: return
@@ -227,9 +244,13 @@ class Runner:
             for h in (0, 1):
                 b = int(w.core.gripped(k, h)); o = w.body_obj.get(b) if b >= 0 else None
                 held.append(None if o is None else w.objects[o]['material'])
-            A.append(dict(held=held))
+            db = lambda pa: None if pa < 2e-4 else round(float(20 * np.log10(pa / 2e-5)))   # dB SPL, 20 dB(바람 없는 방) 밑은 없음
+            sig = w.physio.sig[k] if k < len(w.physio.sig) else None
+            A.append(dict(held=held, body=None if sig is None else [round(float(x), 3) for x in sig],
+                          voice_db=db(self._lv[k, 0]) if k < len(self._lv) else None, ear_db=db(self._lv[k, 1]) if k < len(self._lv) else None))
         if event is None and self.notes: event = 'note:' + self.notes.pop(0)
-        d = dict(t=float(w.clock.time), saved=self.saved is not None, restart=self.on_restart is not None, agents=A, event=event)
+        self._lv[:] = 0.0
+        d = dict(t=float(w.clock.time), saved=self.saved is not None, restart=self.on_restart is not None, agents=A, event=event, sound=bool(self.sound), listen=self.listen)
         if self.status_extra: d.update(self.status_extra())
         self.oconn.send(('status', d)); self.status_wall = time.perf_counter()
 
@@ -375,6 +396,7 @@ class Runner:
         tj0 = w.core.timers()
         if np.any(self.voices): w.voice_in = self.voices
         w.control_tick(rows)
+        self.hear()
         if self._seats(): self._rescene()                    # 죽음·도착(A135): 칸 표와 눈 카메라 배치를 다시 보낸다
         self.mesh_changed()
         tj1 = w.core.timers()

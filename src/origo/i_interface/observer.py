@@ -50,9 +50,10 @@ import os as _os
 with open(_os.path.join(_os.path.dirname(__file__), 'observer_page.html'), 'rb') as _f: PAGE = _f.read()
 
 
-def serve(host, port, latest, web_keys, held=None, look=None, map_png=None, cmds=None, info=None):
+def serve(host, port, latest, web_keys, held=None, look=None, map_png=None, cmds=None, info=None, audio=None):
     """브라우저 보기: / 페이지, /frame?n= 다음 JPEG 한 장(페이지가 쓴다), /stream MJPEG, /key?k= 키 입력(관찰자 명령 길로), /hold?k=&on= 누르고 있는 키, /look?dx=&dy=&dz= 끌기·바퀴,
-    /cmd?c=&v=&u= 버튼 명령(배속 값, 시점, 화면 점 찌르기 등), /state 상태(JSON), /map 세계 지도(물리 프로세스가 보낸 PNG)."""
+    /cmd?c=&v=&u= 버튼 명령(배속 값, 시점, 화면 점 찌르기 등), /state 상태(JSON), /map 세계 지도(물리 프로세스가 보낸 PNG),
+    /audio?s= 고른 개체 두 귀 소리 중 번호 s 뒤 조각들(16비트 두 채널 엇갈림, 머리 X-Seq 마지막 번호·X-Rate 표본율, 없으면 204)."""
     import threading, urllib.parse, json
     from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -84,6 +85,14 @@ def serve(host, port, latest, web_keys, held=None, look=None, map_png=None, cmds
                     look[0] += float(q.get('dx', ['0'])[0]); look[1] += float(q.get('dy', ['0'])[0]); look[2] += float(q.get('dz', ['0'])[0])
                 except ValueError: pass
                 self.send_response(204); self.end_headers(); return
+            if u.path == '/audio' and audio is not None:
+                try: s0 = int(q.get('s', ['0'])[0])
+                except ValueError: s0 = 0
+                got = [c for c in list(audio['chunks']) if c[0] > s0][-5:]      # 늦은 보는 쪽은 마지막 0.5초만
+                if not got: self.send_response(204); self.end_headers(); return
+                body = b''.join(c[1] for c in got)
+                self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Seq', str(got[-1][0])); self.send_header('X-Rate', str(audio['rate'])); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
             if u.path == '/map.png' and map_png is not None and map_png[0] is not None:
                 self.ok(map_png[0], 'image/png'); return
             if u.path == '/map':
@@ -197,8 +206,10 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
     hist = []                                                              # (벽시계, 모의 시간): 실제 배속
     def note(text):
         info['seq'] += 1; info['events'] = (info['events'] + [[info['seq'], text]])[-8:]
+    import collections
+    audio = dict(seq=0, rate=16000, chunks=collections.deque(maxlen=20))   # 듣기(후속 14): 물리 프로세스가 0.1초마다 보낸 조각
     if stream:
-        serve(stream[0], int(stream[1]), latest, web_keys, held, look, map_png, cmds, info)
+        serve(stream[0], int(stream[1]), latest, web_keys, held, look, map_png, cmds, info, audio)
         if cam is not None: cam.set_local_pose(sapien.Pose(cam_state[:3], fly_quat(*cam_state[3:])))
     def set_cam(st):
         if cam is not None: cam.set_local_pose(sapien.Pose(st[:3], fly_quat(*st[3:])))
@@ -209,6 +220,7 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
             m = conn.recv()
             if rs.apply(m): pass
             elif m[0] == 'map': map_png[0] = m[1]
+            elif m[0] == 'audio': audio['seq'] += 1; audio['rate'] = int(m[1]); audio['chunks'].append((audio['seq'], m[2]))
             elif m[0] == 'status':
                 st = m[1]; ev = st.pop('event', None); was = info['status'].get('scene'); info['status'] = st
                 switched = ev == 'restarted' and was is not None and st.get('scene') != was    # 다른 실험으로 바꿨다(같은 장면 '처음부터'와 알림·시점이 다르다)
@@ -290,6 +302,10 @@ def main(bus_args, conn, mode='window', size=(960, 540), fps=30.0, script=None, 
                 mode_v = 'free'; view = -1
                 if cam is not None: set_cam(cam_state)          # 창 보기는 자기 카메라를 그대로 둔다
             elif c == 'home': mode_v = 'free'; view = -1; cam_state = list(home); set_cam(cam_state); moved = True
+            elif c == 'listen':                                   # v: 개체 번호, −1이면 끈다(후속 14)
+                try: k = int(v)
+                except (TypeError, ValueError): return
+                conn.send(('listen', k)); audio['chunks'].clear()
             elif c == 'save': conn.send(('save',))
             elif c == 'restore': conn.send(('restore',))
             elif c == 'restart': conn.send(('restart',))
