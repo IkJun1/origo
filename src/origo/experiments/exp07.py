@@ -39,8 +39,8 @@ def hare_pos(w, hare):
     return w.core.poses64(np.array([w.objects[hare]['body']], np.uint32))[0, :3]
 
 
-def hunt(sc, rec, tries=8, speed=6.0):
-    """돌을 하나씩 집어 던진다. 떨어진 자리(높이 TOP + 4 cm를 지날 때)와 노린 자리의 차를 다음 겨냥에서 뺀다."""
+def hunt(sc, rec, tries=8, speed=8.0):
+    """돌을 하나씩 집어 8 m/s로 던진다(A166 전에는 6 m/s: 놓는 속도가 정확해져 돌이 덜 굴러 한 번에 덜 다쳤다). 떨어진 자리(높이 TOP + 4 cm를 지날 때)와 노린 자리의 차를 다음 겨냥에서 뺀다."""
     w, p = sc['world'], sc['puppet']; aim = np.zeros(2); rec['throws'] = []
     for st in sc['stones'][:tries]:
         if not w.animals.a[sc['hare']]['alive']: break

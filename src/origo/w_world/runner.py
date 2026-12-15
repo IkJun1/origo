@@ -348,11 +348,11 @@ class Runner:
                 self.bus.ctr[SENSE_SEQ] = self.seq; self.queue.append((self.seq, k)); self.seq += 1
         t1 = time.perf_counter(); self.t.add('sense_build', t1 - t)
         # 2) 지연 40 ms가 지난 명령 C_{k-20틱}를 받는다(오지 않았으면 기다린다: 결정론)
-        rows = np.stack([contract.zero_row()] * n) if n else np.zeros((0, len(contract.zero_row())), np.float32); grips = [(0, 0)] * n; wraps = [None] * n; self.voices = np.zeros((n, 160), np.float32)
+        rows = np.stack([contract.zero_row()] * n) if n else np.zeros((0, len(contract.zero_row())), np.float32); grips = [(0, 0)] * n; wraps = [None] * n; throws = np.zeros((0, 4)); self.voices = np.zeros((n, 160), np.float32)
         if self.b_procs and (self._resume is not None or len(self.queue) > self.delay_ctl):
             q, kk = self._resume or self.queue.pop(0); self._resume = None; self._wait_b(q, kk)
             C = self.bus.cmd[q % RING][self.slots].copy(); rows, G, wraps, self.voices, why = contract.unpack_cmds(C, kk); grips = [tuple(x) for x in G]
-            ok = [y is None for y in why]
+            ok = [y is None for y in why]; throws = contract.unpack_throw(C); throws[~np.array(ok, bool)] = 0.0
             w.turn_head(np.where(ok, contract.unpack_gaze(C), w.gaze), np.where(ok, contract.unpack_gaze_yaw(C) * w.head_turn, w.gaze_yaw))   # 목 속도 상한(A159). 좌우 스위치가 꺼졌으면 0으로(A144)
             w.posture[:] = np.where([y is None for y in why], contract.unpack_posture(C), w.posture)
             bw = w.bodywater; bw.eat = np.resize(bw.eat, len(why)); bw.eat[:] = np.where([y is None for y in why], contract.unpack_eat(C), bw.eat)
@@ -364,6 +364,8 @@ class Runner:
             for h, g in enumerate((gl, gr)):
                 if g == 1: w.core.grip(i, h)
                 elif g == 2: w.core.release(i, h)
+        for i, t in enumerate(throws):                    # 던지기 놓기(A166): 검사를 통과한 명령만
+            if t[0] > 0: w.throw(i, int(t[0]) - 1, t[1:])
         for i, wr in enumerate(wraps):                    # 감기: 끈을 쥔 손(오른손 먼저)
             if wr is None: continue
             for h in (1, 0):

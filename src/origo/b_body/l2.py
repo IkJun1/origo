@@ -36,6 +36,14 @@ def qrot(q, v):
     w, x, y, z = q; u = np.array([x, y, z]); t = 2 * np.cross(u, v); return v + w * t + np.cross(u, t)
 
 
+def turn_to(q, u, d):
+    """손 자세 q를 가장 적게 돌려 손 기준 축 u가 몸통 기준 방향 d를 보게 한다."""
+    c = qrot(q, u); ax = np.cross(c, d); s, co = np.linalg.norm(ax), float(c @ d)
+    if s < 1e-9: ax = np.cross(c, [1.0, 0, 0]) if abs(c[0]) < 0.9 else np.cross(c, [0, 1.0, 0])
+    th = np.arctan2(s, co); ax = ax / np.linalg.norm(ax); w1, x1, y1, z1 = np.cos(th / 2), *(np.sin(th / 2) * ax); w2, x2, y2, z2 = q
+    return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+
+
 def plan(kind, a, hand0, q, rng=None, q_now=None):
     """구간 목록과 사건(놓기·감기 틱 오프셋)을 만든다. a: 인자 16, hand0: 지금 손 위치(몸통 기준), q: 명령한 손 자세(몸통 기준),
     q_now: 지금 손 자세(고유 감각). 휘두르기·던지기의 시작 자리는 지금 손 자세로 도구 점을 놓아 잡는다(무거운 도구에 손목이 처지면
@@ -50,6 +58,7 @@ def plan(kind, a, hand0, q, rng=None, q_now=None):
     if kind in (SWING, THROW):
         tgt, d, sp, run = a[0:3], a[3:6], float(a[6]), float(a[7]) or (0.30 if kind == SWING else 0.35)
         d = d / max(np.linalg.norm(d), 1e-9); tgt, sp = noisy(tgt, sp); sp = max(sp, 0.1)
+        if kind == THROW: qt = q = turn_to(qt, np.array([0.0, 0.0, -1.0]), d)   # 밀어 던지는 자세(A166): 손바닥 끝(−z)이 던지는 방향을 본다. 손바닥 아래 매단 돌을 위로 던지면 놓은 돌이 손을 뚫고 나가며 부딪혀 꺾였다
         start = tgt - d * run - qrot(qt, a[8:11])                         # 손이 설 자리: 도구 점이 겨냥 점 앞 run에(인자 8~10 = 도구 점, 지금 손 자세로)
         segs += [('mj', 0.5 if kind == SWING else 0.6, hand0, start), ('hold', 0.6 if kind == SWING else 0.3, start)]
         acc = min(0.12, run / 2) if kind == SWING else run
@@ -57,7 +66,7 @@ def plan(kind, a, hand0, q, rng=None, q_now=None):
         if kind == SWING:
             segs += [('cruise', (run - acc + 0.05) / sp, start + d * acc, d, sp), ('hold', 0.3, start + d * (run - 0.05))]
         else:
-            ev.append(('release', 0.9 + t_acc + 0.07 - DT, 0.9, tgt, d))  # 물체 점이 놓는 점을 지나기 한 틱 전에 놓는다(step, 놓기는 다음 틱에 걸린다). 늦어도 등속 끝에
+            ev.append(('release', 0.9 + t_acc + 0.07 - DT, 0.9, tgt, d, sp, q))  # 물체 점이 놓는 점을 지나기 한 틱 전에 놓는다(step, 놓기는 다음 틱에 걸린다). 늦어도 등속 끝에
             end = start + d * run
             segs += [('cruise', 0.07, end, d, sp), ('mj', 0.4, end + d * sp * 0.07, end + d * sp * 0.07 - d * 0.1)]
     elif kind == PRESS:
@@ -103,6 +112,7 @@ class L2:
     def start(self, k, kind, hand, args, hand0, q, tick, q_now=None):
         rng = np.random.Generator(np.random.Philox(key=[self.seed, 100 + k], counter=[int(tick), 0, 0, 0])) if self.noise else None   # 시작마다 4개만 뽑고 시작은 틱이 떨어져 있어 수열이 겹치지 않는다
         segs, ev = plan(kind, args, hand0, q, rng, q_now)
+        q = next((e[6] for e in ev if len(e) > 6), q)                     # 던지기는 B가 잡은 자세로
         self.run[k] = dict(kind=int(kind), hand=int(hand), t=0.0, segs=segs, ev=ev, q=np.asarray(q, float), args=np.asarray(args, float),
                            tool=np.asarray(args[9:12] if kind == PRESS else args[8:11], float),
                            q0=np.asarray(q if q_now is None else np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9), float))   # q0: 시작 자리를 잡은 손 자세
@@ -123,7 +133,9 @@ class L2:
             s = float((np.asarray(hand_now, float) + qrot(q1, r['tool']) - rel[0][3]) @ rel[0][4])
             if s + max(s - r.get('s_rel', s), 0.0) >= 0 and 'release' not in fired: fired.append('release')
             r['s_rel'] = s
-        if 'release' in fired: r['ev'] = [e for e in r['ev'] if e[0] != 'release']   # 한 번만 놓는다
+        if 'release' in fired:
+            r['ev'] = [e for e in r['ev'] if e[0] != 'release']               # 한 번만 놓는다
+            if rel: r['v_rel'] = rel[0][4] * rel[0][5]                        # 던지기: A가 놓으며 줄 속도(계획 방향 × 잡음 걸린 속도, A166)
         r['t'] += DT
         if out is None: self.run[k] = None; return None
         x, v, press, acc = out
@@ -137,6 +149,7 @@ class L2:
             if q_now is not None:                                             # 끝 경로(계획 자세로 잡은 손 경로 + 도구) − 지금 자세의 도구(누르는 방향에 수직 몫)
                 q1 = np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9); c = qrot(r['q0'], r['tool']) - qrot(q1, r['tool']); c -= (c @ nd) * nd
                 x += c * min(1.0, CORR_MAX / max(float(np.linalg.norm(c)), 1e-12))   # 손목 보정은 2 cm까지(지나치면 도구를 길 밖으로 민다)
+        if r['kind'] == THROW: x = np.clip(x, -1.45, 1.45)                    # 빠른 던지기의 등속 목표가 손 명령 범위(±1.5 m) 밖으로 나가 명령 전체가 거부됐다. 팔은 어차피 못 미친다
         return r['hand'], x, v, r['q'], fired, (M_FF * acc if r['kind'] == THROW else np.zeros(3))   # shortcut: 앞먹임은 던지기만(휘두르기 속도는 EXP01·02에 맞춰 둔 그대로), 휘두르기가 모자라면 넓힌다
 
     def active(self): return np.array([r is not None for r in self.run], bool)

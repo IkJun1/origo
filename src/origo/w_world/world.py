@@ -376,6 +376,25 @@ class World:
         self.core.remove_body(b); self.body_obj.pop(b, None); s = b & 0x7FFFFF
         self.slot_obj[s] = -1; self.slot_cut[s] = 0.0; self.slot_pig[s] = False; self.slot_adh[s] = False; self.slot_wear[s] = 0.0; self.slot_abr[s] = 1.0; o['body'] = None; self.changed.discard(b); self.removed.add(int(s))
 
+    def throw(self, k, h, v_body):
+        """던지기 놓기(A166, A 명령 하나): 개체 k의 손 h가 쥔 물체를 놓으며 그 속도를 v_body(몸통 기준, 몸통 따라 움직임 더함)로 바꾼다.
+        속도는 물체 질량의 문헌 상한(body_spec.throw_vmax)까지. 바뀐 운동량의 반대는 그 어깨에서 몸통에, 늘어난 운동 에너지는 그 팔의 일(피로 W')로 센다.
+        놓기 전 속도(운동량·일 셈)는 손 속도로 어림한다(쥔 물체는 손에 붙어 있다). shortcut: 몸통 위아래 속도는 넣지 않는다(고유감각에 없다). 반환: 준 속도(세계) 또는 None(쥔 것 없음)."""
+        b = int(self.core.gripped(k, h)); o = self.body_obj.get(b)
+        if b < 0 or o is None: return None
+        from ..o_optics.scene import quat_mat
+        m = float(self.core.mass_props(b)[0]); T = self.core.poses64(np.array([self.agents[k]['torso']], np.uint32))[0]; R = quat_mat(T[None, 3:7])[0]
+        P = self.core.proprio()[k]; vt = np.array([P[0], P[1], 0.0]); v_old = R @ (P[35 + 3 * h:38 + 3 * h] + vt)   # 고유감각 열: 몸통 속도 0~2, 손 속도 35~40(몸통 기준)
+        v = np.asarray(v_body, float); s, vmax = float(np.linalg.norm(v)), bs.throw_vmax(m)
+        if s > vmax: v = v * (vmax / s)
+        v_new = R @ (v + vt); dv = v_new - v_old
+        self.core.release(k, h); self.core.set_velocity(b, v_new.astype(np.float32), np.zeros(3, np.float32))   # 돌림은 없앤다(shortcut: 손목 튕김 회전은 넣지 않는다)
+        sh = T[:3] + R @ np.array([0.0, (1 if h == 0 else -1) * bs.SHOULDER['y'], bs.SHOULDER['z'] - bs.TORSO['z']])
+        self.core.add_impulse(self.agents[k]['torso'], (-m * dv).astype(np.float32), sh)
+        E = 0.5 * m * (v_new @ v_new - v_old @ v_old)
+        if E > 0: (self.physio.wk0 if h == 0 else self.physio.wk1)[k] += E
+        return v_new
+
     def wrap(self, k, h, pos_hand, turns, pull):
         """감기 결합(S05 축약, ARCHITECTURE 3.7절): 개체 k의 손 h가 쥔 끈(인장 강도가 있는 물체)을 손 기준 점 pos 둘레에 turns번 감아
         pull로 당긴다. 그 둘레 5 cm 안에서 서로 닿은 두 물체(끈·개체 몸 제외)를 고정 구속으로 묶는다. 물체 ID는 B에서 오지 않는다.

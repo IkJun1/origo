@@ -134,7 +134,10 @@ class BBody:
                 C['hand_x'][k, h] = x; C['hand_v'][k, h] = v; C['hand_q'][k, h] = q; C['stiff'][k, h] = 1.0; C['ff'][k, h] = ff
             if C['grip'][k, h] == 1: C['grip'][k, h] = 0                       # 실행 중에는 그 손의 쥐기 명령을 받지 않는다(놓기 사건만)
             for e in fired:
-                if e == 'release': C['grip'][k, h] = 2
+                if e == 'release':
+                    r = self.l2.run[k]
+                    if r is not None and 'v_rel' in r: C['throw'][k] = [h + 1, *r['v_rel']]   # 던지기는 A 명령 하나로 놓는다(A166)
+                    else: C['grip'][k, h] = 2
                 if e == 'wrap': a = self.l2.run[k]['args'] if self.l2.run[k] else act['l2_args'][k]; C['wrap'][k] = [a[0], a[1], a[2], a[3], a[4]]
         return C
 

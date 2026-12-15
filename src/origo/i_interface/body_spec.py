@@ -10,6 +10,16 @@ EYE_Z, EAR_GAP = 1.55, 0.18
 DRIVE = dict(K=3000.0, D=2 * math.sqrt(3000.0 * 1.0), Fmax=300.0, Pmax=500.0, Kr=60.0, Tmax=30.0,
              grip_F=300.0, grip_T=15.0, grip_reach=0.005, torso_force=800.0, grip_window=0.030, grip_mu=0.8, held_I=1e-4, palm_z=-0.08, hold_k=0.0, swivel_rate=2.0, swivel_T=10.0, grip_break=600.0, grip_fric=200.0, grip_long=0.35, grip_round=0.25, tone=0.3, back=0.6, side=0.7)   # back·side: 뒤·옆 속도 상한 / 앞 상한(A153, 어림)
 WALK, RUN, LOAD_LIMIT = 1.4, 5.0, 40.0
+THROW = dict(v41=17.5, slope=-9.7, m_lo=0.2, m_hi=0.8)              # 던지기 놓는 속도 상한(A166): 0.41 kg에서 17.5 m/s, 1 kg마다 −9.7 m/s. 서서 던진 숙련 남자 7명 0.206~0.818 kg 24.1~18.2 m/s(van den Tillaar & Ettema 2004 그림 2B)에서 초심자 차 4 m/s(같은 글, 3~5 m/s)를 뺐다
+
+
+def throw_vmax(m):
+    """질량 m kg 물체를 던질 때 놓는 속도 상한 m/s. 잰 범위(0.2~0.8 kg) 밖: 가벼우면 0.2 kg 값, 무거우면 0.8 kg의 운동 에너지 그대로(속도 ∝ 1/√m).
+    shortcut: 잰 범위 밖은 어림이다. 아주 가볍거나(조약돌 < 0.2 kg) 무거운 것(> 0.8 kg) 문헌 값을 찾으면 바꾼다."""
+    T = THROW; v = lambda x: T['v41'] + T['slope'] * (x - 0.41)
+    if m <= T['m_lo']: return v(T['m_lo'])
+    if m <= T['m_hi']: return v(m)
+    return v(T['m_hi']) * math.sqrt(T['m_hi'] / m)
 SQUAT = dict(depth=0.75, rate=0.7, walk=0.3, gap=0.02)              # 쪼그리기(M9, 위임 결정 A69): 몸통을 0.75 m 낮춘다(어깨 0.60 m, 눈 0.80 m). 0.7 m/s로 내려가고, 쪼그려 걷기 0.3 m/s
 LIE = dict(depth=0.70, shape=[0.5, 0.18, 0.0, 1.0])                 # 눕기(BD7): 몸통을 0.70 m 낮춰(원점이 땅 위 0.20 m) 캡슐을 앞뒤(몸체 x)로 눕힌다. 걷지 못한다
 

@@ -47,6 +47,8 @@ def b_do(sc, b, kind, args, h=1, max_s=90.0, on_tick=None):
         for hh, g in enumerate(G[0]):
             if g == 1: w.core.grip(0, hh)
             elif g == 2: w.core.release(0, hh)
+        t = contract.unpack_throw(C)[0]
+        if t[0] > 0: w.throw(0, int(t[0]) - 1, t[1:])                    # 던지기 놓기(A 명령, A166)
         if wraps[0] is not None:
             for hh in (1, 0):
                 if w.wrap(0, hh, wraps[0][:3], int(wraps[0][3]), float(wraps[0][4])) is not None: break

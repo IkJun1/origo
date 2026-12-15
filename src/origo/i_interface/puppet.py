@@ -28,7 +28,7 @@ class Puppet:
     def __init__(self, world, k):
         self.gaze_angle = 0.0; self.gaze_yaw = 0.0; self.posture = 0; self.noise_seed = None      # 실행 잡음 시드(None: 세계 시드). 세계는 그대로 두고 잡음만 바꿔 보려고
         self.w, self.k = world, k; self.row = contract.zero_row(); self.row[23:25] = 1.0
-        self.grips = [0, 0]; self.voice = np.zeros(160, np.float32); self.wraps = [None, None]
+        self.grips = [0, 0]; self.voice = np.zeros(160, np.float32); self.wraps = [None, None]; self.throws = [None, None]
         for h in range(2): self.hold(h)
 
     # ---- 정답 읽기(계획용) ----
@@ -59,6 +59,7 @@ class Puppet:
     def grip(self, h): self.grips[h] = 1
     def wrap(self, h, pos_hand, turns, pull): self.wraps[h] = (np.asarray(pos_hand, float), turns, pull)   # 감기(손 기준 점, 감은 수, 당기는 힘)
     def release(self, h): self.grips[h] = 2
+    def throw(self, h, v_body): self.throws[h] = np.asarray(v_body, float)   # 던지기 놓기(몸통 기준 속도, A166)
 
     def apply(self):
         """제어 틱 직전: 쥐기 명령과 명령 행을 낸다(B가 보낼 것과 같은 꼴)."""
@@ -71,6 +72,7 @@ class Puppet:
             self.w.voice_in[self.k] = self.voice
         for h in range(2):
             if self.wraps[h] is not None: self.last_wrap = self.w.wrap(self.k, h, *self.wraps[h]); self.wraps[h] = None
+            if self.throws[h] is not None: self.last_throw = self.w.throw(self.k, h, self.throws[h]); self.throws[h] = None
         self.w.turn_head(self.gaze_angle, self.gaze_yaw * self.w.head_turn, self.k)   # 고개 숙임·좌우(B 명령 gaze·gaze_yaw, A125), 목 속도 상한(A159). 좌우 스위치가 꺼졌으면 0(A144)
         self.w.posture[self.k] = self.posture                      # 자세(B 명령 posture)
         return self.row.copy()
@@ -138,10 +140,11 @@ class Puppet:
             if first: a['l2'][k] = kind; a['l2_hand'][k] = h; a['l2_args'][k] = 0; a['l2_args'][k, :len(args)] = args
             C = self.b.act(a, contract.build_senses(w, w.clock.tick, -1))
             if self.b.rejected[k]: raise ValueError(f'L2 command rejected: {self.b.why[k]}, l2 {a["l2"][k]} args {np.round(a["l2_args"][k], 3)} row {np.round(self.row, 3)}')
-            if not first and self.b.l2.run[k] is None and not C['grip'][k, h] == 2: break
+            if not first and self.b.l2.run[k] is None and not C['grip'][k, h] == 2 and not C['throw'][k, 0] > 0: break
             self.row[3 + 3 * h:6 + 3 * h] = C['hand_x'][k, h]; self.row[9 + 4 * h:13 + 4 * h] = C['hand_q'][k, h]; self.row[17 + 3 * h:20 + 3 * h] = C['hand_v'][k, h]
             self.row[23 + h] = C['stiff'][k, h]; self.row[25 + 3 * h:28 + 3 * h] = C['ff'][k, h]
             if C['grip'][k, h] == 2: self.release(h)
+            if C['throw'][k, 0] > 0: self.throw(int(C['throw'][k, 0]) - 1, C['throw'][k, 1:])
             if C['wrap'][k, 3] >= 1: self.wrap(h, C['wrap'][k, :3].astype(float), int(C['wrap'][k, 3]), float(C['wrap'][k, 4]))
             first = False
             yield

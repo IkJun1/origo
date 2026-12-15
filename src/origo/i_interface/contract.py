@@ -3,7 +3,7 @@ import numpy as np
 from . import body_spec as bs
 from ..c_chem.odor import SMELLS
 
-VERSION = 7                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125), 5: 입 촉각 mouth_touch(A127), 6: body 8 → 10(숨참·잃은 피, A155), 7: body 11(어지러움, A160)
+VERSION = 8                                                          # 1: 몸과 물 감각 water(A102), 2: 몸 안 신호 body(B 생리), 3: 지금 고개 숙임 gaze, 4: 고개 좌우 gaze_yaw(A125), 5: 입 촉각 mouth_touch(A127), 6: body 8 → 10(숨참·잃은 피, A155), 7: body 11(어지러움, A160), 8: 명령 throw(던지기 놓기, A166)
 def sense_dtype(spec='basic'):
     """감각 묶음 꼴. 사람 사양(B BD2)은 두 귀 32 kHz(320샘플), 촉각 가는 칸 384 × (법선 힘 N, 접선 힘 N, 온도 K, 진동 m/s), 손마다 근육 긴장(구동 힘 N, 손목 토크 N·m)을 더한다."""
     human = spec == 'human'
@@ -30,6 +30,7 @@ CMD = np.dtype([
     ('gaze', '<f4'),                                                     # 고개 숙임(rad, + 아래, −0.6~1.2). 눈 카메라가 몸통 y축 둘레로 숙는다(A62)
     ('posture', '<u1'),                                                  # 자세 0 = 서기, 1 = 쪼그리기(M9, A69), 2 = 눕기(B BD7, 계약 v2)
     ('gaze_yaw', '<f4'),                                                 # 고개 좌우(rad, + 왼쪽, ±1.3). 몸통은 그대로 두고 눈·귀가 몸통 z축 둘레로 돈 뒤 숙는다(A125)
+    ('throw', '<f4', 4),                                                 # 던지기 놓기(A166): 손 + 1(0이면 없음), 놓는 속도 3(몸통 기준, m/s). 그 손이 쥔 물체를 놓으며 속도를 준다(world.throw)
 ])
 GAZE = (-0.6, 1.2)
 NECK_W = 13.6                                                        # 고개(숙임·좌우) 각속도 상한 rad/s = 780°/s: 힘껏 고개를 돌린 최대 속도의 중앙값(20명, 서치 코일, A159). 명령 각도를 이 속도로 따라간다
@@ -38,12 +39,13 @@ FORBIDDEN = ('id', 'object', 'material', 'world', 'global')   # 정답 누출 �
 AMBIENT_K = 293.15
 
 
-def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0, eat=0, gaze_yaw=0.0):
+def pack_cmd(row31, grips, tick, voice=None, wrap=None, gaze=0.0, posture=0, eat=0, gaze_yaw=0.0, throw=None):
     c = np.zeros((), CMD); c['version'] = VERSION; c['tick'] = tick
     c['torso'] = row31[0:3]; c['hand_x'] = row31[3:9].reshape(2, 3); c['hand_q'] = row31[9:17].reshape(2, 4); c['hand_v'] = row31[17:23].reshape(2, 3)
     c['stiff'] = row31[23:25]; c['ff'] = row31[25:31].reshape(2, 3); c['grip'] = grips
     if voice is not None: c['voice'] = voice
     if wrap is not None: c['wrap'] = wrap
+    if throw is not None: c['throw'] = throw
     c['gaze'] = gaze; c['posture'] = posture; c['eat'] = eat; c['gaze_yaw'] = gaze_yaw
     return c.tobytes()
 
@@ -105,6 +107,13 @@ def unpack_eat(c):
 def unpack_posture(c):
     """검사를 통과한 명령 배열의 자세(0 서기, 1 쪼그리기, 2 눕기)."""
     return np.minimum(np.asarray(c['posture'], int), 2)
+
+
+def unpack_throw(c):
+    """검사를 통과한 명령 배열의 던지기 (n, 4): 손 + 1(0이면 없음), 몸통 기준 속도. 손이 0~2 밖이거나 속도가 비정상(유한하지 않거나 50 m/s 넘음)이면 없음."""
+    t = np.asarray(c['throw'], float).reshape(-1, 4).copy(); h = np.rint(t[:, 0])
+    ok = np.isfinite(t).all(1) & (h >= 1) & (h <= 2) & (np.linalg.norm(np.nan_to_num(t[:, 1:]), axis=1) <= 50)
+    t[~ok] = 0.0; t[:, 0] = np.where(ok, h, 0); return t
 
 
 def unpack_cmd(b, expect_tick):
