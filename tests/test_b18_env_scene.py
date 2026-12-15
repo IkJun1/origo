@@ -5,6 +5,7 @@
 - 웅덩이 물은 5초 뒤에도 90 % 넘게 웅덩이 둘레 1.3 m 안에 있다(흘러 사라지지 않는다).
 - 시작 몸: 사람 0 배고픔 0.8, 목마름 0.5, 체온 310 K, 졸림 0.6(± 1e-6). 사람 1은 기본(0.32, 0, 310.15, 0).
 - 웅덩이(물 격자 1 m 칸을 따른다: 앞 2 m, 반지름 1 → x 1~3 m)로 0.5 m/s로 1.2초 걸어간 뒤 쪼그려 먹기 명령이면 2초에 20 g(± 2 g)을 마신다(물가 마시기 시험 test_f04와 같은 양).
+- hare_tame(A164, human-mind 후속 13): build_world가 EXP07 토끼(SPECIES['hare'], 0.8 m 안에서만 달아남)를 놓고, hare는 야생 토끼(hare_wild)다.
 - Env(scene, body, 렌더 끔): reset 관측의 배고픔이 0.9(± 1e-3). 20스텝 뒤 저장 → 5스텝 → 복원 → 같은 5스텝 관측이 비트 같다(시각 제외)."""
 import numpy as np
 import pytest
@@ -78,3 +79,9 @@ def test_env_start_state_save_restore():
             o = env.step(CC.still(1)); assert all(np.array_equal(o[f], ref[t][f]) for f in CC.OBS.names if f != 'vision'), t
     finally:
         env.close()
+
+
+def test_tame_and_wild_hare():
+    w = build_world(cfg(scene=[dict(kind='hare_tame', r=2.0, ang=0.0), dict(kind='hare', r=8.0, ang=np.pi)], n=1))
+    sp = sorted(v['sp'] for v in w.animals.a.values())
+    assert sp == ['hare', 'hare_wild'], sp

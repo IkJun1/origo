@@ -69,7 +69,7 @@ BODY_KEYS = {'hunger', 'thirst', 'temp', 'sleepy'}
 
 def scene_kinds():
     from ..i_interface.sandbox import KINDS
-    return (*FOOD, 'bowl', 'pond', *[k for k in KINDS if k != 'person'])
+    return (*FOOD, 'bowl', 'pond', 'hare_tame', *[k for k in KINDS if k != 'person'])   # hare_tame: 덜 겁먹는 토끼(EXP07의 SPECIES['hare'], 0.8 m 안에서만 달아남, A164)
 
 
 def check_setup(scene, body, n):
@@ -123,7 +123,7 @@ def build_world(cfg):
     """Env의 세계(A146): 사람을 x축 3 m 간격으로 세우고(yaw 0, +x를 본다), scene 항목을 놓고, 시작 몸(body)을 건다. 관측에는 아무것도 더하지 않는다.
     scene 항목 dict: kind(scene_kinds()), n(개수, 1), around(사람 번호, 0) 또는 at((x, y) 세계 좌표), r(거리 m, 수 또는 (최소, 최대) 고르게,
       around면 (0.6, 1.5), at이면 0), ang(사람이 보는 쪽에서 + 왼쪽 rad, 수 또는 범위, (−π, π)), size(웅덩이 반지름 m, 1).
-      meat·cooked_meat: 고기 덩이 약 250 g. bowl: 물 1 kg 든 나무 그릇. pond: 깊이 0.3 m로 판 웅덩이(물가에서 쪼그려 마신다). 물 격자(1 m 칸, 정수 좌표)를 따른다: 가운데가 size 안인 칸들(pond_cells), 사람 처음 자리에서 0.3 m 넘게 떨어진다.
+      meat·cooked_meat: 고기 덩이 약 250 g. hare: 야생 토끼(6 m 안이면 달아남), hare_tame: 덜 겁먹는 토끼(0.8 m, 집 둘레 1.5 m, A164). bowl: 물 1 kg 든 나무 그릇. pond: 깊이 0.3 m로 판 웅덩이(물가에서 쪼그려 마신다). 물 격자(1 m 칸, 정수 좌표)를 따른다: 가운데가 size 안인 칸들(pond_cells), 사람 처음 자리에서 0.3 m 넘게 떨어진다.
       그 밖(돌·부싯돌·막대·나무·토끼·사슴 등)은 놀이터 놓기와 같다.
     body: dict 하나(모두) 또는 사람마다 dict 목록. hunger(0.32~1: 0.32 = 글리코겐 가득·위 빔, 기본), thirst(0~1, 1 = 몸무게 7 % 물 잃음),
       temp(K), sleepy(0~1). 보충으로 들어오는 사람(birth)은 기본 몸이다."""
@@ -151,6 +151,7 @@ def build_world(cfg):
             from ..experiments.common import box_bowl
             parts, inner = box_bowl(BOWL['a'], BOWL['H'], BOWL['t']); o = w.add_object('wood', 'compound', parts, [x, y, g + 0.0005], q=q)
             w.water.containers.add(o, inner); w.water.containers.pour_in(o, BOWL['water'], ('external', 'world'))
+        elif kind == 'hare_tame': w.animals.add('hare', [x, y, g], a)
         elif kind != 'pond': put(w, kind, x, y, a)
     if ponds:
         s = w.water.surf; assert s.cell == 1.0 and np.all(s.o == np.round(s.o)), 'pond_cells assumes a 1 m water grid on integer coordinates'
