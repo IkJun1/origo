@@ -129,9 +129,9 @@ class BBody:
             hh = self.l2.run[k]['hand'] if self.l2.run[k] is not None else 0
             out = self.l2.step(k, np.asarray(S['hand_pos'][k, hh], float), np.asarray(S['hand_q'][k, hh], float)) if self.l2.run[k] is not None else None
             if out is None: continue
-            h, x, v, q, fired = out
+            h, x, v, q, fired, ff = out
             if self.l2.run[k] is None or self.l2.run[k]['kind'] != 3:          # 감기는 손 목표를 건드리지 않는다(C가 끈을 이음매에 눌러 둔 채 감는다: EXP11)
-                C['hand_x'][k, h] = x; C['hand_v'][k, h] = v; C['hand_q'][k, h] = q; C['stiff'][k, h] = 1.0; C['ff'][k, h] = 0.0
+                C['hand_x'][k, h] = x; C['hand_v'][k, h] = v; C['hand_q'][k, h] = q; C['stiff'][k, h] = 1.0; C['ff'][k, h] = ff
             if C['grip'][k, h] == 1: C['grip'][k, h] = 0                       # 실행 중에는 그 손의 쥐기 명령을 받지 않는다(놓기 사건만)
             for e in fired:
                 if e == 'release': C['grip'][k, h] = 2

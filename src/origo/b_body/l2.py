@@ -19,6 +19,7 @@ import numpy as np
 SWING, PRESS, WRAP, THROW = 1, 2, 3, 4
 N_ARGS = 16
 DT = 0.01
+M_FF = 1.5                                # kg: 던지기 앞먹임 힘의 질량(손에 걸린 자기 팔의 유효 질량 어림). shortcut: 쥔 물체 질량은 넣지 않는다(B는 모른다), 무거운 돌이 처지면 C가 run을 늘린다
 K = 3000.0                                # 손 최대 강성 N/m(7.3절): 누르는 힘 = K × 목표가 표면 아래로 들어간 깊이
 RAMP = 0.5                                # s: 누르기를 천천히 시작한다(EXP03 비비기와 같다)
 SEEK = 0.05                               # 누르기: 계획한 면보다 이만큼 아래까지 면을 찾아 내려간다(처음 닿기 전)
@@ -56,7 +57,7 @@ def plan(kind, a, hand0, q, rng=None, q_now=None):
         if kind == SWING:
             segs += [('cruise', (run - acc + 0.05) / sp, start + d * acc, d, sp), ('hold', 0.3, start + d * (run - 0.05))]
         else:
-            ev.append(('release', 0.9 + t_acc - DT))                     # 지나기 한 틱 전에 놓는다(놓기는 다음 틱에 걸린다)
+            ev.append(('release', 0.9 + t_acc + 0.07 - DT, 0.9, tgt, d))  # 물체 점이 놓는 점을 지나기 한 틱 전에 놓는다(step, 놓기는 다음 틱에 걸린다). 늦어도 등속 끝에
             end = start + d * run
             segs += [('cruise', 0.07, end, d, sp), ('mj', 0.4, end + d * sp * 0.07, end + d * sp * 0.07 - d * 0.1)]
     elif kind == PRESS:
@@ -76,20 +77,20 @@ def plan(kind, a, hand0, q, rng=None, q_now=None):
 
 
 def evaluate(segs, t):
-    """구간 목록의 시각 t 손 목표 (위치, 속도, 누르기). 누르기 = (지금 누르는 깊이, 계획한 면 높이) 또는 None. 끝났으면 None."""
+    """구간 목록의 시각 t 손 목표 (위치, 속도, 누르기, 가속도). 누르기 = (지금 누르는 깊이, 계획한 면 높이) 또는 None. 가속도는 일정 가속 구간만(그 밖은 0). 끝났으면 None."""
     for s in segs:
         T = s[1]
         if t <= T:
             k = s[0]
-            if k == 'mj': p, dp = minjerk(t / T); return s[2] + (s[3] - s[2]) * p, (s[3] - s[2]) * dp / T, None
-            if k == 'hold': return s[2], np.zeros(3), None
-            if k == 'acc': a = s[4] / T; return s[2] + s[3] * 0.5 * a * t * t, s[3] * a * t, None
-            if k == 'cruise': return s[2] + s[3] * s[4] * t, s[3] * s[4], None
+            if k == 'mj': p, dp = minjerk(t / T); return s[2] + (s[3] - s[2]) * p, (s[3] - s[2]) * dp / T, None, np.zeros(3)
+            if k == 'hold': return s[2], np.zeros(3), None, np.zeros(3)
+            if k == 'acc': a = s[4] / T; return s[2] + s[3] * 0.5 * a * t * t, s[3] * a * t, None, s[3] * a
+            if k == 'cruise': return s[2] + s[3] * s[4] * t, s[3] * s[4], None, np.zeros(3)
             if k == 'press':
                 base, amp, depth, nd, surf, shape = s[2], s[3], s[4], s[6], s[7], s[8]; ramp = min(1.0, t / RAMP) if s[5] else 1.0
                 if shape == 1: pos, vel = base + amp * (t / T), amp / T
                 else: w = 2 * np.pi / T; pos, vel = base + amp * np.sin(w * t), amp * w * np.cos(w * t)
-                return pos + nd * depth * ramp, vel, (depth * ramp, nd, surf)
+                return pos + nd * depth * ramp, vel, (depth * ramp, nd, surf), np.zeros(3)
         t -= T
     return None
 
@@ -107,7 +108,7 @@ class L2:
                            q0=np.asarray(q if q_now is None else np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9), float))   # q0: 시작 자리를 잡은 손 자세
 
     def step(self, k, hand_now=None, q_now=None):
-        """한 제어 틱: (손, 목표 위치, 목표 속도, 손 자세, 사건 목록) 또는 None(끝남·없음). hand_now: 그 손의 지금 위치(몸통 기준, 고유 감각).
+        """한 제어 틱: (손, 목표 위치, 목표 속도, 손 자세, 사건 목록, 앞먹임 힘) 또는 None(끝남·없음). hand_now: 그 손의 지금 위치(몸통 기준, 고유 감각).
         누르기 구간은 힘을 자기 몸 감각으로 맞춘다: 손 목표 높이 = 지금 손 높이 − 누르는 깊이(손 구동은 강성 K의 용수철이라 힘 = K × 깊이).
         면이 계획보다 낮으면 계획 면 아래 SEEK까지 내려가 찾는다(쥔 도구 끝 어림이 틀려도 정한 힘으로 누른다).
         q_now(지금 손 자세)가 있으면 도구 끝이 왕복 경로를 따르게 손 수평 목표를 고친다: 누르는 힘에 손목이 휘면(손목 강성 60 N·m/rad)
@@ -115,10 +116,17 @@ class L2:
         r = self.run[k]
         if r is None: return None
         out = evaluate(r['segs'], r['t'])
-        fired = [e for e, at in r['ev'] if r['t'] - 1e-9 <= at < r['t'] + DT - 1e-9]
+        fired = [e[0] for e in r['ev'] if r['t'] - 1e-9 <= e[1] < r['t'] + DT - 1e-9]
+        rel = [e for e in r['ev'] if len(e) > 2]                              # 던지기 놓기: 물체 점(지금 손·자세)이 놓는 점을 다음 틱 안에 지나면 지금 놓는다
+        if rel and hand_now is not None and q_now is not None and r['t'] >= rel[0][2] - 1e-9:
+            q1 = np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9)
+            s = float((np.asarray(hand_now, float) + qrot(q1, r['tool']) - rel[0][3]) @ rel[0][4])
+            if s + max(s - r.get('s_rel', s), 0.0) >= 0 and 'release' not in fired: fired.append('release')
+            r['s_rel'] = s
+        if 'release' in fired: r['ev'] = [e for e in r['ev'] if e[0] != 'release']   # 한 번만 놓는다
         r['t'] += DT
         if out is None: self.run[k] = None; return None
-        x, v, press = out
+        x, v, press, acc = out
         if press is not None and hand_now is not None:                       # 누르는 방향 nd의 좌표 s = x·nd 로 힘을 맞춘다
             d, nd, surf = press; x = x.copy(); v = v - (v @ nd) * nd
             s_now, s_surf, s_x = float(np.asarray(hand_now) @ nd), float(surf @ nd), float(x @ nd)
@@ -129,7 +137,7 @@ class L2:
             if q_now is not None:                                             # 끝 경로(계획 자세로 잡은 손 경로 + 도구) − 지금 자세의 도구(누르는 방향에 수직 몫)
                 q1 = np.asarray(q_now, float) / max(np.linalg.norm(q_now), 1e-9); c = qrot(r['q0'], r['tool']) - qrot(q1, r['tool']); c -= (c @ nd) * nd
                 x += c * min(1.0, CORR_MAX / max(float(np.linalg.norm(c)), 1e-12))   # 손목 보정은 2 cm까지(지나치면 도구를 길 밖으로 민다)
-        return r['hand'], x, v, r['q'], fired
+        return r['hand'], x, v, r['q'], fired, (M_FF * acc if r['kind'] == THROW else np.zeros(3))   # shortcut: 앞먹임은 던지기만(휘두르기 속도는 EXP01·02에 맞춰 둔 그대로), 휘두르기가 모자라면 넓힌다
 
     def active(self): return np.array([r is not None for r in self.run], bool)
     def remove(self, k): self.run.pop(k)

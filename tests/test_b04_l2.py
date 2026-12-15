@@ -9,7 +9,9 @@
   (처음에는 60 N으로 적었다: EXP03 스크립트의 목표 깊이 2 cm × 손 강성을 힘으로 잘못 셌다. 그 스크립트가 실제로 낸 법선 힘은 평균 29 N이었고,
   60 N이면 막대 끝 지렛대(약 0.2 m)로 쥐기 토크 상한 15 N·m를 넘어 막대를 놓친다. C 대용이 주는 힘만 고쳤고 판정은 그대로다.)
 - 감기(EXP11): 끈을 쥐어 이음매 위에 얹은 뒤 감기를 명령하면 묶음이 생긴다(감은 수 3).
-- 던지기(EXP07): 돌을 쥐어 어깨 앞 놓는 점에서 6 m/s로 토끼 쪽에 던지면 돌이 놓이고, 떨어진 자리가 겨냥 점 0.4 m 안이다."""
+- 던지기(EXP07): 돌을 쥐어 어깨 앞 놓는 점에서 6 m/s로 토끼 쪽에 던지면 돌이 놓이고, 떨어진 자리가 겨냥 점 0.4 m 안이다.
+- 던지기 놓기(A165): 물체 점이 놓는 점 앞 0.2 m에 있으면 놓지 않고, 지난 틱만큼 더 가면 지날 자리면 그 틱에 한 번 놓는다.
+  손이 놓는 점에 못 미쳐도 등속 구간 끝에는 놓는다. 일정 가속 구간에는 앞먹임 힘 1.5 kg × 가속도를 던지는 방향으로 준다."""
 import numpy as np
 from origo.b_body import l2 as L2, contract_c as CC
 from origo.b_body.bbody import BBody, act_from_rows
@@ -154,3 +156,21 @@ def test_throw_lands_near_target():
         w.control_tick(p.row[None]); watch()
     assert p.held(1) is None and land, (p.held(1), land)
     assert np.linalg.norm(land[0] - tgt[:2]) <= 0.4, (land[0], tgt)
+
+
+def test_throw_releases_on_position():
+    d = np.array([1.0, 0.0, 0.0]); R = np.array([0.4, -0.2, 0.3]); args = [*R, *d, 10.0, 0.4, 0, 0, 0] + [0] * 5; q = np.array([1.0, 0, 0, 0])
+    def go(path):
+        l2 = L2.L2(1, noise=False); l2.start(0, L2.THROW, 1, args, R - 0.4 * d, q, 0); fired, ffs = [], []
+        for i in range(200):
+            out = l2.step(0, path(i), q)
+            if out is None: break
+            fired.append('release' in out[4]); ffs.append(out[5])
+        return np.nonzero(fired)[0], ffs
+    t0 = 90                                                            # 0.9 s 뒤(최소 저크 0.6 + 멈춤 0.3) 일정 가속이 시작한다
+    s = {t0 + 1: -0.15, t0 + 2: -0.08, t0 + 3: -0.02}                   # 어림 −0.10, −0.01(아직) → +0.04(지난다: 놓는다), 그 뒤는 지나간 자리
+    rel, ffs = go(lambda i: R + d * s.get(i, -0.2 if i <= t0 else 0.05 * (i - t0 - 3)))
+    assert list(rel) == [t0 + 3], rel
+    a = 10.0 ** 2 / (2 * 0.4); assert np.allclose(ffs[t0], 1.5 * a * d)   # 가속 구간의 앞먹임 힘
+    rel, _ = go(lambda i: R - d * 0.3)                                 # 손이 놓는 점에 못 미친다: 등속 끝(0.9 + 가속 0.08 + 0.07 − 한 틱)에
+    assert list(rel) == [int(round((0.9 + 0.08 + 0.07 - 0.01) / 0.01))], rel
