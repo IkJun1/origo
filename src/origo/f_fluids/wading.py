@@ -125,11 +125,19 @@ class BodyWater:
             if cp is not None and cp[4] > WET and cp[3] >= g - BANK: got += cp[0].surf.take(cp[1], cp[2], want - got, acc)
         if got > 0: self.eaten[k] += (got, got, 0.0, 0.0)
 
+    ROWS = ('depth', 'lift', 'eye', 'eaten', 'taste', 'eat', 'next_bite', 'cap', 'capped', 'mouth_obj', 'mouth_depth')   # 개체별 배열(A158: 입 둘은 빠져 있어 죽음 뒤 모두의 입 촉각이 꺼졌다)
+
     def remove(self, k):
         """개체 k가 빠졌다(뒤 번호가 당겨진다)."""
-        for f in ('depth', 'lift', 'eye', 'eaten', 'taste', 'eat', 'next_bite', 'cap', 'capped'):
+        for f in self.ROWS:
             v = getattr(self, f, None)
             if v is not None and len(v) > k: setattr(self, f, np.delete(v, k, axis=0))
+
+    def add(self, k):
+        """개체 k(마지막)가 들어왔다: 줄을 맞춘 배열에 새 줄(물 밖·입 빔), 다음 step이 채운다(A158: 보충 직후 감각이 모두의 물·맛을 0으로 보냈다)."""
+        for f in self.ROWS:
+            v = getattr(self, f, None)
+            if v is not None and len(v) == k: setattr(self, f, np.concatenate([v, np.full((1, *v.shape[1:]), -1 if f == 'mouth_obj' else np.inf if f == 'cap' else 0, v.dtype)]))
 
     def state(self): return dict(eat=self.eat.copy(), next_bite=self.next_bite.copy())
     def load(self, st):

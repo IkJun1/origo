@@ -154,9 +154,17 @@ PROPRIO = [('torso_vel', 3), ('shoulder_q', 8), ('elbow', 2), ('wrist_q', 8), ('
            ('grip', 2), ('grip_force', 6), ('grip_torque', 6), ('saturated', 2)]   # 코어 proprio() 열 순서
 
 
+def _rows(n, **arrays):
+    """개체별 배열의 첫 축이 지금 사람 수인가(A158). 아직 없는 것(None·빈 배열)은 넘긴다. 다르면 넓혀 복사하거나 조용히 0으로 두지 않고 멈춘다."""
+    bad = {k: len(v) for k, v in arrays.items() if v is not None and len(v) and len(v) != n}
+    if bad: raise ValueError(f'per-agent arrays out of step with {n} agents: {bad}')
+
+
 def build_senses(world, tick, frame_tick, out=None):
     """모든 개체의 S_k. 고유감각은 코어가 몸통·손 기준으로 계산한다(Python 벡터 연산은 제어 틱 예산을 넘었다)."""
-    n = len(world.agents)
+    n = len(world.agents); bw = world.bodywater
+    _rows(n, gaze=world.gaze, gaze_yaw=world.gaze_yaw, body=world.physio.sig, water=bw.depth, eye=bw.eye, eaten=bw.eaten, taste=bw.taste, mouth_obj=bw.mouth_obj, mouth_depth=bw.mouth_depth,
+          touch=world.last_touch, touch_fine=world.last_touch_fine, tension=world.last_tension, audio=world.acoustics.out, out=out)
     if out is None: out = np.zeros(n, SENSE)
     X = world.core.proprio(); c = 0
     out['version'] = VERSION; out['tick'] = tick; out['frame_tick'] = frame_tick
@@ -164,17 +172,16 @@ def build_senses(world, tick, frame_tick, out=None):
         out[name] = X[:, c:c + m].reshape(out[name].shape); c += m
     out['posture'] = [2 if world.lying(k) else int(world.core.squat_depth(k) > 0) for k in range(n)] if world.posture.any() or world.squatting else 0
     out['gaze'] = world.gaze; out['gaze_yaw'] = world.gaze_yaw
-    bw = world.bodywater
-    if len(bw.depth) == n: out['eaten'] = bw.eaten; out['taste'] = bw.taste; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
-    if len(world.physio.sig) == n: out['body'] = world.physio.sig
+    if len(bw.depth): out['eaten'] = bw.eaten; out['taste'] = bw.taste; out['water'][:, 0] = bw.depth; out['water'][:, 1] = bw.eye
+    if len(world.physio.sig): out['body'] = world.physio.sig
     air = world.air
     if not hasattr(world, '_torso_ids'): world._torso_ids = np.array([a['torso'] for a in world.agents], np.uint32)
     Xt = world.core.poses64(world._torso_ids)[:, :3]
     hi = np.array(air.shape) - 1
     I = np.clip(np.floor((Xt - air.o) / air.cell).astype(int), 0, hi); J = np.clip(np.floor((Xt + [0, 0, bs.EYE_Z - bs.TORSO['z'] - 0.05] - air.o) / air.cell).astype(int), 0, hi)
-    out['air_temp'] = air.T[I[:, 0], I[:, 1], I[:, 2]]; mo = bw.mouth_obj if len(bw.mouth_obj) == n else np.full(n, -1)
+    out['air_temp'] = air.T[I[:, 0], I[:, 1], I[:, 2]]; mo = bw.mouth_obj if len(bw.mouth_obj) else np.full(n, -1)
     out['mouth_touch'][:, 0] = mo >= 0; out['mouth_touch'][:, 1] = [world.heat.T_surface(int(o)) if o >= 0 and int(o) in world.heat.bodies else out['air_temp'][i] for i, o in enumerate(mo)]
-    if len(bw.mouth_depth) == n: out['mouth_touch'][:, 2] = bw.mouth_depth
+    if len(bw.mouth_depth): out['mouth_touch'][:, 2] = bw.mouth_depth
     out['oxygen'] = 0.21 * air.f['O2'][J[:, 0], J[:, 1], J[:, 2]] / (air.O2_REF * air.V)
     out['smoke'] = air.f['smoke'][J[:, 0], J[:, 1], J[:, 2]] / air.V
     out['smell'] = np.stack([air.f[s][J[:, 0], J[:, 1], J[:, 2]] for s in SMELLS], -1) / air.V   # 냄새 넷 kg/m³(A117)

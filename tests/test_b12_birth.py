@@ -8,11 +8,15 @@
 - 러너: 사체가 생긴 세계를 복원해 러너를 다시 띄워도 칸 표가 세계의 사람 표에서 나온다(살아 있는 사람만 그 자리, 버스 칸 수는 처음 수).
   켬이면 새 사람이 죽은 사람의 버스 칸을 다시 쓰고, 그 칸 관측의 살아 있음이 0 → 1로 바뀐다.
 - B: 죽은 칸에 남은 L2 동작은 버린다(새 사람이 물려받지 않는다).
+- 감각(human-mind 후속 8·9, A158): 3명 → 2명 → 새 사람, 2명 → 1명 → 새 사람 둘 다, 죽은 직후와 새 사람이 들어온 바로 그 제어 틱 뒤 감각 묶음을 만들 수 있다
+  (예전엔 직전 틱 촉각 배열이 사람 하나 적어 3명은 ValueError, 1명은 넓혀 복사돼 새 사람이 남의 촉각을 받았다). 새 사람의 촉각 힘은 0, 남은 사람 촉각은 그대로다.
+  개체별 배열(촉각·물·입·몸 신호·소리·시선) 하나라도 줄 수가 사람 수와 다르면 build_senses는 ValueError를 낸다(조용히 넓히거나 0으로 두지 않는다).
 - Env: Env(n_agents=2, birth=1).people()는 두 사람(번호 0·1, 칸 0·1, 들어온 틱 0, 죽음 없음, 부모 없음)이고, 저장 → 복원 뒤에도 같다. 설정에 birth가 들어간다.
 - 겉모습(4-나): 사람마다 옷·머리카락·피부 색 묶음이 다르고(처음 12명은 윗옷·아랫옷 짝이 모두 다르다), 충돌 형상 시험(test_o02)은 그대로다.
   개체 0의 눈(기본 사양 128², 1.2 rad)에서 5 m 앞에 0.8 m 간격으로 선 8명(사람 1~8)의 윗옷(땅 위 1.2 m)·아랫옷(0.6 m) 3×3 화소 평균 색을 재면,
   어느 두 사람이든 윗옷이나 아랫옷 가운데 하나의 RGB 거리가 15 이상이다(눈 잡음 ±3의 5배)."""
 import threading, time
+import pytest
 import numpy as np
 from origo.w_world.world import World
 from origo.i_interface import contract
@@ -164,3 +168,22 @@ def test_eight_people_distinguishable_in_eye_at_5m():
     look = [(color(y, 1.2), color(y, 0.6)) for y in ys]
     worst = min(max(np.linalg.norm(a[0] - b[0]), np.linalg.norm(a[1] - b[1])) for a, b in itertools.combinations(look, 2))
     assert worst >= 15, worst
+
+
+@pytest.mark.parametrize('n', [3, 2])
+def test_senses_right_after_arrival(n):
+    w = world(n=n); ticks(w, 20)
+    for _ in range(250): C = STILL(n); C[0, 1] = 1.0; w.control_tick(C)
+    kill(w, 0); ticks(w, 300); assert len(w.agents) == n - 1
+    assert len(contract.build_senses(w, w.clock.tick, -1)) == n - 1
+    while len(w.agents) == n - 1: ticks(w, 1)
+    t_old = w.last_touch[:n - 1].copy()
+    S = contract.build_senses(w, w.clock.tick, -1)
+    assert len(S) == n and np.all(S['touch'][n - 1, :, 0] == 0) and np.allclose(S['touch'][:n - 1, :, 0] * contract.AREAS, t_old[:, :, 0])
+    assert len(w.last_touch) == len(w.bodywater.mouth_obj) == len(w.acoustics.out if w.acoustics.out is not None else w.agents) == n   # 1명 → 2명은 예전엔 넓혀 복사돼 오류 없이 지나갔다: 줄 수로 본다
+
+
+def test_senses_refuse_rows_out_of_step():
+    w = world(n=2); ticks(w, 5)
+    w.last_touch = w.last_touch[:1]
+    with pytest.raises(ValueError, match='touch'): contract.build_senses(w, w.clock.tick, -1)

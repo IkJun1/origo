@@ -482,7 +482,10 @@ class World:
         self.people.append(dict(seat=int(seat), home=(float(x), float(y), float(yaw)), born=int(self.clock.tick), died=None, parents=tuple(parents), corpse=None)); self.person_of.append(len(self.people) - 1)
         self._agent_set_n = -1; self.__dict__.pop('_torso_ids', None); self.acoustics._tid = None
         self.agents.append(ids); self.gaze = np.append(getattr(self, 'gaze', np.zeros(0)), 0.0); self.gaze_yaw = np.append(self.gaze_yaw, 0.0); self.posture = np.append(self.posture, 0).astype(int); self.torso_shape.append(None); self.changed.update([ids['torso'], *ids['upper'], *ids['fore'], *ids['hand']])
-        self.physio.add(k, x, y, fund); return k
+        for o, f in ((self, 'last_touch'), (self, 'last_sat'), (self, 'last_touch_fine'), (self, 'last_tension'), (self.acoustics, 'out')):   # 직전 제어 틱의 개체별 배열: 새 사람은 0(remove_agent와 짝, A158)
+            v = getattr(o, f, None)
+            if v is not None and len(v) == k: setattr(o, f, np.concatenate([v, np.zeros((1, *v.shape[1:]), v.dtype)]))
+        self.bodywater.add(k); self.physio.add(k, x, y, fund); return k
 
     def ground(self, x, y):
         """세계 좌표 (x, y)의 상세 지형 높이(쌍선형 근사, terrain.height_at). 곁 창(A84)이면 그 높이장. 언 못 판(A91)이 있으면 그 윗면(밟는 곳)."""
