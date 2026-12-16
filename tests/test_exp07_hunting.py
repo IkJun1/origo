@@ -7,6 +7,7 @@
   끝이 뾰족한 돌을 누르면 가죽을 뚫고(관통 > 2 mm) 피를 흘려, 더 맞지 않아도 시간이 지나 죽는다.
   뾰족한 무거운 돌이 둔기 치사 에너지(E > blunt_lethal × 질량)로 맞으면 가죽을 뚫어도 둔기 몫(E/(blunt_lethal × 질량))만큼은 다쳐 맞은 뒤
   0.3초 안에 죽는다(후속 15: 날이면 날만 세어 35~60 J 부싯돌에 산토끼가 달아났다).
+  산 동물 몸은 충돌 자르기(S04)로 갈라지지 않는다: 16 m/s 0.35 kg 부싯돌(자연 채우기 꼴, 고치기 전 둘로 갈랐던 시드 2)에 맞아 죽어도 살 조각은 하나다(A169).
 - K03 던지기: 놓은 뒤 0.25초 동안 돌의 위치가 놓을 때 상태의 포물선과 이동 거리의 10% 안에서 같다.
 - EXP07: 스크립트 제어기가 돌을 던져 8번 안에 죽이고, 칼로 사체를 둘 이상으로 자른다. 장부 닫힘.
 - 저장 → 복원 → 계속 실행(살아 움직이는 동물)이 비트 동일."""
@@ -95,6 +96,20 @@ def test_heavy_point_hit_counts_blunt_energy():
     hit = [e for e in w.animals.log if e[1] == o]
     assert hit and hit[0][4] > 2e-3 and hit[0][3] > 4.0 * m, hit                    # 뚫었고 둔기 치사 에너지를 넘었다
     assert hit[0][5] >= hit[0][3] / (4.0 * m) - 1e-9 and not a['alive'], (hit, a)
+
+
+def test_live_animal_not_cut_by_hit():
+    from scipy.spatial import ConvexHull
+    from origo.m_matter import materials
+    w, o = hare_world(); b = w.objects[o]['body']; track(w, o, 20)
+    x = w.core.poses64(np.array([b], np.uint32))[0, :3]; rng = np.random.default_rng(2)
+    pts = rng.normal(0, 0.03, (16, 3)) * [1, rng.uniform(0.6, 1), rng.uniform(0.4, 0.8)]
+    pts *= (0.35 / (ConvexHull(pts).volume * materials.get('flint')['density'])) ** (1 / 3)
+    st = w.add_object('flint', 'hull', pts, [x[0] - 0.4, x[1], x[2] + 0.02], q=rng.normal(size=4))
+    w.core.set_velocity(w.objects[st]['body'], np.array([16.0, 0, 0], np.float32), np.zeros(3, np.float32))
+    track(w, o, 30)
+    assert not w.animals.a[o]['alive']
+    assert sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values()) == 1
 
 
 def test_k03_thrown_stone_is_ballistic():

@@ -63,7 +63,8 @@ class Cutting:
             a, b = int(r[0]), int(r[1]); n = r[8:11] / np.linalg.norm(r[8:11])
             tool, tgt, n_into = (a, b, n) if w.slot_cut[b & 0x7FFFFF] > 0 else (b, a, -n)
             to, go = w.body_obj.get(tool), w.body_obj.get(tgt)
-            if to is None or go is None or 'V' not in w.geom.get(to) or 'V' not in w.geom.get(go) or w.objects[go].get('static'): continue   # shortcut: 정적 받침(작업대)은 깎이지 않는다. 깎을 받침이 필요하면 정적 형상 변경을 넣는다
+            if to is None or go is None or 'V' not in w.geom.get(to) or 'V' not in w.geom.get(go) or w.objects[go].get('static'): continue
+            if w.animals.a.get(go, {}).get('alive'): continue                # 산 동물 몸은 부상(g_ecology/animals)만 받는다: 사체가 된 뒤에 자른다(A169)   # shortcut: 정적 받침(작업대)은 깎이지 않는다. 깎을 받침이 필요하면 정적 형상 변경을 넣는다
             mat = w.body_material(tgt)
             Vw, E = w.mesh_world(to); Vg, Eg = w.mesh_world(go)
             A, e0, L0, _ = tool_contact(Vw, E, n_into)
