@@ -720,11 +720,11 @@ class World:
             need.append(tuple(int(v) for v in np.floor((c + 64.0) / 128.0)))        # 어느 창 밖이면 바로 그 청크(땅이 없다. 곁 창이 있으면 창이 오락가락하지 않는다)
         occ = sorted(set(need)); changed = False
         target = self.detail_chunk if self.detail_chunk in occ else max(occ, key=lambda k: (need.count(k), -occ.index(k)))
-        for c in occ:                                                            # 곁 창부터(첫 창을 옮길 때 모든 개체가 어느 창에 들어 있게)
-            if c != target and c != self.detail_chunk and c not in self.side: self._add_side(c); changed = True
+        for c in occ:                                                            # 곁 창부터(첫 창을 옮길 때 모든 개체가 어느 창에 들어 있게). 옮길 청크도: 옮기지 못하면 곁 창이 땅이다
+            if c != self.detail_chunk and c not in self.side: self._add_side(c); changed = True
         if target != self.detail_chunk:
             try: self.move_detail(target); changed = True
-            except RuntimeError: return changed
+            except RuntimeError: pass                                            # 옛 창에 깨어 있는 물체: 첫 창은 그대로, 빈 곁 창은 아래에서 거둔다(A170)
         for c in sorted(self.side):
             if c not in occ and self._drop_side(c): changed = True
         return changed
