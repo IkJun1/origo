@@ -7,7 +7,7 @@
 - 에너지(J): 기초 대사(Kleiber 3.4·m^0.75 W) + 움직임(질량 × 속도² × 0.5 /s, 어림)을 쓰고, 풀을 뜯는 동안 얻는다(shortcut: G02 식물이 생기기
   전까지 먹이는 바깥에서 온다, 질량 장부에 없다). 0이 되면 굶어 죽는다.
 - 부상(물성 blunt_lethal, vital_frac): 충돌마다 E = ½μv_n². 다른 몸체가 날·끝(형상)이면 관통 깊이 δ를 ∫ 절삭 강도 × 도구 단면(δ) dδ = E로 풀고
-  δ/(급소 깊이)만큼 다치며 출혈(δ에 비례)이 시작된다. 아니면 둔기: E/(blunt_lethal × 질량). 부상 + 잃은 피 ≥ 1이면 죽는다.
+  δ/(급소 깊이)만큼 다치며 출혈(δ에 비례)이 시작된다. 둔기 몫은 E/(blunt_lethal × 질량)이고 둘 가운데 큰 쪽만큼 다친다. 부상 + 잃은 피 ≥ 1이면 죽는다.
 - 죽으면 사체: 기울기 잠금을 풀고 행동을 멈춘다. 사체는 보통 물체라 자르기(S04)·열·불이 그대로 다룬다.
 - 포식자(A141): SPECIES의 pred 종은 결정·가려는 속도를 g_ecology/predators가 정한다(찾아옴·사냥·물기·떠남).
 shortcut: 다리·관절이 없다(미끄러지듯 걷는다). 번식은 없고 개체 수는 청크마다 로지스틱으로 회복한다(A139, w_world/nature `renew`). 사체 부위(가죽·뼈·살)는 한 재료다."""
@@ -56,11 +56,10 @@ class Animals:
                 n_in = np.asarray(r[7:10]) * (1 if me == b else -1)              # 이 몸 안쪽
                 d = self._penetrate(other, E, n_in, mat)
                 m = w.ledger[('object', o)]; thick = 2 * min(SPECIES[st['sp']]['half'])
-                if d > SKIN:
-                    hurt = d / (mat['vital_frac'] * thick); st['bleed'] += BLEED * hurt; kind = 'sharp'
-                else:
-                    hurt = E / (mat['blunt_lethal'] * m); kind = 'blunt'
-                if hurt < (1e-3 if kind == 'sharp' else 0.05): continue           # 걷다 닿는 가벼운 둔한 충돌(치사의 5% 밑)은 다치지 않는다
+                sharp = d / (mat['vital_frac'] * thick) if d > SKIN else 0.0; blunt = E / (mat['blunt_lethal'] * m)
+                if sharp < 1e-3 and blunt < 0.05: continue                        # 걷다 닿는 가벼운 둔한 충돌(치사의 5% 밑)은 다치지 않는다
+                hurt, kind = (sharp, 'sharp') if sharp >= blunt else (blunt, 'blunt')   # 모서리는 찢으면서 둔하게도 친다: 큰 쪽(사람과 같다, 후속 15)
+                if sharp >= 1e-3: st['bleed'] += BLEED * sharp
                 st['damage'] += hurt; st['mode'] = 'flee'; st['until'] = w.clock.tick + 1500; st['threat'] = np.asarray(r[4:6], float)
                 self.log.append((w.clock.tick, o, kind, float(E), float(d), float(hurt)))
 

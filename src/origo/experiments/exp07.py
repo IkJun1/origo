@@ -78,7 +78,7 @@ def butcher(sc, rec):
     for _ in range(3):                                                    # 단 밖 모서리를 따라 돈다(곧장 가면 단에 막힐 때)
         far = spot - face * 0.25
         if _clear(path[-1], far, TER): break
-        nxt = min(corners, key=lambda k: np.linalg.norm(k - path[-1]) + np.linalg.norm(far - k) if _clear(path[-1], k, TER) else 1e9); path.append(nxt)
+        nxt = min(corners, key=lambda k: np.linalg.norm(k - path[-1]) + np.linalg.norm(far - k) if _clear(path[-1], k, TER) and not any(np.allclose(k, v) for v in path) else 1e9); path.append(nxt)   # 지난 모서리는 다시 고르지 않는다
     yaw = float(np.arctan2(face[1], face[0]))
     for q_ in path[1:]: yield from p.walk_to(q_[0], q_[1], yaw)
     yield from p.walk_to(*(spot - face * 0.25), yaw); yield from p.walk_to(*spot, yaw)
@@ -99,6 +99,10 @@ def butcher(sc, rec):
             if p.held(1) is not None: p.release(1)
         p.hold(1)
     rec['hare_held'] = p.held(1) == w.objects[sc['hare']]['body']
+    if rec['hare_held']:                                                   # 벽에 붙은 사체는 칼이 끝까지 못 지난다: 쥔 채 단 가운데 쪽으로 끌어 온다(10 cm까지)
+        mid = np.array([(x0 + x1) / 2, (y0 + y1) / 2]); dxy = mid - c[:2]; dxy *= min(1.0, 0.10 / max(np.linalg.norm(dxy), 1e-9))
+        x, q, _ = p.hand_pose(1); yield from p.goto(1, x + [*dxy, 0.0], q=q, T=0.8); p.hold(1); yield from p.wait(0.3)
+        V, _ = w.mesh_world(sc['hare']); c = (V.min(0) + V.max(0)) / 2; top = np.array([c[0], 0, V[:, 2].max()])
     for k in range(4):
         yield from stroke(sc, rec, 0, sc['knife'], top, c[1] - 0.07, c[1] + 0.07, press=0.025, speed=0.05, passes=4, key='knife')
         if sum(v['material'] == 'flesh' and v['body'] is not None for v in w.objects.values()) > n0: break

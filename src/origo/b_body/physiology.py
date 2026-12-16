@@ -184,7 +184,7 @@ class Physiology:
                 sharp = d / (VITAL_T if h < 0 else VITAL_ARM) if d > 2e-3 else 0.0
                 blunt = E / (mat['blunt_lethal'] * MASS) if h < 0 else E / ARM_J
                 if sharp < 1e-3 and blunt < 0.05: continue                     # 가벼운 닿음은 다치지 않는다(동물과 같은 문턱)
-                hurt, kind = (sharp, 'sharp') if sharp >= blunt else (blunt, 'blunt')   # 무거운 물체의 모서리는 찢으면서 둔하게도 친다: 큰 쪽(동물 모형은 날이면 날만 센다)
+                hurt, kind = (sharp, 'sharp') if sharp >= blunt else (blunt, 'blunt')   # 무거운 물체의 모서리는 찢으면서 둔하게도 친다: 큰 쪽(동물도 같다)
                 if h < 0:
                     if kind == 'blunt' and hurt < BRUISE_T: self.bruise_t[k] += hurt
                     else: self.inj_t[k] += hurt

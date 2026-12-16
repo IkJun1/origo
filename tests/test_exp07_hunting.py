@@ -5,6 +5,8 @@
 - G03 에너지: 먹이가 없으면(풀 뜯기 0 W) 저장 에너지가 기초 대사(3.4·m^0.75 W) 이상으로 줄고, 다 쓰면 굶어 죽는다.
 - 부상: 같은 무게의 돌을 더 높이서 떨어뜨리면 더 다친다(둔기). 치사 에너지 넘게 맞으면 죽고, 사체는 기울 수 있는 보통 물체로 남는다.
   끝이 뾰족한 돌을 누르면 가죽을 뚫고(관통 > 2 mm) 피를 흘려, 더 맞지 않아도 시간이 지나 죽는다.
+  뾰족한 무거운 돌이 둔기 치사 에너지(E > blunt_lethal × 질량)로 맞으면 가죽을 뚫어도 둔기 몫(E/(blunt_lethal × 질량))만큼은 다쳐 맞은 뒤
+  0.3초 안에 죽는다(후속 15: 날이면 날만 세어 35~60 J 부싯돌에 산토끼가 달아났다).
 - K03 던지기: 놓은 뒤 0.25초 동안 돌의 위치가 놓을 때 상태의 포물선과 이동 거리의 10% 안에서 같다.
 - EXP07: 스크립트 제어기가 돌을 던져 8번 안에 죽이고, 칼로 사체를 둘 이상으로 자른다. 장부 닫힘.
 - 저장 → 복원 → 계속 실행(살아 움직이는 동물)이 비트 동일."""
@@ -81,6 +83,18 @@ def test_injury_blunt_scales_and_kills_sharp_bleeds():
     t = 0
     while a4['alive'] and t < 120: track(w4, o4, 100); t += 1
     assert not a4['alive'] and a4['cause'] == 'wounds'
+
+
+def test_heavy_point_hit_counts_blunt_energy():
+    w, o = hare_world(); b = w.objects[o]['body']; track(w, o, 20)
+    x = w.core.poses64(np.array([b], np.uint32))[0, :3]
+    P = np.array([[0.0, 0.0, 0.0]] + [[0.036 * c, 0.036 * s_, 0.135] for c, s_ in ((1, 1), (1, -1), (-1, 1), (-1, -1))])   # drop()의 끝 돌 × 3(약 0.6 kg)
+    st = w.add_object('flint', 'hull', P, [x[0], x[1], 0.12], sleep_allowed=False)
+    w.core.set_velocity(w.objects[st]['body'], np.array([0.0, 0.0, -10.0]), np.zeros(3))
+    track(w, o, 30); a = w.animals.a[o]; m = w.ledger[('object', o)]
+    hit = [e for e in w.animals.log if e[1] == o]
+    assert hit and hit[0][4] > 2e-3 and hit[0][3] > 4.0 * m, hit                    # 뚫었고 둔기 치사 에너지를 넘었다
+    assert hit[0][5] >= hit[0][3] / (4.0 * m) - 1e-9 and not a['alive'], (hit, a)
 
 
 def test_k03_thrown_stone_is_ballistic():
